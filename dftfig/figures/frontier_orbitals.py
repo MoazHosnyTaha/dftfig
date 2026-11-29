@@ -192,9 +192,17 @@ def build(ctx: FigureContext) -> list:
 
         if not pd.isna(e.get("gap", np.nan)):
             unbound = bool(e.get("lumo_unbound"))
+            # The box hangs below the LUMO panel into the gap above the HOMO panel, and the
+            # HOMO axes are created after this one, so they are drawn on top: their white
+            # image padding hid the second line of an unbound-LUMO warning, leaving only
+            # the first and last letters showing at the box edges. Raise this axes above
+            # the next row so the annotation is drawn over it.
+            axl.set_zorder(axh.get_zorder() + 1)
+            # Two short lines rather than one long one: at four molecules the long line was
+            # as wide as the whole column, so neighbouring boxes touched.
             axl.annotate(
                 f"$\\Delta E_{{gap}}$ = {e['gap']:.3f} eV"
-                + ("\nLUMO unbound - not an excitation energy" if unbound else ""),
+                + ("\nLUMO unbound:\nnot an excitation energy" if unbound else ""),
                 xy=(0.5, -0.06), xycoords="axes fraction", ha="center", va="top",
                 fontsize=8 if not unbound else 7,
                 color="#8A4B00" if unbound else "black",

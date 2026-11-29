@@ -6,6 +6,25 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The unbound-LUMO warning in `frontier_orbitals` was invisible. When the LUMO lies above
+  the vacuum level - which is every molecule at a range-separated functional such as
+  wB97X-D4 - the gap box carries a second line explaining that the gap is not an
+  excitation energy. That line was in the figure but painted over: it hangs below the
+  LUMO panel into the gap above the HOMO panel, the HOMO axes are created later and so
+  drawn on top, and their white image padding hid every character except the first and
+  last, which poked out at the box edges as a stray "L" and "y". Found on the first real
+  four-molecule run, not by the tests: the existing test asked whether the text existed in
+  the artist tree, and it did throughout.
+
+  The axes is now raised above the row below, and the warning is two short lines rather
+  than one long one, which at four molecules was as wide as the whole column and made
+  neighbouring boxes touch. The new test measures occlusion directly - render the figure,
+  render it again with every other axes hidden, and compare the annotation's region: 33 to
+  194 pixels differ on the old code and exactly 0 on the fix. An earlier version of the
+  test counted amber pixels in the box and was fooled by the box's own amber border, so it
+  passed on the bug; it was replaced rather than kept.
+
 ## [0.10.0] - 2026-11-24
 
 ### Fixed

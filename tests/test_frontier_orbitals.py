@@ -187,13 +187,70 @@ def test_orbital_energies_and_the_gap_are_printed(tmp_path):
     assert "-5.644" in texts and "-0.309" in texts and "5.335" in texts
 
 
-def test_an_unbound_lumo_is_called_out(tmp_path):
+def _pixels_hidden_by_other_axes(fig, ax, text):
+    """How many pixels of `text`'s box change when every other axes is hidden.
+
+    Zero means the annotation is painted on top; anything else means a later axes covers
+    it. This measures occlusion directly. Counting amber pixels in the box instead was
+    tried first and was fooled: the box has an amber border, so the count looked healthy
+    on the very code that hid the text.
+    """
+    import numpy as np
+
+    def render():
+        fig.canvas.draw()
+        return np.asarray(fig.canvas.buffer_rgba())[:, :, :3].astype(int)
+
+    full = render()
+    others = [a for a in fig.axes if a is not ax]
+    state = [a.get_visible() for a in others]
+    for a in others:
+        a.set_visible(False)
+    alone = render()
+    for a, s in zip(others, state):
+        a.set_visible(s)
+
+    bb = text.get_window_extent()
+    h = full.shape[0]
+    y0, y1 = h - int(bb.y1) - 4, h - int(bb.y0) + 4
+    x0, x1 = int(bb.x0) - 4, int(bb.x1) + 4
+    diff = np.abs(full[y0:y1, x0:x1] - alone[y0:y1, x0:x1]).max(axis=-1)
+    return int((diff > 60).sum())
+
+
+def test_an_unbound_lumo_is_called_out_and_actually_visible(tmp_path):
     """A positive LUMO lies above the vacuum level, so the gap is not an excitation
-    energy and the Koopmans electron affinity is meaningless."""
-    desc = _descriptors([{"molecule": "ANIL", "e_lumo_eV": +0.84, "gap_eV": 6.5}])
-    fig = _build(_context(tmp_path, names=("ANIL",), descriptors=desc))
-    assert any("LUMO unbound" in t.get_text() for t in fig.texts) or \
-        any("LUMO unbound" in t.get_text() for ax in fig.axes for t in ax.texts)
+    energy and the Koopmans electron affinity is meaningless.
+
+    The warning used to be in the artist tree but painted over: the HOMO axes below are
+    created later and so drawn on top, and their white padding hid every character of the
+    second line except the first and last, which poked out at the box edges. A test that
+    only asked whether the text existed passed throughout.
+    """
+    names = ("ANIL", "PHEN", "TOLU", "XYLE")
+    desc = _descriptors([{"molecule": n, "e_lumo_eV": +0.84, "gap_eV": 6.5} for n in names])
+    fig = _build(_context(tmp_path, names=names, descriptors=desc))
+
+    found = [(ax, t) for ax in fig.axes for t in ax.texts if "unbound" in t.get_text()]
+    assert len(found) == 4, "one warning per molecule"
+    for ax, text in found:
+        assert "excitation energy" in text.get_text().splitlines()[-1]
+        hidden = _pixels_hidden_by_other_axes(fig, ax, text)
+        assert hidden < 5, f"{hidden} pixels of the warning are covered by another axes"
+
+
+def test_the_warning_fits_inside_its_column(tmp_path):
+    """Neighbouring boxes must not touch: at four molecules the single long line was as
+    wide as the whole column."""
+    desc = _descriptors([{"molecule": n, "e_lumo_eV": +0.84, "gap_eV": 6.5}
+                         for n in ("ANIL", "PHEN", "TOLU", "XYLE")])
+    fig = _build(_context(tmp_path, names=("ANIL", "PHEN", "TOLU", "XYLE"),
+                          descriptors=desc))
+    fig.canvas.draw()
+    boxes = sorted((t.get_window_extent() for ax in fig.axes for t in ax.texts
+                    if "unbound" in t.get_text()), key=lambda b: b.x0)
+    for left, right in zip(boxes, boxes[1:]):
+        assert right.x0 - left.x1 > 4, "neighbouring warning boxes touch"
 
 
 def test_a_missing_descriptor_row_does_not_stop_the_figure(tmp_path):
