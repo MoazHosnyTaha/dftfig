@@ -6,6 +6,13 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-29
+
+Released so that the version stamp on a figure identifies the code that drew it. 0.10.0 had
+this bug, and a figure from before the fix and one after it would otherwise both read
+"dftfig 0.10.0". Figures stamped 0.10.0 that show a positive LUMO have the hidden
+explanation line described below; `dft figures` redraws them in seconds with no ORCA.
+
 ### Fixed
 - The unbound-LUMO warning in `frontier_orbitals` was invisible. When the LUMO lies above
   the vacuum level - which is every molecule at a range-separated functional such as

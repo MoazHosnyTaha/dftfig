@@ -24,10 +24,10 @@ identifiers:
     description: "Concept DOI - always resolves to the latest version"
   - type: doi
     value: "10.5281/zenodo.24536738"
-    description: "Archived snapshot of version 0.10.0"
+    description: "Archived snapshot of version 0.10.1"
 license: MIT
-version: "0.10.0"
-date-released: "2026-11-24"
+version: "0.10.1"
+date-released: "2026-11-29"
 repository-code: "https://github.com/MoazHosnyTaha/dftfig"
 keywords:
   - computational chemistry
