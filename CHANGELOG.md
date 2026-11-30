@@ -6,6 +6,16 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `mpo_metabolism` crashed with an RDKit "size mismatch" error on a molecule whose 3D
+  record has a C=N double bond with stereochemistry defined by a hydrogen (metformin from
+  PubChem). `Chem.RemoveHs` keeps that hydrogen, so the heavy-atom graph had one atom more
+  than the per-atom weights. The new `molecules.heavy_atom_mol` removes it too and is used
+  by `mpo_metabolism` and `speciation`. The crash aborted `dft run` at the last figure,
+  after all the calculations had finished, so `dft figures` regenerates the missing figure
+  without ORCA. The predicted pKa of metformin does not change.
+
 ## [0.10.1] - 2026-11-29
 
 Released so that the version stamp on a figure identifies the code that drew it. 0.10.0 had

@@ -16,6 +16,7 @@ from rdkit.Chem.Draw import rdMolDraw2D
 from .. import properties as props
 from ..figstyle import caption, panel_letter
 from ..figureapi import REQ_PROPERTIES, FigureContext
+from ..molecules import heavy_atom_mol
 
 NAME = "speciation"
 TITLE = "Acid-base speciation: pKa annotation and net charge versus pH"
@@ -27,7 +28,7 @@ HUES = ["#7C4DFF", "#00A5A5", "#FF8A3D", "#C2185B", "#2E7D32", "#5D4037"]
 def _annotated_2d(mol: Chem.Mol, acidic: list[float], basic: list[float],
                   size=(420, 330)) -> np.ndarray:
     """2D depiction with hydrogen-bond donors/acceptors marked A/D and pKa values shown."""
-    m = Chem.RemoveHs(Chem.Mol(mol))
+    m = heavy_atom_mol(mol)
     Chem.rdDepictor.Compute2DCoords(m)
 
     # Atomic-number primitives (#7/#8/#16), not N/O/S: the uppercase element symbols in

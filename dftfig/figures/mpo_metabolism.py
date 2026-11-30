@@ -17,6 +17,7 @@ from rdkit.Chem.Draw import SimilarityMaps, rdMolDraw2D
 
 from ..figstyle import caption, panel_letter
 from ..figureapi import REQ_PROPERTIES, FigureContext
+from ..molecules import heavy_atom_mol
 from ..theme import warn
 
 NAME = "mpo_metabolism"
@@ -27,7 +28,7 @@ HUES = ["#7C4DFF", "#00A5A5", "#FF8A3D", "#C2185B", "#2E7D32", "#5D4037"]
 
 
 def _som_image(mol: Chem.Mol, weights: np.ndarray, size=(380, 320)):
-    m = Chem.RemoveHs(Chem.Mol(mol))
+    m = heavy_atom_mol(mol)
     Chem.rdDepictor.Compute2DCoords(m)
     d = rdMolDraw2D.MolDraw2DCairo(*size)
     d.drawOptions().baseFontSize = 0.55
@@ -225,7 +226,7 @@ def build(ctx: FigureContext) -> list:
         if compound is None:
             continue
         mol = compound.mol
-        heavy = Chem.RemoveHs(Chem.Mol(mol))
+        heavy = heavy_atom_mol(mol)
         w, err, used = None, None, ""
         if source in ("csv", "both"):
             w, err = _external_som(ctx, n, heavy.GetNumAtoms())

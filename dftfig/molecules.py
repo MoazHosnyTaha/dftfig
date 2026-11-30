@@ -17,6 +17,22 @@ from rdkit.Chem import rdMolDescriptors
 from .theme import warn
 
 
+def heavy_atom_mol(mol: Chem.Mol) -> Chem.Mol:
+    """The molecule with every hydrogen removed, heavy atoms in their original order.
+
+    ``Chem.RemoveHs`` with its defaults keeps a hydrogen that defines the stereochemistry
+    of a C=N double bond (PubChem's 3D record of metformin, for one). The "heavy" graph
+    then has one atom too many, and anything that pairs per-heavy-atom values with it
+    (the metabolism maps) fails or mislabels atoms. Removing the stereo-defining
+    hydrogens too keeps the count equal to the number of non-hydrogen atoms.
+    """
+    ps = Chem.RemoveHsParameters()
+    ps.removeDefiningBondStereo = True
+    ps.removeIsotopes = True
+    ps.removeHigherDegrees = True
+    return Chem.RemoveHs(Chem.Mol(mol), ps)
+
+
 @dataclass
 class MoleculeSpec:
     name: str
