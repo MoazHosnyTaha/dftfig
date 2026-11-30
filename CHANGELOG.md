@@ -16,6 +16,27 @@ and this project uses [semantic versioning](https://semver.org/).
   by `dft doctor` and refused at the start of a run, not at the last figure. See docs/methods.md
   for the licence note on the Uni-pKa checkpoint. The built-in SMARTS model stays the default.
 
+- `figures.pka_max_transitions`: limit the speciation figure to the first N acidic and first N
+  basic ionizations (nearest the neutral species); the figure says how many values it left out and
+  the tables keep all of them. Default 0 shows everything.
+- `manifest.json` records the git commit of the dftfig source (`dftfig_commit`,
+  `dftfig_commit_dirty`) and a `libraries` block with the versions of RDKit, MORFEUS, PyMOL,
+  numpy, scipy, pandas and matplotlib, plus pKasso, unipkainfer and the model when pKasso supplied
+  the pKa. `descriptors.csv` gains a `dftfig_commit` column and the `frontier_orbitals` footer
+  shows the commit. `ctx.provenance` gains a `dftfig_commit` key.
+
+### Changed
+
+- `mpo_metabolism` panel A: compound labels are placed by measurement (new `dftfig.labels`
+  module) instead of at fixed offsets. Each label tries a ring of positions around its marker and
+  takes the one that touches no marker, no other label, no fixed note and stays inside the axes,
+  with a leader line only when it is not next to its marker. The old placement overprinted labels
+  and ran one onto the y-axis in all three case-study groups; the new tests measure the rendered
+  text extents and fail on the old layout.
+- `mpo_metabolism`: the "bubble area proportional to P_app" note is drawn only when a permeability
+  was supplied; without one every bubble has the same size and the note described an encoding
+  that was not there.
+
 ### Fixed
 
 - pKasso: the one-time Uni-pKa checkpoint download (about 570 MB) ran silently, so the first

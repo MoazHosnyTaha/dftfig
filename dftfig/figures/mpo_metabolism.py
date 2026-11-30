@@ -27,6 +27,52 @@ REQUIRES = (REQ_PROPERTIES,)
 HUES = ["#7C4DFF", "#00A5A5", "#FF8A3D", "#C2185B", "#2E7D32", "#5D4037"]
 
 
+def _renderer(fig):
+    try:
+        return fig.canvas.get_renderer()
+    except AttributeError:                       # a non-Agg canvas
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        return FigureCanvasAgg(fig).get_renderer()
+
+
+def _place_cluster_labels(fig, ax, specs, fontsize: float = 7.5) -> None:
+    """Draw the compound labels of panel A where nothing else is.
+
+    Run after every other piece of text is on the axes, so those become obstacles. Positions
+    come from ``labels.place`` (measured text extents, scored candidates); the label is an
+    annotation offset in points from its marker, so a later layout change moves it with the
+    marker instead of leaving it behind.
+    """
+    from .. import labels as L
+
+    if not specs:
+        return
+    # transData reads the view limits without refreshing them: until something asks for
+    # the limits, a freshly scattered axes still maps data to the default (0, 1) range.
+    ax.get_xlim(), ax.get_ylim()
+    r = _renderer(fig)
+    k = 72.0 / fig.dpi                            # pixels -> points
+    sizes = []
+    for _, _, text, _ in specs:
+        probe = ax.text(0, 0, text, fontsize=fontsize)
+        e = probe.get_window_extent(r)
+        probe.remove()
+        sizes.append((e.width * k, e.height * k))
+    pts = ax.transData.transform([(x, y) for x, y, _, _ in specs]) * k
+    bb = ax.get_window_extent(r)
+    axes_box = L.Box(bb.x0 * k, bb.y0 * k, bb.x1 * k, bb.y1 * k)
+    fixed = [L.Box(e.x0 * k, e.y0 * k, e.x1 * k, e.y1 * k)
+             for e in (t.get_window_extent(r) for t in ax.texts if t.get_visible() and t.get_text())]
+    vlines = [float(ax.transData.transform((x, 0))[0] * k) for x in (2.0, 4.0)]
+    placed = L.place(pts, sizes, [s[3] for s in specs], axes_box, fixed=fixed, vlines_pt=vlines)
+    for (x, y, text, rm), pl in zip(specs, placed):
+        arrow = ({"arrowstyle": "-", "lw": 0.6, "color": "#B0B0B0", "shrinkA": 0, "shrinkB": rm}
+                 if pl.leader else None)
+        ax.annotate(text, xy=(x, y), xytext=(pl.dx, pl.dy), textcoords="offset points",
+                    fontsize=fontsize, color="#2A2A2A", ha="center", va="center",
+                    arrowprops=arrow, zorder=4)
+
+
 def _som_image(mol: Chem.Mol, weights: np.ndarray, size=(380, 320)):
     m = heavy_atom_mol(mol)
     Chem.rdDepictor.Compute2DCoords(m)
@@ -114,6 +160,8 @@ def build(ctx: FigureContext) -> list:
                  ha="left", va="bottom")
 
     xs, ys, ss, cs, labels, mpos = [], [], [], [], [], []
+    has_papp = False
+    label_specs: list = []
     missing_logd, substituted, derived = [], [], []
     for n in names:
         if ctx.property_row(n) is None:
@@ -135,6 +183,7 @@ def build(ctx: FigureContext) -> list:
         if str(ctx.property(n, "logD74_source", "")) == "derived":
             derived.append(n)
         papp = ctx.property(n, "Papp_MDCK", np.nan)
+        has_papp = has_papp or not pd.isna(papp)
         size = 90.0 if pd.isna(papp) else 60.0 + 900.0 * float(papp) / 1e-4
         xs.append(float(logd)); ys.append(float(tpsa)); ss.append(size)
         mpo = float(ctx.property(n, "cns_mpo", np.nan))
@@ -160,28 +209,15 @@ def build(ctx: FigureContext) -> list:
             else:
                 clusters.append({"x": x, "y": y, "members": [(n, m)]})
 
-        # Two compounds at the same TPSA but different logD are not merged into one
-        # label, and their texts still overlap if both are offset the same way.
-        #
-        # The vertical side is decided by where the point sits, not by its index: a
-        # label pushed DOWN from a point near the bottom of the axes lands on the
-        # "clogD <= 2 / fully desirable" threshold annotation, which is pinned at
-        # y = 0.015 in axes fraction. So low points are labelled above and high points
-        # below, which also keeps every label inside the axes. Neighbours are then
-        # separated horizontally instead, alternating along the x order.
-        clusters.sort(key=lambda c: c["x"])
+        # Label positions are chosen after every other piece of text is on the axes (below),
+        # by measuring: fixed offsets collide as soon as two compounds sit close together.
         axa.margins(0.22)                      # before the transform is queried
-        for k, c in enumerate(clusters):
+        clusters.sort(key=lambda c: c["x"])
+        label_specs = []
+        for c in clusters:
             lines = [f"{n}  MPO {m:.2f}" if not np.isnan(m) else n for n, m in c["members"]]
-            y_frac = axa.transAxes.inverted().transform(
-                axa.transData.transform((c["x"], c["y"])))[1]
-            up = y_frac < 0.55
-            dyk = 11 if up else -11 - 7 * (len(lines) - 1)
-            dxk, ha = (9, "left") if k % 2 == 0 else (-9, "right")
-            axa.annotate("\n".join(lines), xy=(c["x"], c["y"]), xytext=(dxk, dyk),
-                         textcoords="offset points", fontsize=7.5, color="#2A2A2A",
-                         ha=ha, va="bottom" if up else "top",
-                         arrowprops={"arrowstyle": "-", "lw": 0.6, "color": "#B0B0B0"})
+            label_specs.append((c["x"], c["y"], "\n".join(lines),
+                                float(np.sqrt(ss[xs.index(c["x"])] / np.pi))))
         if derived and not substituted:
             axa.annotate("logD derived from Crippen clogP and the predicted ionization "
                          "(neutral species only); a lower bound for strong bases",
@@ -210,11 +246,15 @@ def build(ctx: FigureContext) -> list:
     axa.set_title("Alignment of lipophilicity and polarity against the CNS MPO desirable space",
                   fontsize=9)
     # Inside the axes, top right: the strip under the axes carries the provenance note.
-    axa.annotate("bubble area $\\propto$ $P_{app,\\,A\\rightarrow B}$ (MDCK)",
-                 xy=(0.988, 0.975), xycoords="axes fraction", fontsize=6.5,
-                 ha="right", va="top", color="#707070")
+    # Only said when a permeability was supplied: otherwise every bubble has the same size and
+    # the legend describes an encoding that is not there.
+    if has_papp:
+        axa.annotate("bubble area $\\propto$ $P_{app,\\,A\\rightarrow B}$ (MDCK)",
+                     xy=(0.988, 0.975), xycoords="axes fraction", fontsize=6.5,
+                     ha="right", va="top", color="#707070")
     axa.annotate("TPSA 40\u201390 $\\AA^2$", xy=(0.012, 65), xycoords=("axes fraction", "data"),
                  fontsize=6.5, color="#7C4DFF", va="center")
+    _place_cluster_labels(fig, axa, label_specs)
 
     # ---------------- Panels B-E: site-of-metabolism sensitivity maps -----------------
     letters = "BCDEFGHI"

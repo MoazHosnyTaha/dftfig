@@ -93,6 +93,19 @@ def parse_pka_list(raw) -> list[float]:
     return out
 
 
+def limit_transitions(acidic: list[float], basic: list[float], n: int) -> tuple[list[float], list[float]]:
+    """Keep the ``n`` ionizations nearest the neutral species in each direction.
+
+    Acidic values are macroscopic and rise with each further deprotonation, so the first is
+    the lowest; basic values fall with each further protonation, so the first is the highest.
+    ``n <= 0`` keeps everything. For a list of independent sites (the SMARTS model) the same
+    rule picks the most acidic and the most basic site.
+    """
+    if n <= 0:
+        return sorted(acidic), sorted(basic)
+    return sorted(acidic)[:n], sorted(basic)[-n:]
+
+
 def net_charge(ph, acidic: list[float], basic: list[float],
                baseline_charge: int = 0) -> np.ndarray:
     """Net charge vs pH under the independent-site Henderson-Hasselbalch approximation.

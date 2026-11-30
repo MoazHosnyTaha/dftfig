@@ -308,3 +308,14 @@ def test_the_version_and_settings_hash_are_stamped_on_the_figure(tmp_path):
     fig = _build(_context(tmp_path))
     stamp = " ".join(t.get_text() for t in fig.texts)
     assert "0.0.0" in stamp and "deadbeef" in stamp
+
+
+def test_the_commit_is_stamped_when_known_and_absent_when_not(tmp_path):
+    ctx = _context(tmp_path)
+    ctx.provenance = {"dftfig_version": "0.0.0", "dftfig_commit": "abc1234+dirty",
+                      "config_sha": "deadbeef"}
+    stamp = " ".join(t.get_text() for t in _build(ctx).texts)
+    assert "0.0.0 (abc1234+dirty)" in stamp
+
+    stamp = " ".join(t.get_text() for t in _build(_context(tmp_path)).texts)   # no commit key
+    assert "0.0.0   |" in stamp and "(" not in stamp.split("config")[0].split("dftfig")[-1]

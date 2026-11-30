@@ -16,9 +16,13 @@ anything is missing, altered or unaccounted for.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
+import importlib
+import importlib.metadata as importlib_metadata
 import json
 import platform
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -161,9 +165,91 @@ def keyword_lines(cfg: dict, name: str, solvent: str) -> dict[str, str]:
     return out
 
 
+@functools.lru_cache(maxsize=1)
+def source_commit() -> tuple[str, bool]:
+    """(full git commit of the dftfig source tree, has uncommitted changes) - ("", False) when
+    dftfig was not installed from a git checkout (a wheel has no commit to report).
+
+    A version number does not identify the code that drew a figure while development
+    continues between releases; the commit does.
+    """
+    root = Path(__file__).resolve().parent.parent
+    if not (root / ".git").exists():
+        return "", False
+
+    def git(*args) -> str | None:
+        try:
+            out = subprocess.run(["git", "-c", f"safe.directory={root}", "-C", str(root), *args],
+                                 capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return out.stdout.strip() if out.returncode == 0 else None
+
+    sha = git("rev-parse", "HEAD")
+    if not sha:
+        return "", False
+    return sha, bool(git("status", "--porcelain", "--untracked-files=no"))
+
+
+def commit_label() -> str:
+    """Short commit for a figure footer or a table column: ``97caf1d``, ``97caf1d+dirty`` or ``""``."""
+    sha, dirty = source_commit()
+    return (sha[:7] + ("+dirty" if dirty else "")) if sha else ""
+
+
 def stamp(cfg: dict) -> dict:
     """The run-level identifiers that go on every row of descriptors.csv and on the frontier_orbitals figure."""
-    return {"dftfig_version": __version__, "config_sha": config_sha(cfg)}
+    return {"dftfig_version": __version__, "dftfig_commit": commit_label(),
+            "config_sha": config_sha(cfg)}
+
+
+def _module_version(module: str, dist: str) -> str:
+    try:
+        return str(importlib.import_module(module).__version__)
+    except (ImportError, AttributeError):
+        pass
+    try:
+        return importlib_metadata.version(dist)
+    except importlib_metadata.PackageNotFoundError:
+        return ""
+
+
+@functools.lru_cache(maxsize=8)
+def pymol_version(path: str) -> str:
+    """Version of the PyMOL that renders the figures, asked of the executable itself (it is a
+    separate program, often in another environment). "" when it cannot be asked."""
+    if not path:
+        return ""
+    try:
+        out = subprocess.run([path, "-cq", "-d", "print('PYMOL_VERSION', cmd.get_version()[0])"],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    for line in out.stdout.splitlines():
+        if line.startswith("PYMOL_VERSION"):
+            return line.split(None, 1)[1].strip()
+    return ""
+
+
+def library_versions(cfg: dict) -> dict:
+    """Versions of what computed or drew the results, for the manifest.
+
+    The libraries that decide numbers or pictures: RDKit (structure handling, Crippen logP,
+    TPSA, depictions), MORFEUS (steric descriptors), PyMOL (renders), numpy/scipy/pandas/
+    matplotlib; pKasso and unipkainfer only when the run used them. A missing one is "" and
+    a missing key means it was not relevant to this run.
+    """
+    libs = {name: _module_version(name, dist) for name, dist in (
+        ("rdkit", "rdkit"), ("numpy", "numpy"), ("scipy", "scipy"), ("pandas", "pandas"),
+        ("matplotlib", "matplotlib"), ("morfeus", "morfeus-ml"))}
+    libs["pymol"] = pymol_version(str(cfg.get("render", {}).get("pymol_path") or ""))
+    if cfg.get("figures", {}).get("pka_source") == "pkasso":
+        from . import pka_pkasso
+        v = pka_pkasso.versions()
+        libs["pkasso"] = v.pkasso
+        libs["unipkainfer"] = v.unipkainfer
+        libs["pkasso_model"] = str(cfg["figures"].get("pka_model", "unipka"))
+    return libs
 
 
 # ---------------------------------------------------------------------- run manifest
@@ -205,6 +291,8 @@ def build(cfg: dict) -> dict:
         })
     return {
         "dftfig_version": __version__,
+        "dftfig_commit": source_commit()[0],
+        "dftfig_commit_dirty": source_commit()[1],
         "orca_version": orca_version(cfg),
         "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace(
             "+00:00", "Z"),
@@ -213,6 +301,7 @@ def build(cfg: dict) -> dict:
             "machine": platform.machine(),
             "python": platform.python_version(),
         },
+        "libraries": library_versions(cfg),
         "config_sha": config_sha(cfg),
         "config_sha_excludes": {
             "sections": list(HASH_EXCLUDED_SECTIONS),

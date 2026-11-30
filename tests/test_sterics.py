@@ -228,3 +228,14 @@ def test_atom_areas_sum_to_the_molecular_surface():
         molecule["sasa_area_A2"], rel=1e-6)
     assert sum(r["disp_area_A2"] for r in rows) == pytest.approx(
         molecule["disp_area_A2"], rel=1e-6)
+
+
+def test_collect_stamps_version_commit_and_settings_on_every_row(make_cfg, fixtures):
+    from dftfig import descriptors, provenance
+
+    cfg = make_cfg()
+    _run_dir(cfg, fixtures)
+    row = descriptors.collect(cfg).iloc[0]
+    assert row["dftfig_version"] and row["config_sha"] == provenance.config_sha(cfg)
+    assert str(row["dftfig_commit"] if row["dftfig_commit"] == row["dftfig_commit"] else "") \
+        == provenance.commit_label()

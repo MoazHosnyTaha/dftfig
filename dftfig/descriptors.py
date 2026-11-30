@@ -151,6 +151,7 @@ def collect(cfg: dict) -> pd.DataFrame:
             # settings hash. `dftfig_version` and `config_sha` are also stamped on
             # the frontier_orbitals figure, which is what lets a printed figure be matched back to a row.
             row["dftfig_version"] = _stamp["dftfig_version"]
+            row["dftfig_commit"] = _stamp["dftfig_commit"]
             row["orca_version"] = provenance.orca_version_of(sp)
             row.update(provenance.keyword_lines(cfg, name, solvent))
             row["config_sha"] = _stamp["config_sha"]

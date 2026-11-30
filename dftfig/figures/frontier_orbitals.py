@@ -244,7 +244,9 @@ def build(ctx: FigureContext) -> list:
     # descriptors.csv and the one in runs/manifest.json. Two short fields, no date and no
     # file paths: anything longer stops being read.
     fig.text(0.055, 0.006,
-             f"dftfig {ctx.provenance['dftfig_version']}   |   "
+             f"dftfig {ctx.provenance['dftfig_version']}"
+             + (f" ({ctx.provenance['dftfig_commit']})" if ctx.provenance.get("dftfig_commit") else "")
+             + "   |   "
              f"config {ctx.provenance['config_sha']}",
              fontsize=6.5, ha="left", va="bottom", color="#707070")
 

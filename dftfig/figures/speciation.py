@@ -76,15 +76,21 @@ def _annotated_2d(mol: Chem.Mol, acidic: list[float], basic: list[float],
 
 
 def _ionization(ctx: FigureContext, name: str):
-    """(acidic pKa list, basic pKa list, source, permanent charge) for one compound."""
+    """(acidic pKa list, basic pKa list, source, permanent charge, values hidden) for one compound."""
     acidic = props.parse_pka_list(ctx.property(name, "pKa_acidic"))
     basic = props.parse_pka_list(ctx.property(name, "pKa_basic"))
+    # figures.pka_max_transitions: show only the ionization(s) nearest the neutral species.
+    # The tables keep every value; this changes what the figure draws, nothing else.
+    n_all = len(acidic) + len(basic)
+    acidic, basic = props.limit_transitions(acidic, basic,
+                                            int(ctx.param("figures.pka_max_transitions") or 0))
+    hidden = n_all - len(acidic) - len(basic)
     source = str(ctx.property(name, "pKa_source", ""))
     # ctx.property() returns the default for a missing OR blank cell, which is what the
     # old `int(row[...] or 0)` could not do: a NaN permanent_charge is truthy, so that
     # expression reached int(nan) and raised.
     perm = int(ctx.property(name, "permanent_charge", 0) or 0)
-    return acidic, basic, source, perm
+    return acidic, basic, source, perm, hidden
 
 
 def build(ctx: FigureContext) -> list:
@@ -99,7 +105,7 @@ def build(ctx: FigureContext) -> list:
     # them it would sit on top of a curve and hide it.
     has_pka = False
     for n in names:
-        acidic, basic, _, _ = _ionization(ctx, n)
+        acidic, basic, *_ = _ionization(ctx, n)
         if acidic or basic:
             has_pka = True
             break
@@ -111,12 +117,14 @@ def build(ctx: FigureContext) -> list:
                   bottom=0.11 if has_pka else 0.20)
 
     any_pka = False
+    hidden_total = 0
     predicted_names: set = set()
     pkasso_sources: set = set()
     for j, n in enumerate(names):
         ax = fig.add_subplot(gs[0, j])
         ax.set_axis_off()
-        acidic, basic, src, perm = _ionization(ctx, n)
+        acidic, basic, src, perm, n_hidden = _ionization(ctx, n)
+        hidden_total += n_hidden
         any_pka = any_pka or bool(acidic or basic)
         compound = ctx.compound(n)
         if compound is not None:
@@ -171,7 +179,7 @@ def build(ctx: FigureContext) -> list:
     qmin, qmax = 0.0, 0.0
     dashed_any = False
     for i, n in enumerate(names):
-        acidic, basic, src_n, perm = _ionization(ctx, n)
+        acidic, basic, src_n, perm, _ = _ionization(ctx, n)
         compound = ctx.compound(n)
         # Baseline: the charge no pH can remove. For a compound drawn in its protonated
         # form that is zero - the +1 is already described by the basic pKa, and adding the
@@ -229,18 +237,25 @@ def build(ctx: FigureContext) -> list:
                  label="dashed = nothing ionizes in this range; flat at the formal charge")
         axb.legend(loc="best", fontsize=7, framealpha=0.85)
 
+    # One footnote block, one text object: separate texts at fixed heights overlap as soon as a
+    # second note is added.
+    notes = []
     if predicted_names:
-        fig.text(0.5, 0.012,
-                 "p$K_a$ predicted from structure (SMARTS class averages, about "
-                 "$\\pm$1 log unit) - supply measured values in the properties CSV to "
-                 "override", ha="center", va="bottom", fontsize=7, color="#2F6FA8")
-
+        notes.append("p$K_a$ predicted from structure (SMARTS class averages, about "
+                     "$\\pm$1 log unit) - supply measured values in the properties CSV to override")
     if pkasso_sources and not predicted_names:
         models = ", ".join(sorted(s.split(":", 1)[1] for s in pkasso_sources))
-        fig.text(0.5, 0.012,
-                 f"p$K_a$ predicted with pKasso ({models}), macroscopic values - a trained "
-                 "model, not a measurement; supply measured values in the properties CSV "
-                 "to override", ha="center", va="bottom", fontsize=7, color="#2F6FA8")
+        notes.append(f"p$K_a$ predicted with pKasso ({models}), macroscopic values - a trained "
+                     "model, not a measurement; supply measured values in the properties CSV "
+                     "to override")
+    if hidden_total:
+        k = int(ctx.param("figures.pka_max_transitions"))
+        notes.append(f"Only the first ionization in each direction is drawn (pka_max_transitions = {k}); "
+                     f"{hidden_total} further model value{'s' if hidden_total > 1 else ''} in "
+                     "properties_resolved.csv")
+    if notes:
+        fig.text(0.5, 0.004, "\n".join(notes), ha="center", va="bottom", fontsize=7,
+                 color="#2F6FA8", linespacing=1.5)
 
     label_style = ctx.param("figures.panel_label_style")
     panel_letter(fig.axes[0], "A", label_style, dx=-0.10, dy=1.02)

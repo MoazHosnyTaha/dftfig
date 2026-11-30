@@ -50,7 +50,7 @@ ctx.compound(name)             # .mol (RDKit, explicit H), .charge, .multiplicit
 ctx.reference_solvent          # the medium the figures are built from
 ctx.dielectric()               # its permittivity
 ctx.level_of_theory()          # "B3LYP-D3BJ/def2-SVP opt // .../def2-TZVP property, CPCM"
-ctx.provenance                 # {"dftfig_version": ..., "config_sha": ...}
+ctx.provenance                 # {"dftfig_version": ..., "dftfig_commit": ..., "config_sha": ...}
 ctx.param("figures.dpi")       # any config value, by dotted key
 
 ctx.descriptor_row(name)       # a row of descriptors.csv (Python scalars, not numpy)

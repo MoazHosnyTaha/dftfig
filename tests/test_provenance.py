@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -245,3 +246,76 @@ def test_verify_through_the_dft_command(cfg, tmp_path, monkeypatch):
 
     (Path(cfg["execution"]["work_dir"]) / "descriptors.csv").write_text("tampered\n")
     assert cli.main(["verify", "-c", str(cfg_path)]) == 1
+
+
+# ------------------------------------------------- commit and library versions (0.11)
+def test_stamp_carries_the_commit_label(cfg):
+    s = provenance.stamp(cfg)
+    assert set(s) == {"dftfig_version", "dftfig_commit", "config_sha"}
+    assert isinstance(s["dftfig_commit"], str)
+
+
+def test_library_versions_report_rdkit_and_leave_pkasso_out_when_unused(cfg):
+    import rdkit
+
+    libs = provenance.library_versions(cfg)
+    assert libs["rdkit"] == rdkit.__version__
+    assert {"numpy", "scipy", "pandas", "matplotlib", "morfeus", "pymol"} <= set(libs)
+    assert "pkasso" not in libs                     # not relevant to a SMARTS-pKa run
+
+
+def test_library_versions_include_pkasso_when_it_supplied_the_pka(cfg, monkeypatch):
+    from dftfig import pka_pkasso
+
+    cfg["figures"]["pka_source"] = "pkasso"
+    cfg["figures"]["pka_model"] = "unipka"
+    monkeypatch.setattr(pka_pkasso, "versions", lambda exe=None: pka_pkasso.Versions("0.6.5", "0.3.1"))
+    libs = provenance.library_versions(cfg)
+    assert (libs["pkasso"], libs["unipkainfer"], libs["pkasso_model"]) == ("0.6.5", "0.3.1", "unipka")
+
+
+def test_manifest_records_libraries_and_the_source_commit(cfg):
+    man = provenance.build(cfg)
+    assert man["libraries"]["rdkit"]
+    assert "dftfig_commit" in man and "dftfig_commit_dirty" in man
+
+
+def _git(root, *args):
+    import subprocess
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.org", "-C", str(root), *args],
+                   check=True, capture_output=True)
+
+
+def test_commit_is_read_from_a_git_checkout_and_flags_uncommitted_changes(tmp_path, monkeypatch):
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    root = tmp_path / "checkout"
+    (root / "dftfig").mkdir(parents=True)
+    f = root / "dftfig" / "mod.py"
+    f.write_text("x = 1\n")
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "first")
+    monkeypatch.setattr(provenance, "__file__", str(f))
+    provenance.source_commit.cache_clear()
+    try:
+        sha, dirty = provenance.source_commit()
+        assert len(sha) == 40 and dirty is False
+        assert provenance.commit_label() == sha[:7]
+        f.write_text("x = 2\n")
+        provenance.source_commit.cache_clear()
+        assert provenance.source_commit()[1] is True
+        assert provenance.commit_label().endswith("+dirty")
+    finally:
+        provenance.source_commit.cache_clear()
+
+
+def test_no_commit_is_reported_outside_a_git_checkout(tmp_path, monkeypatch):
+    (tmp_path / "dftfig").mkdir()
+    monkeypatch.setattr(provenance, "__file__", str(tmp_path / "dftfig" / "mod.py"))
+    provenance.source_commit.cache_clear()
+    try:
+        assert provenance.source_commit() == ("", False)
+        assert provenance.commit_label() == ""
+    finally:
+        provenance.source_commit.cache_clear()

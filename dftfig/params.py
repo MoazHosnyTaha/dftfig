@@ -1288,6 +1288,19 @@ not an independent validation. Ignored unless pka_source is 'pkasso'.",
             ],
         ),
         Param(
+            "figures.pka_max_transitions", "Ionizations shown per direction", "int", 0,
+            help="Limit the speciation figure to the first N acidic and the first N basic ionizations; 0 shows all.",
+            guidance="A model that returns sequential macroscopic pKa values gives a second "
+                     "deprotonation or protonation for many compounds, and those later values "
+                     "are the least reliable and usually have no measurement behind them. 1 "
+                     "keeps the ionization nearest the neutral species in each direction - the "
+                     "lowest acidic and the highest basic value - which is the one that decides "
+                     "charge near pH 7. Only the speciation figure changes: properties_resolved.csv, "
+                     "logD and the CNS MPO score still use every value, and the figure says how "
+                     "many were left out.",
+            minimum=0, maximum=10,
+        ),
+        Param(
             "figures.pka_model_dir", "pKasso checkpoint folder", "path", "",
             help="Where pKasso keeps the Uni-pKa checkpoint; empty uses pKasso's own per-user folder.",
             guidance="Only used when pka_source is 'pkasso' and the model is 'unipka' or "

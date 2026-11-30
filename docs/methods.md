@@ -150,6 +150,12 @@ otherwise pip fetches multi-gigabyte CUDA wheels).
   statement). Well-known drugs are very likely in the training data, so agreement with their
   measured pKa is a consistency check, not an independent validation.
 
+The speciation figure draws every macroscopic value the model returns. Later ionizations (a second
+deprotonation, a second protonation) are the least reliable and usually have no measurement behind
+them; `figures.pka_max_transitions: 1` limits the figure to the ionization nearest the neutral
+species in each direction (the lowest acidic and the highest basic value), says how many values
+were left out, and leaves `properties_resolved.csv`, logD and the CNS MPO score untouched.
+
 On the 12-drug case study (centre-matched against measured values) the SMARTS table gave a mean
 absolute error of 0.82 pKa units on the 8 of 12 centres it recognised, `molgpka` 0.64 on all 12
 and `unipka` 0.21 on all 12. That set overlaps the training data, as noted above.
@@ -457,10 +463,15 @@ because a stale manifest is worse than none):
 
 ```json
 {
-  "dftfig_version": "1.4.0",
+  "dftfig_version": "0.11.0",
+  "dftfig_commit": "97caf1d3a…",
+  "dftfig_commit_dirty": false,
   "orca_version": "6.1.0",
   "generated_utc": "2026-03-04T11:42:07Z",
   "platform": {"system": "Linux-6.8.0-x86_64", "machine": "x86_64", "python": "3.11.8"},
+  "libraries": {"rdkit": "2025.03.3", "numpy": "1.26.4", "scipy": "1.14.1", "pandas": "1.5.3",
+                "matplotlib": "3.7.3", "morfeus": "0.8.0", "pymol": "3.1.0",
+                "pkasso": "0.6.5", "unipkainfer": "0.3.1", "pkasso_model": "unipka"},
   "config_sha": "20cc2d7027f8",
   "config": { "...the whole resolved configuration..." },
   "files": [
@@ -469,6 +480,16 @@ because a stale manifest is worse than none):
   ]
 }
 ```
+
+`dftfig_commit` is the git commit of the dftfig source tree that ran (empty for a wheel install)
+and `dftfig_commit_dirty` says whether it had uncommitted changes: a version number does not
+identify the code between releases, the commit does. A short form (`97caf1d`, or `97caf1d+dirty`)
+is also written to the `dftfig_commit` column of `descriptors.csv` and to the footer of the
+`frontier_orbitals` figure. `libraries` records what computed or drew the results — RDKit,
+MORFEUS, PyMOL, numpy, scipy, pandas, matplotlib, and pKasso with its model when it supplied the
+pKa — so a figure can be reproduced with the same versions. The configuration hash does not
+include any of this, because a library upgrade is not a change of recipe; the manifest is where
+it is visible.
 
 Every input, output, geometry, cube, table, PyMOL script and figure is listed with its size and
 SHA-256. `.gbw` and `.hess` are not: they are large binary restart files that ORCA does not write

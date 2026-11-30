@@ -90,7 +90,7 @@ def test_the_context_carries_everything_the_contract_promises(ctx):
     assert ctx.dielectric() > 70                          # water
     assert "opt //" in ctx.level_of_theory()
     assert ctx.output_dir.name == "figures"
-    assert set(ctx.provenance) == {"dftfig_version", "config_sha"}
+    assert set(ctx.provenance) == {"dftfig_version", "dftfig_commit", "config_sha"}
     assert ctx.param("figures.dpi") == 110
     assert ctx.param("figures.not_a_key", "fallback") == "fallback"
 

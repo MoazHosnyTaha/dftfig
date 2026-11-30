@@ -907,6 +907,13 @@ Which model pKasso uses when figures.pka_source is 'pkasso'.
 | `molgpka` | MolGpKa | Weights ship with pKasso; no download. | `fast` |
 | `mixed` | MolGpKa + Uni-pKa | Both models combined. |  |
 
+### `figures.pka_max_transitions`
+**Ionizations shown per direction** · type `int` · default `0` · range `0–10`
+
+Limit the speciation figure to the first N acidic and the first N basic ionizations; 0 shows all.
+
+**How to choose.** A model that returns sequential macroscopic pKa values gives a second deprotonation or protonation for many compounds, and those later values are the least reliable and usually have no measurement behind them. 1 keeps the ionization nearest the neutral species in each direction - the lowest acidic and the highest basic value - which is the one that decides charge near pH 7. Only the speciation figure changes: properties_resolved.csv, logD and the CNS MPO score still use every value, and the figure says how many were left out.
+
 ### `figures.pka_model_dir`  *(advanced)*
 **pKasso checkpoint folder** · type `path` · default ``
 
