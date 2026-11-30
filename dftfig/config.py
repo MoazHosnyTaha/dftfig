@@ -225,6 +225,13 @@ def validate(cfg: dict) -> None:
             errs.append(f"{key}: expected true/false, got {v!r}")
 
     # --- cross-parameter checks: the combinations that waste an afternoon -------------
+    if cfg["figures"].get("pka_source") == "pkasso":
+        # Checked here, at the start of every stage, so a missing install is reported before
+        # hours of DFT rather than at the last figure.
+        from . import pka_pkasso
+        usable, why = pka_pkasso.status(str(cfg["figures"].get("pka_model", "unipka")))
+        if not usable:
+            errs.append(f"figures.pka_source = 'pkasso' but {why}")
     if cfg["figures"]["reference_solvent"] not in cfg["solvation"]["solvents"]:
         errs.append(
             f"figures.reference_solvent = {cfg['figures']['reference_solvent']!r} is not in "

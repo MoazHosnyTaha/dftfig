@@ -197,9 +197,10 @@ dftfig. The four built-ins are the reference implementations;
 
 ## Known limits
 
-Closed-shell organics. No ECPs or transition metals, no excited states. The pKa model is
+Closed-shell organics. No ECPs or transition metals, no excited states. The default pKa model is
 SMARTS class averages (about ±1 log unit, validated against 17 reference compounds in
-`tests/test_pka.py`, with one documented failure). Permeability, clearance and protein
+`tests/test_pka.py`, with one documented failure); `figures.pka_source: pkasso` uses a trained
+model instead (optional install, see docs/methods.md for the licence note). Permeability, clearance and protein
 binding have no structural estimate — supply them or the panels say so.
 
 ## Citing dftfig

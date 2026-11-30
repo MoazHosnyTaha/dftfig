@@ -112,6 +112,7 @@ def build(ctx: FigureContext) -> list:
 
     any_pka = False
     predicted_names: set = set()
+    pkasso_sources: set = set()
     for j, n in enumerate(names):
         ax = fig.add_subplot(gs[0, j])
         ax.set_axis_off()
@@ -143,10 +144,18 @@ def build(ctx: FigureContext) -> list:
                      linespacing=1.35)
         if txt:
             colour = "#4A4A4A" if src == "csv" else "#2F6FA8"
-            line = "   ".join(txt) + ("   (predicted)" if src == "predicted" else "")
+            is_ml = src.startswith("pkasso")
+            # One entry per line: an acidic and a basic list side by side are wider than
+            # the panel, and the tail of one caption ran into the next panel's text.
+            line = "\n".join(txt) + ("   (predicted)" if src == "predicted" or is_ml else "")
             caption(ax, line, size=7, color=colour)
             if src == "predicted":
                 predicted_names.add(n)
+            elif is_ml:
+                pkasso_sources.add(src)
+        elif src.startswith("pkasso"):
+            caption(ax, "no ionizable group found by the model", size=7, color="#2E7D32")
+            pkasso_sources.add(src)
         elif src == "predicted":
             # A real, checkable statement now: the model looked and found nothing that
             # ionizes between pH 0 and 14. Carbazole and its ethers are genuinely in
@@ -225,6 +234,13 @@ def build(ctx: FigureContext) -> list:
                  "p$K_a$ predicted from structure (SMARTS class averages, about "
                  "$\\pm$1 log unit) - supply measured values in the properties CSV to "
                  "override", ha="center", va="bottom", fontsize=7, color="#2F6FA8")
+
+    if pkasso_sources and not predicted_names:
+        models = ", ".join(sorted(s.split(":", 1)[1] for s in pkasso_sources))
+        fig.text(0.5, 0.012,
+                 f"p$K_a$ predicted with pKasso ({models}), macroscopic values - a trained "
+                 "model, not a measurement; supply measured values in the properties CSV "
+                 "to override", ha="center", va="bottom", fontsize=7, color="#2F6FA8")
 
     label_style = ctx.param("figures.panel_label_style")
     panel_letter(fig.axes[0], "A", label_style, dx=-0.10, dy=1.02)

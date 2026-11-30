@@ -240,6 +240,11 @@ def _doctor() -> int:
         "steric descriptors: MORFEUS present" if usable else
         f"steric descriptors: unavailable - {why}. pip install morfeus-ml")
 
+    # Optional: only needed when figures.pka_source is 'pkasso'.
+    from . import pka_pkasso
+    usable, why = pka_pkasso.status("unipka")
+    (ok if usable else warn)(f"pKa from pKasso (optional): {why}")
+
     console.print(f"\n  [muted]remembered paths:[/muted] [value]{rep['user_config']}[/value]\n")
     return 0 if (rep["orca"] and not missing) else 1
 

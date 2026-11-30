@@ -1,0 +1,159 @@
+"""pKasso as a pKa source: parsing, charge classification, caching, failure modes.
+
+The model itself is not run here (it is an optional, multi-hundred-MB install), except in
+the last test, which is skipped when the ``pkasso`` command is absent and uses the
+MolGpKa model, whose weights ship in the wheel.
+"""
+from __future__ import annotations
+
+import subprocess
+
+import pandas as pd
+import pytest
+from rdkit import Chem
+
+from dftfig import config, properties
+from dftfig import mlp as mlpmod
+from dftfig import molecules as M
+from dftfig import pka_pkasso as PK
+
+METFORMIN_3D_STYLE = "[H]/N=C(/N=C(N([H])[H])N([H])[H])N(C([H])([H])[H])C([H])([H])[H]"
+
+
+def _macro(*rows):
+    return pd.DataFrame(rows, columns=["idx", "q0", "q1", "pka"])
+
+
+def _mol_with_hs(smiles: str) -> Chem.Mol:
+    return Chem.AddHs(Chem.MolFromSmiles(smiles))
+
+
+# ------------------------------------------------------------------ classification
+def test_neutral_molecule_acidic_are_anions_basic_are_cations():
+    macro = _macro(("pKa1", -1, 0, 4.4), ("pKa2", 0, 1, 9.8), ("pKa3", 1, 2, 2.6))
+    assert PK.classify(macro, charge=0) == ([4.4], [2.6, 9.8])
+
+
+def test_cation_input_splits_at_its_own_charge():
+    macro = _macro(("pKa1", -1, 0, 11.0), ("pKa2", 0, 1, 9.0), ("pKa3", 1, 2, 2.0))
+    # A +1 species: deprotonating it (0 -> +1 pair) is acidic; protonating further is basic.
+    assert PK.classify(macro, charge=1) == ([9.0, 11.0], [2.0])
+
+
+def test_no_transitions_gives_empty_lists():
+    assert PK.classify(_macro(), charge=0) == ([], [])
+
+
+# ------------------------------------------------------------------------ input SMILES
+def test_smiles_has_no_hydrogens_or_stereo_marks():
+    params = Chem.SmilesParserParams()
+    params.removeHs = False
+    smiles = PK.smiles_for(Chem.MolFromSmiles(METFORMIN_3D_STYLE, params))
+    assert "[H]" not in smiles and "/" not in smiles and "\\" not in smiles
+    assert Chem.MolFromSmiles(smiles).GetNumAtoms() == 9
+
+
+# ---------------------------------------------------------------------------- caching
+def test_second_prediction_comes_from_the_cache(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_scan(smiles, model, **kw):
+        calls.append((smiles, model))
+        return _macro(("pKa1", -1, 0, 4.7))
+
+    monkeypatch.setattr(PK, "run_scan", fake_scan)
+    cache = tmp_path / "cache.json"
+    mol = _mol_with_hs("CC(=O)O")
+    first = PK.predict(mol, model="molgpka", cache_path=cache)
+    second = PK.predict(mol, model="molgpka", cache_path=cache)
+    assert len(calls) == 1
+    assert first["pKa_acidic"] == second["pKa_acidic"] == [4.7]
+    assert first["pKa_basic"] == []
+    assert first["source"] == "pkasso:molgpka"
+
+
+def test_cache_is_keyed_by_model(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(PK, "run_scan",
+                        lambda s, m, **kw: calls.append(m) or _macro(("pKa1", -1, 0, 4.7)))
+    mol, cache = _mol_with_hs("CC(=O)O"), tmp_path / "c.json"
+    PK.predict(mol, model="molgpka", cache_path=cache)
+    PK.predict(mol, model="unipka", cache_path=cache)
+    assert calls == ["molgpka", "unipka"]
+
+
+def test_unknown_model_is_refused():
+    with pytest.raises(PK.PkassoError, match="unknown pKasso model"):
+        PK.predict(_mol_with_hs("CC(=O)O"), model="guess")
+
+
+# ------------------------------------------------------------------------ failure modes
+def test_status_explains_how_to_install_when_missing(monkeypatch):
+    monkeypatch.setattr(PK, "executable", lambda: None)
+    ok, why = PK.status("unipka")
+    assert not ok and "pip install" in why and "pkasso" in why
+
+
+def test_failed_scan_reports_the_last_lines_of_the_error(monkeypatch):
+    monkeypatch.setattr(PK, "executable", lambda: "/bin/pkasso")
+    monkeypatch.setattr(PK.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, 1, stdout="", stderr="line1\nline2\nCould not parse SMILES"))
+    with pytest.raises(PK.PkassoError, match="Could not parse SMILES"):
+        PK.run_scan("xx", "molgpka")
+
+
+def test_config_refuses_pkasso_source_when_not_installed(make_cfg, monkeypatch):
+    monkeypatch.setattr(PK, "status", lambda model="unipka": (False, "pKasso is not installed"))
+    cfg = make_cfg(**{"figures.pka_source": "pkasso"})
+    with pytest.raises(config.ConfigError, match="pkasso"):
+        config.validate(cfg)
+
+
+def test_config_accepts_pkasso_source_when_installed(make_cfg, monkeypatch):
+    monkeypatch.setattr(PK, "status", lambda model="unipka": (True, "pKasso 0 at /bin/pkasso"))
+    config.validate(make_cfg(**{"figures.pka_source": "pkasso"}))
+
+
+# --------------------------------------------------------------- the property table
+def test_properties_record_source_lists_and_the_macro_table(make_cfg, monkeypatch, tmp_path):
+    def fake_predict(mol, *, model, cache_path=None, **kw):
+        return {"pKa_acidic": [10.0], "pKa_basic": [4.6, 12.0], "permanent_charge": 0,
+                "macro": _macro(("pKa1", -1, 0, 10.0), ("pKa2", 0, 1, 4.6), ("pKa3", 0, 1, 12.0)),
+                "smiles": "Nc1ccccc1", "source": f"pkasso:{model}",
+                "versions": f"pKasso 9.9 ({model})"}
+
+    monkeypatch.setattr(PK, "predict", fake_predict)
+    cfg = make_cfg(**{"figures.pka_source": "pkasso", "figures.pka_model": "unipka"})
+    specs = M.load_molecules(cfg)
+    mols = {n: s.mol for n, s in specs.items()}
+    rd = {n: mlpmod.rdkit_properties(m) for n, m in mols.items()}
+    df = properties.load_properties(cfg, rd, mols=mols)
+    row = df.iloc[0]
+    assert row["pKa_source"] == "pkasso:unipka"
+    assert properties.parse_pka_list(row["pKa_acidic"]) == [10.0]
+    assert properties.parse_pka_list(row["pKa_basic"]) == [4.6, 12.0]
+    table = pd.read_csv(tmp_path / "runs" / "pkasso_macro_pkas.csv")
+    assert set(table["model"]) == {"unipka"} and len(table) == 3
+    assert table["versions"].iloc[0] == "pKasso 9.9 (unipka)"
+
+
+def test_a_failing_prediction_leaves_the_cell_blank_not_smarts(make_cfg, monkeypatch):
+    def boom(mol, **kw):
+        raise PK.PkassoError("no model")
+
+    monkeypatch.setattr(PK, "predict", boom)
+    cfg = make_cfg(**{"figures.pka_source": "pkasso"})
+    specs = M.load_molecules(cfg)
+    mols = {n: s.mol for n, s in specs.items()}
+    rd = {n: mlpmod.rdkit_properties(m) for n, m in mols.items()}
+    df = properties.load_properties(cfg, rd, mols=mols)
+    assert df.iloc[0]["pKa_source"] == "none"
+    assert properties.parse_pka_list(df.iloc[0]["pKa_basic"]) == []
+
+
+# -------------------------------------------------------------------- the real model
+@pytest.mark.skipif(PK.executable() is None, reason="pkasso is not installed")
+def test_molgpka_gives_a_sensible_pka_for_acetic_acid():
+    out = PK.predict(_mol_with_hs("CC(=O)O"), model="molgpka")
+    assert len(out["pKa_acidic"]) == 1 and out["pKa_basic"] == []
+    assert 3.5 < out["pKa_acidic"][0] < 5.5

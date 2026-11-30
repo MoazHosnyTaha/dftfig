@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import pka
+from . import pka_pkasso
 from .theme import note, warn
 
 
@@ -218,7 +219,11 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
                                            errors="coerce").fillna(0).astype(int)
     df["logD74"] = pd.to_numeric(df["logD74"], errors="coerce")
 
-    predicted_any, floored_any = [], []
+    predicted_any, floored_any, pkasso_done = [], [], []
+    pkasso_model = str(cfg["figures"].get("pka_model", "unipka"))
+    pkasso_cache = Path(cfg["execution"]["work_dir"]) / "pkasso_cache.json"
+    pkasso_dir = str(cfg["figures"].get("pka_model_dir") or "").strip()
+    pkasso_macro, pkasso_label = [], ""
     for i, row in df.iterrows():
         name = row["molecule"]
         mol = (mols or {}).get(name)
@@ -238,6 +243,28 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
             df.at[i, "pKa_source"] = "predicted"
             if acidic or basic or pred["permanent_charge"]:
                 predicted_any.append(name)
+
+        if pka_source == "pkasso" and not have_csv and mol is not None:
+            try:
+                pred = pka_pkasso.predict(mol, model=pkasso_model, cache_path=pkasso_cache,
+                                         model_dir=pkasso_dir or None)
+            except pka_pkasso.PkassoError as exc:
+                # Never fall back to the SMARTS model silently: that would mix two sources
+                # in one figure with nothing to say which is which.
+                warn(f"pKasso gave no pKa for {name}: {exc}")
+            else:
+                acidic, basic = pred["pKa_acidic"], pred["pKa_basic"]
+                df.at[i, "pKa_acidic"] = "; ".join(f"{v:.2f}" for v in acidic)
+                df.at[i, "pKa_basic"] = "; ".join(f"{v:.2f}" for v in basic)
+                df.at[i, "permanent_charge"] = pred["permanent_charge"]
+                df.at[i, "ionizable_groups"] = "; ".join(
+                    f"{int(r.q0):+d}/{int(r.q1):+d} {r.pka:.2f}" for r in pred["macro"].itertuples())
+                df.at[i, "pKa_source"] = pred["source"]
+                pkasso_label = pred["versions"]
+                m = pred["macro"].copy()
+                m.insert(0, "molecule", name)
+                pkasso_macro.append(m)
+                pkasso_done.append(name)
 
         if pd.isna(row.get("logD74")):
             df.at[i, "logD74_source"] = "none"
@@ -259,6 +286,16 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
         note(f"pKa predicted from structure for {', '.join(predicted_any)} "
              f"(SMARTS class averages, about +-1 log unit - put measured values in "
              f"{cfg['figures']['properties_csv']} to override)")
+    if pkasso_done:
+        extra = f"; {pka_pkasso.NONCOMMERCIAL_NOTE}" if pkasso_model != "molgpka" else ""
+        note(f"pKa predicted with {pkasso_label} for {', '.join(pkasso_done)} "
+             f"(a trained model, not a measurement{extra})")
+        macro_path = Path(cfg["execution"]["work_dir"]) / "pkasso_macro_pkas.csv"
+        macro_path.parent.mkdir(parents=True, exist_ok=True)
+        out = pd.concat(pkasso_macro, ignore_index=True)
+        out.insert(1, "model", pkasso_model)
+        out["versions"] = pkasso_label
+        out.to_csv(macro_path, index=False)
     if floored_any:
         warn(f"{', '.join(floored_any)} carry a permanent charge or are fully ionized at "
              f"pH {ph74:g}: the neutral fraction is below 1e-4, so logD is reported at that "

@@ -6,7 +6,21 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `figures.pka_source: pkasso`: macroscopic pKa from [pKasso](https://github.com/bindresearch/pkasso)
+  (Uni-pKa, MolGpKa or both), run through its command line, optional install. New parameters
+  `figures.pka_model` and `figures.pka_model_dir`; `pip install dftfig[pkasso]` or
+  `pip install pkasso unipkainfer`. Predictions are attributed in `pKa_source`, written to
+  `pkasso_macro_pkas.csv` with the versions used, and cached. A missing install is reported
+  by `dft doctor` and refused at the start of a run, not at the last figure. See docs/methods.md
+  for the licence note on the Uni-pKa checkpoint. The built-in SMARTS model stays the default.
+
 ### Fixed
+
+- `speciation`: the caption of a compound with both acidic and basic pKa values ran into its
+  neighbour's caption in a four-panel figure. Each class now has its own line; the regression
+  test measures the rendered text extents.
 
 - `mpo_metabolism` crashed with an RDKit "size mismatch" error on a molecule whose 3D
   record has a C=N double bond with stereochemistry defined by a hydrogen (metformin from

@@ -120,6 +120,38 @@ so its logD is reported at a floor and flagged.
 Set `figures.pka_source: csv` to use only measured values, or `none` to switch the model
 off and draw each compound at the formal charge of the structure you supplied.
 
+### pKa from a trained model (optional: pKasso)
+
+`figures.pka_source: pkasso` replaces the SMARTS table with
+[pKasso](https://github.com/bindresearch/pkasso) (Bind Research, MIT licence), which enumerates
+the protonation microstates of the molecule, scores them with Uni-pKa and/or MolGpKa, and turns
+the free-energy graph into **macroscopic** pKa values, each tagged with its charge transition.
+dftfig runs the `pkasso scan` command and parses its output; pKasso is not bundled and is
+installed separately (`pip install pkasso unipkainfer`; on Linux install CPU PyTorch first,
+otherwise pip fetches multi-gigabyte CUDA wheels).
+
+* `figures.pka_model`: `unipka` (default), `molgpka` or `mixed`. `molgpka` needs no download;
+  the Uni-pKa checkpoint is about 570 MB and is fetched from Hugging Face on first use, or
+  taken from `figures.pka_model_dir`.
+* Transitions are classified relative to the molecule's own charge: for a neutral molecule,
+  transitions to anions are acidic and transitions to cations are basic. Both lists are
+  written to the property table, so `speciation` and the derived logD use them unchanged.
+* A prediction is attributed as `pkasso:<model>` in `pKa_source`; every transition, the model
+  and the versions are written to `pkasso_macro_pkas.csv` next to the results; results are
+  cached in `pkasso_cache.json`, keyed by SMILES, model and versions, so redrawing figures does
+  not call the model again.
+* If pKasso fails for a molecule that molecule gets no pKa and the figure says so. dftfig does
+  not fall back to the SMARTS model, because two sources in one figure with nothing to tell
+  them apart is worse than a gap.
+* **Licence and provenance:** the Uni-pKa checkpoint distributed with pKasso was trained on data
+  under CC BY-NC 4.0, so the `unipka` and `mixed` models are for non-commercial use (pKasso's
+  statement). Well-known drugs are very likely in the training data, so agreement with their
+  measured pKa is a consistency check, not an independent validation.
+
+On the 12-drug case study (centre-matched against measured values) the SMARTS table gave a mean
+absolute error of 0.82 pKa units on the 8 of 12 centres it recognised, `molgpka` 0.64 on all 12
+and `unipka` 0.21 on all 12. That set overlaps the training data, as noted above.
+
 ---
 
 

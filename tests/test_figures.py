@@ -133,3 +133,54 @@ def test_pymol_renders_a_geometry_panel(make_cfg, fixtures, tmp_path):
     assert png.stat().st_size > 2_000
     # The .pml is written next to the image so a panel can be re-rendered or edited.
     assert (work / "render_geom_ANIL.pml").is_file()
+
+
+def test_speciation_captions_of_neighbouring_panels_do_not_overlap(make_cfg, descriptors,
+                                                                   monkeypatch, tmp_path):
+    """A compound with both acidic and basic pKa values has the longest caption.
+
+    On one line it ran into the next panel's caption ("(predicted)acidic pKa ..."), seen on
+    the pKasso case-study figure with four compounds. Measured on the rendered figure,
+    because the text exists in the artist tree whether or not it overlaps.
+    """
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    from dftfig.figures import speciation
+
+    csv = tmp_path / "properties.csv"
+    csv.write_text("molecule,pKa_acidic,pKa_basic\n"
+                   "A1,12.8; 13.9; 14.0,7.8; 2.1; 1.0\nA2,12.0; 13.1; 13.9,2.6; 12.0; 1.1\n"
+                   "A3,11.9; 13.3; 14.0,9.5; 3.2; 1.0\nA4,10.9; 12.2; 13.7,1.1; 3.4; 0.9\n")
+    cfg = make_cfg(**{
+        "molecules.definitions": {"A1": "Nc1ccccc1", "A2": "Oc1ccccc1",
+                                  "A3": "Nc1ccccc1C", "A4": "Oc1ccccc1C"},
+        "figures.formats": ["png"], "figures.dpi": 80, "figures.which": ["speciation"],
+        "figures.pka_source": "csv", "figures.properties_csv": str(csv),
+        "conformers.n_confs": 2,
+    })
+    specs = M.load_molecules(cfg)
+    mols = {n: s.mol for n, s in specs.items()}
+    rd = {n: mlpmod.rdkit_properties(m) for n, m in mols.items()}
+    prop_df = properties.load_properties(cfg, rd, mols=mols)
+    ctx = figureapi.build_context(cfg, specs, descriptors, prop_df)
+
+    captured = {}
+    real_save = type(ctx).save
+
+    def grab(self, fig, stem):
+        captured["fig"] = fig
+        return real_save(self, fig, stem)
+
+    monkeypatch.setattr(type(ctx), "save", grab)
+    speciation.build(ctx)
+    fig = captured["fig"]
+    renderer = FigureCanvasAgg(fig).get_renderer()
+    boxes = []
+    for ax in fig.axes[:4]:                 # the four structure panels of row A
+        for txt in ax.texts:
+            if "K_a" in txt.get_text():
+                boxes.append(txt.get_window_extent(renderer))
+    assert len(boxes) == 4
+    for a in range(4):
+        for b in range(a + 1, 4):
+            assert not boxes[a].overlaps(boxes[b]), f"captions {a} and {b} overlap"

@@ -890,8 +890,29 @@ How the acidic and basic pKa values behind the speciation figure and logD are ob
 | value | name | what it means | preset |
 |---|---|---|---|
 | `predict` | Predict from structure | SMARTS class averages; fills any pKa the CSV does not give. | `recommended` `fast` |
+| `pkasso` | Predict with pKasso (Uni-pKa / MolGpKa) | Microstate-based macroscopic pKa from a trained model; optional install. |  |
 | `csv` | Only what the properties CSV gives | Nothing is inferred. Panels without a value say so. | `paper` |
 | `none` | No ionization model | Every compound is drawn at its formal charge. |  |
+
+### `figures.pka_model`
+**pKasso model** · type `choice` · default `unipka`
+
+Which model pKasso uses when figures.pka_source is 'pkasso'.
+
+**How to choose.** 'unipka' scores protonation microstates with Uni-pKa and gave the best agreement with measured pKa on the 12-drug case study. 'molgpka' uses the graph-network MolGpKa weights that ship inside pKasso; it needs no download but was weaker there, and badly off for metformin. 'mixed' combines the two. The Uni-pKa checkpoint pKasso distributes was trained on CC BY-NC 4.0 data, so 'unipka' and 'mixed' are for non-commercial use, and the first call downloads about 570 MB. Well-known drugs are very likely in the training data, so agreement with their measured pKa is a consistency check, not an independent validation. Ignored unless pka_source is 'pkasso'.
+
+| value | name | what it means | preset |
+|---|---|---|---|
+| `unipka` | Uni-pKa | Microstate free energies from Uni-pKa. | `recommended` |
+| `molgpka` | MolGpKa | Weights ship with pKasso; no download. | `fast` |
+| `mixed` | MolGpKa + Uni-pKa | Both models combined. |  |
+
+### `figures.pka_model_dir`  *(advanced)*
+**pKasso checkpoint folder** · type `path` · default ``
+
+Where pKasso keeps the Uni-pKa checkpoint; empty uses pKasso's own per-user folder.
+
+**How to choose.** Only used when pka_source is 'pkasso' and the model is 'unipka' or 'mixed'. The checkpoint is about 570 MB and is downloaded from Hugging Face the first time it is needed. Point this at a shared or pre-populated folder (containing fold_1/checkpoint_best.pt) on a machine without internet access, or to keep the file out of your home directory.
 
 ### `figures.logd_source`
 **Where logD(7.4) comes from** · type `choice` · default `derive`

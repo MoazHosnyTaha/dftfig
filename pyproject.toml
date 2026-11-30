@@ -50,6 +50,8 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7.0", "pytest-cov>=4.0"]
+# pKa from a trained model (figures.pka_source: pkasso). On Linux install CPU PyTorch first.
+pkasso = ["pkasso[unipka]>=0.6"]
 dev = ["pytest>=7.0", "pytest-cov>=4.0", "ruff>=0.4"]
 
 [project.urls]

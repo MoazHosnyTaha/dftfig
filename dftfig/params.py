@@ -1260,11 +1260,42 @@ G_FIGURES = Group(
                 Choice("predict", "Predict from structure",
                        "SMARTS class averages; fills any pKa the CSV does not give.",
                        (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("pkasso", "Predict with pKasso (Uni-pKa / MolGpKa)",
+                       "Microstate-based macroscopic pKa from a trained model; optional install.",
+                       ()),
                 Choice("csv", "Only what the properties CSV gives",
                        "Nothing is inferred. Panels without a value say so.", (TAG_PAPER,)),
                 Choice("none", "No ionization model",
                        "Every compound is drawn at its formal charge."),
             ],
+        ),
+        Param(
+            "figures.pka_model", "pKasso model", "choice", "unipka",
+            help="Which model pKasso uses when figures.pka_source is 'pkasso'.",
+            guidance="'unipka' scores protonation microstates with Uni-pKa and gave the best \
+agreement with measured pKa on the 12-drug case study. 'molgpka' uses the graph-network \
+MolGpKa weights that ship inside pKasso; it needs no download but was weaker there, \
+and badly off for metformin. 'mixed' combines the two. The Uni-pKa checkpoint pKasso \
+distributes was trained on CC BY-NC 4.0 data, so 'unipka' and 'mixed' are for \
+non-commercial use, and the first call downloads about 570 MB. Well-known drugs are very \
+likely in the training data, so agreement with their measured pKa is a consistency check, \
+not an independent validation. Ignored unless pka_source is 'pkasso'.",
+            choices=[
+                Choice("unipka", "Uni-pKa", "Microstate free energies from Uni-pKa.",
+                       (TAG_RECOMMENDED,)),
+                Choice("molgpka", "MolGpKa", "Weights ship with pKasso; no download.", (TAG_FAST,)),
+                Choice("mixed", "MolGpKa + Uni-pKa", "Both models combined.", ()),
+            ],
+        ),
+        Param(
+            "figures.pka_model_dir", "pKasso checkpoint folder", "path", "",
+            help="Where pKasso keeps the Uni-pKa checkpoint; empty uses pKasso's own per-user folder.",
+            guidance="Only used when pka_source is 'pkasso' and the model is 'unipka' or "
+                     "'mixed'. The checkpoint is about 570 MB and is downloaded from Hugging "
+                     "Face the first time it is needed. Point this at a shared or "
+                     "pre-populated folder (containing fold_1/checkpoint_best.pt) on a machine "
+                     "without internet access, or to keep the file out of your home directory.",
+            advanced=True,
         ),
         Param(
             "figures.logd_source", "Where logD(7.4) comes from", "choice", "derive",
