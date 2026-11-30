@@ -127,8 +127,10 @@ off and draw each compound at the formal charge of the structure you supplied.
 the protonation microstates of the molecule, scores them with Uni-pKa and/or MolGpKa, and turns
 the free-energy graph into **macroscopic** pKa values, each tagged with its charge transition.
 dftfig runs the `pkasso scan` command and parses its output; pKasso is not bundled and is
-installed separately (`pip install pkasso unipkainfer`; on Linux install CPU PyTorch first,
-otherwise pip fetches multi-gigabyte CUDA wheels).
+installed separately. The easy way is `dft install-pkasso`, which builds a private environment
+with CPU PyTorch and downloads the checkpoint, leaving your own environment untouched. By hand:
+`pip install pkasso unipkainfer` (on Linux install CPU PyTorch first, otherwise pip fetches
+multi-gigabyte CUDA wheels).
 
 * `figures.pka_model`: `unipka` (default), `molgpka` or `mixed`. `molgpka` needs no download;
   the Uni-pKa checkpoint is about 570 MB and is fetched from Hugging Face on first use, or

@@ -15,6 +15,7 @@ Installing, running, choosing settings, and getting your molecules in.
 | Python | 3.10 or newer |
 | [ORCA](https://orcaforum.kofo.mpg.de) | 6.x. Free for academic use; **you install it yourself** — it is not redistributed here and is not a Python dependency |
 | PyMOL | optional, for the 3D panels. The open-source build comes from conda-forge |
+| pKasso | optional, a trained pKa model. `dft install-pkasso` builds a private environment for it (CPU PyTorch, about 570 MB checkpoint); see [methods](methods.md#pka-from-a-trained-model-optional-pkasso) |
 
 Linux and macOS are fully supported. Windows is expected to work but is not part of
 the tested matrix: the arrow-key menus need termios, so there every question falls back

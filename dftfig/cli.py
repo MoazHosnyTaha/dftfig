@@ -14,6 +14,7 @@ so anything you can click you can also script:
     dft init             scaffold config.yaml, molecules/ and data/ in this folder
     dft where            show the installation and config paths
     dft doctor           check ORCA, PyMOL, cores and packages on this machine
+    dft install-pkasso   optional: pKa from a trained model, in a private environment
     dft demo [DIR]       build figures from a bundled finished run - no ORCA needed
 """
 from __future__ import annotations
@@ -430,6 +431,9 @@ def main(argv=None) -> int:
         return 0
     if cmd == "doctor":
         return _doctor()
+    if cmd == "install-pkasso":
+        from . import pka_pkasso
+        return pka_pkasso.install(cuda="--cuda" in rest, checkpoint="--no-checkpoint" not in rest)
     if cmd == "demo":
         from .demo import run as _demo
         return _demo(rest[0] if rest else "dftfig-demo")

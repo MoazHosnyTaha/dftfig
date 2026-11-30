@@ -57,7 +57,26 @@ result in `~/.config/dftfig/paths.yaml`. A candidate only counts if `orca_plot` 
 **screen reader** and running that instead fails in a way that makes no sense. Set
 `execution.orca_path` if you keep several ORCA versions.
 
-**4. Check what your machine provides**
+**4. Optional: a trained pKa model (pKasso).** The speciation figure and the logD behind the CNS
+MPO score need a pKa. By default dftfig predicts it from a SMARTS table (about ±1 log unit, nothing to
+install). For a trained model — Uni-pKa or MolGpKa, through [pKasso](https://github.com/bindresearch/pkasso)
+— run once:
+
+```bash
+dft install-pkasso
+```
+
+It builds a **private environment** (`~/.local/share/dftfig/pkasso` on Linux) with CPU PyTorch, pKasso and
+Uni-pKa, then downloads the Uni-pKa checkpoint (about 570 MB, once). Nothing is installed into the
+environment you run `dft` in, so the packages your other tools pin (RDKit, pandas, matplotlib) are left
+alone. It is not part of the default install on purpose: pKasso pulls in PyTorch, and the Uni-pKa
+checkpoint it distributes was trained on CC BY-NC 4.0 data, so using it is for non-commercial work.
+Use it by setting `pka_source: pkasso` under `figures:` in `config.yaml`
+([details](docs/methods.md#pka-from-a-trained-model-optional-pkasso)). If you would rather manage the
+environment yourself: `pip install pkasso unipkainfer`, with CPU PyTorch installed first.
+`dft install-pkasso --no-checkpoint` skips the download; `--cuda` keeps the GPU build of PyTorch.
+
+**5. Check what your machine provides**
 
 ```bash
 dft doctor
@@ -69,7 +88,11 @@ dft doctor
   OK  PyMOL: /home/you/miniconda3/envs/dftfig/bin/pymol
   OK  python packages: all present
   OK  steric descriptors: MORFEUS present
+  OK  pKa from pKasso (optional): pKasso 0.6.5 (unipka, unipkainfer 0.3.1) at /home/you/.local/share/dftfig/pkasso/bin/pkasso
 ```
+
+The pKasso line is optional. Without it you get a `!` line saying how to install it, and everything
+else works with the built-in pKa model.
 
 Linux and macOS are tested. Windows is expected to work and is not in the tested matrix:
 the arrow-key menus need termios, so there every question falls back automatically to a
@@ -84,7 +107,7 @@ dft demo
 
 A finished calculation ships with the package, so you can see every figure and both
 descriptor tables in about half a minute without installing ORCA or waiting on a single
-SCF cycle. Steps 3 and 4 above are not needed for this.
+SCF cycle. Steps 3 to 5 above are not needed for this.
 
 What is bundled is a real run, not a mock: aniline and phenol at B3LYP-D3BJ/def2-SVP with
 a def2-TZVP property single point in CPCM water, with the genuine ORCA outputs and the
@@ -110,7 +133,8 @@ dft run                        # asks about every setting, then runs
 
 **Structures are the only required input.** Charge and multiplicity come from the formal
 charges in each file, so neutrals, cations and anions run together in one batch. MW, TPSA,
-HBD, clogP, pKa, logD and the CNS MPO score are all derived from the connection table — you
+HBD, clogP, pKa, logD and the CNS MPO score are all derived from the connection table (pKa from a
+SMARTS table, or from a trained model if you install the optional pKasso) — you
 supply nothing but the molecules. Measured values override the predictions if you have them.
 
 `dft run` walks the pipeline in execution order and asks about each setting, showing what it
@@ -172,6 +196,7 @@ permeability, and the most labile position from the radical Fukui index.
 dft run            walk the settings, then run everything
 dft run opt sp     named stages only, no questions
 dft doctor         what this machine provides
+dft install-pkasso  optional trained pKa model, in a private environment
 dft status         what is done, missing, or not a minimum
 dft validate       check settings against this machine
 dft params [KEY]   the parameter reference

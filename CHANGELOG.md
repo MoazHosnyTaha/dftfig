@@ -8,6 +8,13 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ### Added
 
+- `dft install-pkasso [--cuda] [--no-checkpoint]`: builds a private environment for pKasso
+  (per-user data folder, CPU PyTorch on Linux and Windows, `pkasso` and `unipkainfer`), remembers
+  its location in `~/.config/dftfig/paths.yaml` and pre-downloads the Uni-pKa checkpoint with visible
+  progress. It never touches the environment `dft` runs in. dftfig finds pKasso on `PATH`, beside its
+  own interpreter, at the remembered path, or in this private environment, in that order.
+  `bash install.sh --with-pkasso` runs it after the main install. Not a default dependency:
+  pKasso pulls in PyTorch and the Uni-pKa checkpoint is licensed CC BY-NC 4.0.
 - `figures.pka_source: pkasso`: macroscopic pKa from [pKasso](https://github.com/bindresearch/pkasso)
   (Uni-pKa, MolGpKa or both), run through its command line, optional install. New parameters
   `figures.pka_model` and `figures.pka_model_dir`; `pip install dftfig[pkasso]` or

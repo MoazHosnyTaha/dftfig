@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata as md
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -109,13 +110,39 @@ def versions(exe: str | None = None) -> Versions:
     return found
 
 
+def managed_env_dir() -> Path:
+    """The private environment ``dft install-pkasso`` builds, in the per-user data folder."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = str(Path.home() / "Library" / "Application Support")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "dftfig" / "pkasso"
+
+
+def _env_exe(env: Path) -> Path:
+    return env / ("Scripts/pkasso.exe" if sys.platform == "win32" else "bin/pkasso")
+
+
 def executable() -> str | None:
-    """Path of the ``pkasso`` command: on PATH, or beside the running interpreter."""
+    """Path of the ``pkasso`` command.
+
+    Looked for, in order: on PATH; beside the running interpreter; the path remembered by
+    ``dft install-pkasso``; the private environment that command builds.
+    """
     found = shutil.which("pkasso")
     if found:
         return found
     sibling = Path(sys.executable).parent / "pkasso"
-    return str(sibling) if sibling.exists() else None
+    if sibling.exists():
+        return str(sibling)
+    from . import discover
+    remembered = str(discover._remembered().get("pkasso_path") or "")
+    if remembered and Path(remembered).exists():
+        return remembered
+    managed = _env_exe(managed_env_dir())
+    return str(managed) if managed.exists() else None
 
 
 _STARTS: dict[str, str] = {}
@@ -138,8 +165,8 @@ def status(model: str = "unipka") -> tuple[bool, str]:
     """(usable, one-line explanation) - used by ``dft doctor`` and the pre-flight check."""
     exe = executable()
     if exe is None:
-        return False, ("pKasso is not installed. pip install pkasso unipkainfer "
-                       "(on Linux install CPU PyTorch first to avoid multi-GB CUDA wheels)")
+        return False, ("pKasso is not installed. Run `dft install-pkasso`: it builds a private "
+                       "environment with CPU PyTorch, so nothing in your own environments changes")
     problem = _start_problem(exe)
     if problem:
         return False, f"found {exe} but it does not start: {problem}"
@@ -297,3 +324,73 @@ def predict(mol: Chem.Mol, *, model: str = "unipka", gpu: bool = False,
         "source": f"pkasso:{model}",
         "versions": v.label(model),
     }
+
+
+# ------------------------------------------------------------------------------ installer
+TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
+
+
+def install_commands(env: Path, *, cuda: bool = False, platform: str | None = None) -> list[list[str]]:
+    """The commands ``dft install-pkasso`` runs, as data so they can be inspected and tested.
+
+    PyTorch comes first and from the CPU index (Linux and Windows): left to pip, pkasso's
+    ``torch`` requirement resolves to the CUDA build, several gigabytes of wheels for a model that
+    dftfig runs on the CPU in a few seconds per molecule. macOS wheels are CPU already.
+    """
+    platform = platform or sys.platform
+    pip = [str(env / ("Scripts/python.exe" if platform == "win32" else "bin/python")), "-m", "pip"]
+    cmds = [[sys.executable, "-m", "venv", str(env)],
+            pip + ["install", "--quiet", "--upgrade", "pip"]]
+    if not cuda and platform in ("linux", "win32"):
+        cmds.append(pip + ["install", "--default-timeout=100", "--retries", "10",
+                           "torch", "--index-url", TORCH_CPU_INDEX])
+    cmds.append(pip + ["install", "--default-timeout=100", "--retries", "10", "pkasso", "unipkainfer"])
+    return cmds
+
+
+def install(*, cuda: bool = False, checkpoint: bool = True) -> int:
+    """Build a private environment holding pKasso and Uni-pKa; remember where the command is.
+
+    Nothing is installed into the environment dftfig runs in, so nothing it shares with other
+    software (RDKit, pandas and matplotlib versions pinned by other tools) is touched. Exit
+    code 0 when ``dft doctor`` would report pKasso as usable.
+    """
+    from .theme import bad, note, ok, warn
+
+    env = managed_env_dir()
+    if _env_exe(env).exists():
+        note(f"pKasso is already installed in {env}")
+    else:
+        note(f"building a private environment in {env}")
+        note("this downloads PyTorch (CPU build, a few hundred MB), pKasso and its dependencies; "
+             "on a slow link it takes a while, and re-running resumes from pip's cache")
+        for cmd in install_commands(env, cuda=cuda):
+            if subprocess.run(cmd).returncode != 0:
+                bad(f"command failed: {' '.join(cmd[:6])} ... - fix the problem above and run "
+                    "`dft install-pkasso` again")
+                return 1
+    exe = _env_exe(env)
+    if not exe.exists():
+        bad(f"expected {exe} after the install but it is not there")
+        return 1
+    from . import discover
+    discover.remember("pkasso_path", str(exe))
+    _STARTS.pop(str(exe), None)
+    _PROBED.pop(str(exe), None)
+    usable, why = status("molgpka")
+    (ok if usable else bad)(why)
+    if not usable:
+        return 1
+    if checkpoint:
+        if checkpoint_cached("unipka"):
+            ok("the Uni-pKa checkpoint is already on this machine")
+        else:
+            note("downloading the Uni-pKa checkpoint (about 570 MB, once); " + NONCOMMERCIAL_NOTE)
+            try:
+                run_scan("CC(=O)O", "unipka", show_progress=True)
+            except PkassoError as exc:
+                warn(f"the checkpoint download did not finish: {exc}. The MolGpKa model works "
+                     "without it; run `dft install-pkasso` again to retry the download")
+                return 0
+            ok("the Uni-pKa model works")
+    return 0

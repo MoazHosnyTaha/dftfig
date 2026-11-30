@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Convenience installer for dftfig.
 #
-#     bash install.sh
+#     bash install.sh                  # dftfig, PyMOL and the rest
+#     bash install.sh --with-pkasso    # ... and the optional trained pKa model
 #
 # It does exactly what the README describes, nothing hidden:
 #   1. creates a conda environment from environment.yml (this is how PyMOL and
@@ -67,6 +68,12 @@ else
   warn "'dft' is not on your PATH in this shell."
   say  "activate the environment first:   conda activate $ENV_NAME"
   say  "or run it directly:               $HERE/dft"
+fi
+
+if [ "${DFTFIG_WITH_PKASSO:-0}" = "1" ] || [ "${1:-}" = "--with-pkasso" ]; then
+  printf '\n  installing the optional pKa model (pKasso, private environment):\n\n'
+  (command -v dft >/dev/null 2>&1 && dft install-pkasso) || "$HERE/dft" install-pkasso \
+    || warn "pKasso was not installed; retry later with:  dft install-pkasso"
 fi
 
 printf '\n  checking what this machine provides:\n\n'
