@@ -132,7 +132,9 @@ otherwise pip fetches multi-gigabyte CUDA wheels).
 
 * `figures.pka_model`: `unipka` (default), `molgpka` or `mixed`. `molgpka` needs no download;
   the Uni-pKa checkpoint is about 570 MB and is fetched from Hugging Face on first use, or
-  taken from `figures.pka_model_dir`.
+  taken from `figures.pka_model_dir`. On a link that keeps dropping, download the file once by any
+  means and place it at `<folder>/fold_1/checkpoint_best.pt` (the default folder is pKasso's per-user
+  data directory, `~/.local/share/unipkainfer/models` on Linux); dftfig tells you the folder it looks in.
 * Transitions are classified relative to the molecule's own charge: for a neutral molecule,
   transitions to anions are acidic and transitions to cations are basic. Both lists are
   written to the property table, so `speciation` and the derived logD use them unchanged.

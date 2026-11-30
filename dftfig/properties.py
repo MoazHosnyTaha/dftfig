@@ -224,6 +224,12 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
     pkasso_cache = Path(cfg["execution"]["work_dir"]) / "pkasso_cache.json"
     pkasso_dir = str(cfg["figures"].get("pka_model_dir") or "").strip()
     pkasso_macro, pkasso_label = [], ""
+    pkasso_stopped = False
+    if pka_source == "pkasso" and not pka_pkasso.checkpoint_cached(pkasso_model, pkasso_dir or None):
+        note("the Uni-pKa checkpoint is not on this machine yet: the first prediction downloads "
+             "about 570 MB from Hugging Face (minutes on a slow link; progress is shown below). "
+             "If the connection keeps dropping, download it once and put it in "
+             f"{pkasso_dir or pka_pkasso.default_model_dir()}, or set figures.pka_model_dir")
     for i, row in df.iterrows():
         name = row["molecule"]
         mol = (mols or {}).get(name)
@@ -244,7 +250,7 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
             if acidic or basic or pred["permanent_charge"]:
                 predicted_any.append(name)
 
-        if pka_source == "pkasso" and not have_csv and mol is not None:
+        if pka_source == "pkasso" and not have_csv and mol is not None and not pkasso_stopped:
             try:
                 pred = pka_pkasso.predict(mol, model=pkasso_model, cache_path=pkasso_cache,
                                          model_dir=pkasso_dir or None)
@@ -252,6 +258,13 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
                 # Never fall back to the SMARTS model silently: that would mix two sources
                 # in one figure with nothing to say which is which.
                 warn(f"pKasso gave no pKa for {name}: {exc}")
+                if not pka_pkasso.checkpoint_cached(pkasso_model, pkasso_dir or None):
+                    # Every further molecule would restart the same download from zero.
+                    pkasso_stopped = True
+                    warn("the Uni-pKa checkpoint is still missing, so the model download failed; "
+                         "no pKa is predicted for the remaining molecules. Rerun when the "
+                         "connection is stable, or place the checkpoint file by hand "
+                         "(see the note above)")
             else:
                 acidic, basic = pred["pKa_acidic"], pred["pKa_basic"]
                 df.at[i, "pKa_acidic"] = "; ".join(f"{v:.2f}" for v in acidic)

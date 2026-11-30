@@ -6,7 +6,7 @@ MolGpKa model, whose weights ship in the wheel.
 """
 from __future__ import annotations
 
-import subprocess
+import sys
 
 import pandas as pd
 import pytest
@@ -94,12 +94,45 @@ def test_status_explains_how_to_install_when_missing(monkeypatch):
     assert not ok and "pip install" in why and "pkasso" in why
 
 
+def test_a_command_that_does_not_start_is_reported_not_trusted(monkeypatch, tmp_path):
+    broken = tmp_path / "pkasso"
+    broken.write_text("#!/nonexistent/python\n")
+    broken.chmod(0o755)
+    monkeypatch.setattr(PK, "executable", lambda: str(broken))
+    monkeypatch.setattr(PK, "_STARTS", {})
+    ok, why = PK.status("molgpka")
+    assert not ok and "does not start" in why
+
+
 def test_failed_scan_reports_the_last_lines_of_the_error(monkeypatch):
     monkeypatch.setattr(PK, "executable", lambda: "/bin/pkasso")
-    monkeypatch.setattr(PK.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
-        a, 1, stdout="", stderr="line1\nline2\nCould not parse SMILES"))
+    monkeypatch.setattr(PK, "_run_streaming",
+                        lambda cmd, cwd, show: (1, "line1\nline2\nCould not parse SMILES"))
     with pytest.raises(PK.PkassoError, match="Could not parse SMILES"):
         PK.run_scan("xx", "molgpka")
+
+
+def test_streaming_returns_stderr_and_exit_code(tmp_path):
+    code, err = PK._run_streaming(
+        [sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(3)"],
+        str(tmp_path), False)
+    assert code == 3 and "boom" in err
+
+
+def test_streaming_echoes_progress_live_when_asked(tmp_path, capfd):
+    PK._run_streaming(
+        [sys.executable, "-c", "import sys; sys.stderr.write('50%\\r100%\\n')"],
+        str(tmp_path), True)
+    assert "100%" in capfd.readouterr().err
+
+
+def test_checkpoint_cached_looks_for_a_fold_file(tmp_path):
+    assert PK.checkpoint_cached("molgpka", str(tmp_path))          # ships in the wheel
+    assert not PK.checkpoint_cached("unipka", str(tmp_path))
+    (tmp_path / "fold_1").mkdir()
+    (tmp_path / "fold_1" / "checkpoint_best.pt").write_bytes(b"x")
+    assert PK.checkpoint_cached("unipka", str(tmp_path))
+    assert PK.checkpoint_cached("mixed", str(tmp_path))
 
 
 def test_config_refuses_pkasso_source_when_not_installed(make_cfg, monkeypatch):
@@ -151,8 +184,47 @@ def test_a_failing_prediction_leaves_the_cell_blank_not_smarts(make_cfg, monkeyp
     assert properties.parse_pka_list(df.iloc[0]["pKa_basic"]) == []
 
 
+def _three_molecule_cfg(make_cfg):
+    cfg = make_cfg(**{"figures.pka_source": "pkasso",
+                      "molecules.definitions": {"A": "Nc1ccccc1", "B": "Oc1ccccc1",
+                                                "C": "OC(=O)c1ccccc1"}})
+    specs = M.load_molecules(cfg)
+    mols = {n: s.mol for n, s in specs.items()}
+    rd = {n: mlpmod.rdkit_properties(m) for n, m in mols.items()}
+    return cfg, mols, rd
+
+
+def test_a_failed_download_is_not_retried_for_every_molecule(make_cfg, monkeypatch):
+    calls = []
+
+    def boom(mol, **kw):
+        calls.append(1)
+        raise PK.PkassoError("Connection broken")
+
+    monkeypatch.setattr(PK, "predict", boom)
+    monkeypatch.setattr(PK, "checkpoint_cached", lambda model, model_dir=None: False)
+    cfg, mols, rd = _three_molecule_cfg(make_cfg)
+    df = properties.load_properties(cfg, rd, mols=mols)
+    assert len(calls) == 1                      # each retry would restart a 570 MB download
+    assert set(df["pKa_source"]) == {"none"}
+
+
+def test_other_failures_do_not_stop_the_remaining_molecules(make_cfg, monkeypatch):
+    calls = []
+
+    def boom(mol, **kw):
+        calls.append(1)
+        raise PK.PkassoError("could not parse")
+
+    monkeypatch.setattr(PK, "predict", boom)
+    monkeypatch.setattr(PK, "checkpoint_cached", lambda model, model_dir=None: True)
+    cfg, mols, rd = _three_molecule_cfg(make_cfg)
+    properties.load_properties(cfg, rd, mols=mols)
+    assert len(calls) == 3
+
+
 # -------------------------------------------------------------------- the real model
-@pytest.mark.skipif(PK.executable() is None, reason="pkasso is not installed")
+@pytest.mark.skipif(not PK.status("molgpka")[0], reason="pkasso is not installed or does not start")
 def test_molgpka_gives_a_sensible_pka_for_acetic_acid():
     out = PK.predict(_mol_with_hs("CC(=O)O"), model="molgpka")
     assert len(out["pKa_acidic"]) == 1 and out["pKa_basic"] == []

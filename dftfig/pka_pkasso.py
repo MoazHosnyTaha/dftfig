@@ -118,17 +118,57 @@ def executable() -> str | None:
     return str(sibling) if sibling.exists() else None
 
 
+_STARTS: dict[str, str] = {}
+
+
+def _start_problem(exe: str) -> str:
+    """"" if ``pkasso --help`` runs, else a short reason. Checked once per process: a command
+    on PATH can still be unusable (a venv whose interpreter was moved, a broken symlink)."""
+    if exe not in _STARTS:
+        try:
+            out = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=180)
+            _STARTS[exe] = "" if out.returncode == 0 else (
+                (out.stderr or out.stdout).strip().splitlines() or ["exit " + str(out.returncode)])[-1]
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            _STARTS[exe] = str(exc)
+    return _STARTS[exe]
+
+
 def status(model: str = "unipka") -> tuple[bool, str]:
     """(usable, one-line explanation) - used by ``dft doctor`` and the pre-flight check."""
     exe = executable()
     if exe is None:
         return False, ("pKasso is not installed. pip install pkasso unipkainfer "
                        "(on Linux install CPU PyTorch first to avoid multi-GB CUDA wheels)")
+    problem = _start_problem(exe)
+    if problem:
+        return False, f"found {exe} but it does not start: {problem}"
     v = versions(exe)
     if model in ("unipka", "mixed") and not v.unipkainfer:
         return False, (f"the {model!r} model needs unipkainfer: "
                        "pip install unipkainfer (the MolGpKa model needs only pkasso)")
     return True, f"{v.label(model)} at {exe}"
+
+
+def default_model_dir() -> Path:
+    """Where unipkainfer keeps checkpoints unless told otherwise (its per-user data folder)."""
+    try:
+        import platformdirs
+        return Path(platformdirs.user_data_dir("unipkainfer")) / "models"
+    except ImportError:
+        import os
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        return Path(base) / "unipkainfer" / "models"
+
+
+def checkpoint_cached(model: str, model_dir: str | None = None) -> bool:
+    """True when the Uni-pKa checkpoint is already on disk (always true for MolGpKa, whose
+    weights ship inside the pkasso wheel). Advisory: it decides whether to warn about the
+    one-time download and to show its progress, never whether a prediction is attempted."""
+    if model == "molgpka":
+        return True
+    folder = Path(model_dir) if model_dir else default_model_dir()
+    return folder.is_dir() and any(folder.glob("fold_*/checkpoint_best.pt"))
 
 
 def smiles_for(mol: Chem.Mol) -> str:
@@ -138,8 +178,40 @@ def smiles_for(mol: Chem.Mol) -> str:
     return Chem.MolToSmiles(heavy_atom_mol(mol), isomericSmiles=False)
 
 
+def _run_streaming(cmd: list[str], cwd: str, show_progress: bool) -> tuple[int, str]:
+    """Run a command; return (exit code, stderr). With ``show_progress`` stderr is also
+    echoed live, which is how the checkpoint download's progress bar reaches the terminal -
+    captured silently it looks like a hang for as long as the download takes."""
+    import threading
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd=cwd)
+    chunks: list[bytes] = []
+
+    def pump():
+        assert proc.stderr is not None
+        while True:
+            data = proc.stderr.read1(4096) if hasattr(proc.stderr, "read1") else proc.stderr.read(4096)
+            if not data:
+                return
+            chunks.append(data)
+            if show_progress:
+                sys.stderr.buffer.write(data)
+                sys.stderr.buffer.flush()
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    try:
+        proc.wait(timeout=SCAN_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise
+    finally:
+        reader.join(timeout=5)
+    text = b"".join(chunks).decode("utf-8", "replace").replace("\r", "\n")
+    return proc.returncode, text
+
+
 def run_scan(smiles: str, model: str, *, gpu: bool = False, nthreads: int = 0,
-             model_dir: str | None = None) -> pd.DataFrame:
+             model_dir: str | None = None, show_progress: bool = False) -> pd.DataFrame:
     """One ``pkasso scan``. Columns: idx, q0, q1, pka - q0 is the lower charge of the pair."""
     exe = executable()
     if exe is None:
@@ -153,12 +225,11 @@ def run_scan(smiles: str, model: str, *, gpu: bool = False, nthreads: int = 0,
         try:
             # cwd=tmp: pkasso scan also drops molecule_scan.svg and molecule_mols_scan.sdf in the
             # directory it runs from, which must not be the user's working directory.
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=SCAN_TIMEOUT_S,
-                                  cwd=tmp)
+            returncode, err = _run_streaming(cmd, tmp, show_progress)
         except subprocess.TimeoutExpired as exc:
             raise PkassoError(f"pkasso scan timed out after {SCAN_TIMEOUT_S} s for {smiles}") from exc
-        if proc.returncode != 0:
-            tail = (proc.stderr or proc.stdout).strip().splitlines()[-3:]
+        if returncode != 0:
+            tail = err.strip().splitlines()[-3:]
             raise PkassoError(f"pkasso scan failed for {smiles}: " + " | ".join(tail))
         if not out.exists() or out.stat().st_size == 0:
             # A molecule with nothing ionizable between the model's charge limits.
@@ -206,7 +277,8 @@ def predict(mol: Chem.Mol, *, model: str = "unipka", gpu: bool = False,
     if key in cache:
         rows = cache[key]["rows"]
     else:
-        df = run_scan(smiles, model, gpu=gpu, nthreads=nthreads, model_dir=model_dir)
+        df = run_scan(smiles, model, gpu=gpu, nthreads=nthreads, model_dir=model_dir,
+                      show_progress=not checkpoint_cached(model, model_dir))
         rows = df.to_dict("records")
         if cache_path is not None:
             cache[key] = {"smiles": smiles, "model": model, "versions": v.label(model),

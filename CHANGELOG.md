@@ -18,6 +18,11 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ### Fixed
 
+- pKasso: the one-time Uni-pKa checkpoint download (about 570 MB) ran silently, so the first
+  `dft figures` looked hung, and when the connection broke every following molecule restarted
+  the download from zero. dftfig now says up front that a download is coming, shows its progress
+  bar, and stops asking the model after the first failed download. A `pkasso` command that is on
+  `PATH` but does not start is reported by `dft doctor` instead of being trusted.
 - `speciation`: the caption of a compound with both acidic and basic pKa values ran into its
   neighbour's caption in a four-panel figure. Each class now has its own line; the regression
   test measures the rendered text extents.
