@@ -46,6 +46,9 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ### Fixed
 
+- `speciation` carried the title "Acid–base behaviour of the derivatives", a leftover from the
+  compound series the tool was first written for. It now reads "Acid–base behaviour and net charge
+  versus pH", which is true for any molecules.
 - pKasso: the one-time Uni-pKa checkpoint download (about 570 MB) ran silently, so the first
   `dft figures` looked hung, and when the connection broke every following molecule restarted
   the download from zero. dftfig now says up front that a download is coming, shows its progress

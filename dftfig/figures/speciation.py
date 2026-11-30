@@ -260,6 +260,6 @@ def build(ctx: FigureContext) -> list:
     label_style = ctx.param("figures.panel_label_style")
     panel_letter(fig.axes[0], "A", label_style, dx=-0.10, dy=1.02)
     panel_letter(axb, "B", label_style, dx=-0.055, dy=1.02)
-    fig.suptitle("Acid\u2013base behaviour of the derivatives", fontsize=9.5,
+    fig.suptitle("Acid\u2013base behaviour and net charge versus pH", fontsize=9.5,
                  x=0.08, y=0.995, ha="left")
     return ctx.save(fig, "speciation")
