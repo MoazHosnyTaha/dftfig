@@ -9,6 +9,7 @@ so anything you can click you can also script:
     dft run opt sp       run selected stages
     dft status           what is done and what is missing
     dft verify           re-check every file against runs/manifest.json
+    dft report           Word report with a Methods paragraph written from the run
     dft params [KEY]     the parameter reference
     dft figures          rebuild the figures only
     dft init             scaffold config.yaml, molecules/ and data/ in this folder
@@ -463,6 +464,8 @@ def main(argv=None) -> int:
         except (KeyboardInterrupt, EOFError):
             console.print("\n  [muted]interrupted[/muted]\n")
             return 130
+    if cmd == "report":
+        return _report(cfg_path, rest)
     if cmd in STAGES or cmd in ("status", "validate", "verify"):
         # status, validate and verify only read what is already on disk, so a missing
         # config is their answer rather than a reason to open the wizard. `verify`
@@ -475,6 +478,34 @@ def main(argv=None) -> int:
     console.print("  [muted]try:[/muted] [value]dft --help[/value]  "
                   "[muted]or just[/muted] [value]dft[/value] [muted]for the menu[/muted]")
     return 2
+
+
+def _report(cfg_path: Path, rest: list) -> int:
+    """`dft report [-o FILE] [--format docx|md]`: read-only, so a missing run is its own answer."""
+    from . import config as C
+    from . import report
+
+    out, fmt = None, "auto"
+    it = iter(rest)
+    for a in it:
+        if a in ("-o", "--output"):
+            out = next(it, None)
+        elif a == "--format":
+            fmt = next(it, "auto")
+        elif a.startswith("--format="):
+            fmt = a.split("=", 1)[1]
+    if fmt not in ("auto", "docx", "md"):
+        bad(f"--format must be docx or md, not {fmt!r}")
+        return 2
+    if not Path(cfg_path).exists():
+        bad(f"no config file at {cfg_path}; run `dft init` first")
+        return 2
+    try:
+        cfg = C.load(str(cfg_path))
+    except C.ConfigError as exc:
+        bad(str(exc))
+        return 2
+    return report.run(cfg, out, fmt)
 
 
 # ----------------------------------------------------------------------- guided run

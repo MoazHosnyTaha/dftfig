@@ -8,6 +8,7 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ### Added
 
+- `dft report`: writes `runs/report.docx` (or `--format md`) from a finished run: a Methods paragraph built from the manifest (functional, dispersion, basis, solvent model, ORCA version, keyword lines, restarts, pKa source) with a numbered reference list, the molecule/electronic/property tables, the warnings recorded in the run, the figures and the provenance status. Anything it cannot cite (an unusual functional or solvation model) is listed under "To complete before submission" instead of being guessed. Word output needs the optional `dftfig[report]` extra. New modules `dftfig/report.py`, `dftfig/citations.py`, 13 tests.
 - `molecules.structure_source: auto` (now the default): read every ligand file in `molecules.sdf_dir` whatever its format — SDF, MOL, MOL2, PDB, XYZ, `.smi`/`.smiles` lists and CSV tables of names and SMILES — in one pass. A PDB needs a SMILES template (it has no bond orders), an XYZ without a SMILES gets bonds perceived from the geometry for the configured charge and says so, and a file that cannot be read is skipped with its reason instead of stopping the run. `structure_source: sdf` keeps the old behaviour. New module `dftfig/inputs.py`, 20 tests.
 - tests/test_refine.py: 31 tests for the saddle-point restart (mode parsing, displacement,
   strategy table, the retry loop with scripted ORCA output including the worse-restart, flat-mode and

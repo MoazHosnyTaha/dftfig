@@ -1,0 +1,457 @@
+"""`dft report`: a Word (or Markdown) report with a Methods paragraph written from the run itself.
+
+Every number and every setting in the text is read from the run's own record - the resolved
+configuration in manifest.json, the keyword lines ORCA echoed into descriptors.csv, the pKa
+source in properties_resolved.csv - never typed here. The point is that the Methods section a
+researcher pastes into a manuscript cannot disagree with what was calculated.
+
+Where the run used something this module has no citation for (an unusual functional, a basis
+set that is not def2), the text says so and leaves a visible TODO instead of inventing one.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+from .citations import CITATIONS
+
+FIGURE_TITLES = {
+    "frontier_orbitals": "Optimized geometry, frontier orbitals and electrostatic potential",
+    "speciation": "Acid-base behaviour and net charge versus pH",
+    "lipophilicity": "Molecular lipophilicity potential on the molecular surface",
+    "mpo_metabolism": "CNS multiparameter score and labile sites",
+}
+
+_FUNCTIONAL_REFS = {
+    "b3lyp": ("becke1993", "lyp1988", "stephens1994"),
+    "wb97x-d4": ("najibi2018", "caldeweyher2019"),
+}
+_DISPERSION_REFS = {"d3bj": ("grimme2010", "grimme2011"), "d3zero": ("grimme2010",),
+                    "d3": ("grimme2010",), "d4": ("caldeweyher2019",)}
+
+
+class Cites:
+    """Numbers citations in order of first use and keeps the reference list."""
+
+    def __init__(self):
+        self.order: list[str] = []
+        self.todo: list[str] = []
+
+    def __call__(self, *keys) -> str:
+        nums = []
+        for k in keys:
+            if k not in self.order:
+                self.order.append(k)
+            nums.append(self.order.index(k) + 1)
+        nums = sorted(set(nums))
+        out, i = [], 0
+        while i < len(nums):
+            j = i
+            while j + 1 < len(nums) and nums[j + 1] == nums[j] + 1:
+                j += 1
+            out.append(str(nums[i]) if i == j else
+                       (f"{nums[i]}, {nums[j]}" if j == i + 1 else f"{nums[i]}-{nums[j]}"))
+            i = j + 1
+        return "[" + ", ".join(out) + "]"
+
+    def references(self) -> list[str]:
+        return [CITATIONS[k] for k in self.order]
+
+
+# ----------------------------------------------------------------------------- the data
+def _read_csv(path: Path):
+    return pd.read_csv(path) if path.exists() else None
+
+
+def gather(cfg: dict) -> dict:
+    """Everything the report reads, from the run folder."""
+    from . import provenance
+
+    work = Path(cfg["execution"]["work_dir"])
+    manifest = provenance.load(cfg)
+    verify = None
+    if manifest is not None:
+        try:
+            verify = provenance.verify(cfg)
+        except Exception:                                  # pragma: no cover - defensive
+            verify = None
+    fig_dir = work / "figures"
+    figures = []
+    if fig_dir.exists():
+        for p in sorted(fig_dir.glob("*.png")):
+            if not p.name.startswith("_"):
+                figures.append(p)
+    return {
+        "work": work, "manifest": manifest, "verify": verify,
+        "descriptors": _read_csv(work / "descriptors.csv"),
+        "molecules": _read_csv(work / "molecules.csv"),
+        "properties": _read_csv(fig_dir / "properties_resolved.csv"),
+        "saddles": _read_csv(work / "saddle_history.csv"),
+        "figures": figures,
+    }
+
+
+def _theory_name(functional: str, dispersion: str) -> str:
+    d = (dispersion or "none")
+    return functional if d.lower() in ("none", "") else f"{functional}-{d}"
+
+
+def _join(items) -> str:
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# ------------------------------------------------------------------------ Methods text
+def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
+    """Methods paragraphs written from the run's record."""
+    man = data["manifest"] or {}
+    c = man.get("config") or cfg
+    th, pr, so = c["theory"], c["property"], c["solvation"]
+    rn, fu = c["render"], c["fukui"]
+    desc = data["descriptors"]
+    n = 0 if desc is None else desc["molecule"].nunique()
+    orca_v = man.get("orca_version") or (desc["orca_version"].dropna().iloc[0]
+                                         if desc is not None and "orca_version" in desc else "")
+    paras = []
+
+    # --- geometry and frequencies ---------------------------------------------------
+    fn = th["functional"]
+    disp = str(th["dispersion"] or "none")
+    if fn.lower() not in _FUNCTIONAL_REFS:
+        cite.todo.append(f"add the citation for the functional {fn}")
+    text = f"{fn} {cite(*_FUNCTIONAL_REFS[fn.lower()])}" if fn.lower() in _FUNCTIONAL_REFS else fn
+    if disp.lower() not in ("none", ""):
+        dref = _DISPERSION_REFS.get(disp.lower())
+        text += f" with the {disp} dispersion correction" + (f" {cite(*dref)}" if dref else "")
+        if not dref:
+            cite.todo.append(f"add the citation for the dispersion correction {disp}")
+    basis = th["basis_opt"]
+    if basis.lower().startswith("def2"):
+        text += f", the {basis} basis set {cite('weigend2005')}"
+    else:
+        text += f", the {basis} basis set"
+        cite.todo.append(f"add the citation for the basis set {basis}")
+    ri = str(th.get("ri_approx") or "none")
+    if ri.lower() != "none":
+        text += f", the {ri} approximation" + (f" {cite('neese2009')}" if ri.upper() == "RIJCOSX" else "")
+    extras = [x for x in (f"{th['scf_conv']} convergence" if th.get("scf_conv") else "",
+                          f"the {th['grid']} integration grid" if th.get("grid") else "") if x]
+    if extras:
+        text += ", " + _join(extras)
+    sm = so["model"]
+    solv_ref = {"smd": "marenich2009", "cpcm": "cpcm"}.get(sm.lower())
+    if not solv_ref:
+        cite.todo.append(f"add the citation for the solvation model {sm}")
+    orca_ref = "orca5" if str(orca_v).startswith("5") else "orca6"
+    if not str(orca_v).startswith(("5", "6")):
+        cite.todo.append("check which ORCA paper to cite for this version")
+    s = (f"Structures were optimized and harmonic vibrational frequencies calculated in "
+         f"{_join(so['solvents'])} with {text}, using the {sm} implicit solvent model"
+         + (f" {cite(solv_ref)}" if solv_ref else "") + f" in ORCA {orca_v} {cite(orca_ref)}.")
+    if desc is not None and "orca_keywords_opt" in desc:
+        kws = desc["orca_keywords_opt"].dropna().value_counts()
+        if len(kws) == 1:
+            s += f" The ORCA keyword line was `{kws.index[0]}`."
+        elif len(kws) > 1:
+            s += (" The ORCA keyword lines, as echoed in the outputs, were: "
+                  + "; ".join(f"`{k}` for {v} molecule{'s' if v > 1 else ''}" for k, v in kws.items()) + ".")
+    if desc is not None and "is_minimum" in desc:
+        mins = int(desc.drop_duplicates("molecule")["is_minimum"].astype(bool).sum())
+        s += f" {mins} of {n} optimized structures are minima (no imaginary frequency)."
+        if "saddle_restarts" in desc:
+            rs = desc.drop_duplicates("molecule")
+            rs = rs[rs["saddle_restarts"].fillna(0) > 0]
+            if len(rs):
+                sd = data["saddles"]
+
+                def last(m):
+                    if sd is None or not len(sd[sd["molecule"] == m]):
+                        return ""
+                    return f", the last {sd[sd['molecule'] == m].iloc[-1]['strategy']}"
+                s += (" Imaginary frequencies were removed by automatic restarts ("
+                      + "; ".join(f"{r.molecule}: {int(r.saddle_restarts)} restart"
+                                  f"{'s' if r.saddle_restarts > 1 else ''}{last(r.molecule)}"
+                                  for r in rs.itertuples()) + ").")
+    paras.append(s)
+
+    # --- property step, IE/EA, Fukui -------------------------------------------------
+    if pr.get("enabled", True):
+        fsp = pr.get("functional_sp") or fn
+        refs2 = list(_FUNCTIONAL_REFS.get(str(fsp).lower(), ()))
+        if str(fsp).lower() not in _FUNCTIONAL_REFS:
+            cite.todo.append(f"add the citation for the property functional {fsp}")
+        if pr["basis_sp"].lower().startswith("def2"):
+            refs2.append("weigend2005")
+        pop = pr.get("population", "Hirshfeld")
+        s = (f"Electronic properties were taken from single-point calculations at {fsp}/{pr['basis_sp']} "
+             f"{cite(*refs2)} on the optimized geometries, with {pop} atomic populations"
+             + (f" {cite('hirshfeld1977')}" if pop == "Hirshfeld" else "") + ".")
+        if desc is not None and "IE_eV_deltascf" in desc and desc["IE_eV_deltascf"].notna().any():
+            s += (f" Ionization energies and electron affinities are reported as Koopmans values "
+                  f"(the negative orbital energies) {cite('koopmans1934')} and as delta-SCF values from "
+                  f"single points with one electron removed or added at the same geometry.")
+        if fu.get("enabled", True):
+            s += (f" Condensed Fukui functions were obtained by finite differences of the {pop} charges "
+                  f"of the N, N+1 and N-1 electron species {cite('yang1986')}.")
+        if desc is not None and "e_lumo_eV" in desc:
+            pos = int((desc.drop_duplicates('molecule')["e_lumo_eV"] > 0).sum())
+            if pos:
+                s += (f" The LUMO energy is positive at this level for {pos} of {n} molecules (an "
+                      f"unbound virtual orbital), so the HOMO-LUMO gap is reported but is not an "
+                      f"excitation energy.")
+        paras.append(s)
+
+    # --- surfaces ---------------------------------------------------------------------
+    libs = man.get("libraries", {})
+    pym = libs.get("pymol")
+    s = (f"Orbital isosurfaces are drawn at +/-{rn['orbital_isovalue']} a.u. and the electrostatic "
+         f"potential is mapped on the {rn['density_isovalue']} a.u. density surface with one colour "
+         f"range shared by all panels"
+         + (f", rendered with PyMOL {pym} {cite('pymol')}" if pym else "") + ".")
+    paras.append(s)
+
+    # --- derived properties -------------------------------------------------------------
+    props = data["properties"]
+    s = (f"Molecular weight, topological polar surface area and hydrogen-bond donor counts were "
+         f"calculated with RDKit {libs.get('rdkit', '')} {cite('rdkit')} and logP by the Crippen method "
+         f"{cite('wildman1999')}.")
+    if props is not None and "pKa_source" in props:
+        src = sorted({str(x) for x in props["pKa_source"].dropna()})
+        names = []
+        for x in src:
+            if x.startswith("pkasso"):
+                model = x.split(":", 1)[1] if ":" in x else ""
+                ks = ["pkasso"] + {"unipka": ["unipka"], "molgpka": ["molgpka"],
+                                   "mixed": ["unipka", "molgpka"]}.get(model, [])
+                names.append(f"pKasso with the {model or 'default'} model {cite(*ks)}")
+            elif x in ("predict", "predicted", "smarts", "built-in"):
+                names.append("the built-in table of class-average pKa values (a lookup, accurate to "
+                             "about 1.5 units for the classes it knows)")
+            else:
+                names.append(x)
+        if names:
+            s += f" pKa values came from {_join(names)}."
+        s += (" logD(7.4) was derived from the Crippen logP and the neutral fraction of an "
+              "independent-site Henderson-Hasselbalch model, which is a lower bound for strong bases.")
+        if "cns_mpo" in props:
+            s += f" The CNS multiparameter score follows Wager et al. {cite('wager2010')}."
+    paras.append(s)
+    if libs.get("morfeus"):
+        paras[-1] += (f" Steric and shape descriptors were calculated from the optimized geometries "
+                      f"with MORFEUS {libs['morfeus']} {cite('morfeus')}.")
+    return paras
+
+
+def provenance_text(data: dict) -> str:
+    man = data["manifest"]
+    if man is None:
+        return ("No manifest.json was found in the run folder, so the settings and file checksums "
+                "could not be reported. Re-run a stage to write one.")
+    commit = (man.get("dftfig_commit") or "")[:7]
+    dirty = man.get("dftfig_commit_dirty")
+    s = (f"dftfig {man.get('dftfig_version', '')}"
+         + (f" (commit {commit}{', with uncommitted changes' if dirty else ''})" if commit else "")
+         + f", configuration hash {man.get('config_sha', '')}, ORCA {man.get('orca_version', '')}, "
+         f"generated {man.get('generated_utc', '')}.")
+    libs = man.get("libraries") or {}
+    if libs:
+        s += " Library versions: " + ", ".join(f"{k} {v}" for k, v in libs.items()) + "."
+    v = data["verify"]
+    if v is not None:
+        bad = len(v["missing"]) + len(v["changed"]) + len(v["unlisted"])
+        s += (f" Verification against the manifest at the time of this report: {v['ok']} file(s) match"
+              + ("; none missing, changed or unlisted." if not bad else
+                 f"; {len(v['missing'])} missing, {len(v['changed'])} changed, "
+                 f"{len(v['unlisted'])} not in the manifest."))
+    return s
+
+
+# --------------------------------------------------------------------------- the blocks
+def _f(x, n=2):
+    return "" if pd.isna(x) else f"{x:.{n}f}"
+
+
+def build_blocks(cfg: dict) -> tuple[list, Cites]:
+    """The report as a list of ('h1'|'h2'|'p'|'table'|'image'|'list', ...) blocks."""
+    data = gather(cfg)
+    cite = Cites()
+    blocks: list = [("h1", "dftfig report")]
+    if data["descriptors"] is None:
+        blocks.append(("p", "No descriptors.csv was found in the run folder; run `dft run` first."))
+        return blocks, cite
+    desc = data["descriptors"]
+
+    blocks += [("h2", "Methods"), *[("p", t) for t in methods(cfg, data, cite)]]
+
+    blocks.append(("h2", "Molecules"))
+    d1 = desc.drop_duplicates("molecule")
+    mol = data["molecules"]
+    lowest = (d1.set_index("molecule")["lowest_freq_cm-1"] if "lowest_freq_cm-1" in d1 else None)
+    rows = []
+    for r in d1.itertuples():
+        formula = charge = ""
+        if mol is not None and r.molecule in set(mol["molecule"]):
+            m = mol[mol["molecule"] == r.molecule].iloc[0]
+            formula, charge = m["formula"], (f"{int(m['charge']):+d}" if m["charge"] else "0")
+        freq = _f(lowest[r.molecule], 1) if lowest is not None else ""
+        rows.append([r.molecule, formula, charge, str(int(getattr(r, "saddle_restarts", 0) or 0)),
+                     freq, "yes" if bool(getattr(r, "is_minimum", True)) else "NO"])
+    blocks.append(("table", ["Molecule", "Formula", "Charge", "Restarts", "Lowest frequency (cm-1)",
+                             "Minimum"], rows,
+                   "Optimized structures. Restarts: saddle-point restarts needed."))
+
+    cols = [("e_homo_eV", "HOMO (eV)"), ("e_lumo_eV", "LUMO (eV)"), ("gap_eV", "Gap (eV)"),
+            ("IE_eV_koopmans", "IE Koopmans (eV)"), ("IE_eV_deltascf", "IE delta-SCF (eV)"),
+            ("EA_eV_deltascf", "EA delta-SCF (eV)"), ("dipole_D", "Dipole (D)")]
+    cols = [(k, h) for k, h in cols if k in desc]
+    med = cfg["figures"].get("reference_solvent") or None
+    sub = desc[desc["medium"] == med] if med and "medium" in desc and (desc["medium"] == med).any() else desc
+    rows = [[r["molecule"]] + [_f(r[k]) for k, _ in cols] for _, r in sub.drop_duplicates("molecule").iterrows()]
+    blocks.append(("table", ["Molecule"] + [h for _, h in cols], rows,
+                   "Electronic descriptors from the property step"
+                   + (f" in {med}." if med and (desc.get("medium") == med).any() else ".")))
+
+    props = data["properties"]
+    if props is not None:
+        pc = [("pKa_acidic", "pKa acidic"), ("pKa_basic", "pKa basic"), ("clogP_rdkit", "logP (Crippen)"),
+              ("logD74", "logD 7.4"), ("TPSA", "TPSA"), ("cns_mpo", "CNS MPO")]
+        pc = [(k, h) for k, h in pc if k in props]
+        rows = [[r["molecule"]] + [(_f(r[k]) if k not in ("pKa_acidic", "pKa_basic") else
+                                    ("" if pd.isna(r[k]) else str(r[k]))) for k, _ in pc]
+                for _, r in props.iterrows()]
+        blocks.append(("table", ["Molecule"] + [h for _, h in pc], rows,
+                       "Properties derived from the structure. logD is a lower bound for strong bases."))
+
+    warn_rows = []
+    if "warnings" in desc:
+        for r in desc.itertuples():
+            if isinstance(r.warnings, str) and r.warnings.strip():
+                warn_rows.append(f"{r.molecule}: {r.warnings}")
+    if warn_rows:
+        blocks += [("h2", "Warnings recorded in the run"), ("list", warn_rows)]
+
+    if data["figures"]:
+        blocks.append(("h2", "Figures"))
+        for i, p in enumerate(data["figures"], 1):
+            title = FIGURE_TITLES.get(p.stem, p.stem.replace("_", " "))
+            blocks.append(("image", str(p), f"Figure {i}. {title}."))
+
+    blocks += [("h2", "Provenance"), ("p", provenance_text(data))]
+    if data["saddles"] is not None and len(data["saddles"]) and (data["saddles"]["attempt"] > 0).any():
+        sd = data["saddles"]
+        rows = [[r["molecule"], str(r["attempt"]), r["strategy"], str(r["n_imaginary"]),
+                 _f(r["lowest_freq_cm-1"], 1)] for _, r in sd.iterrows()]
+        blocks.append(("table", ["Molecule", "Attempt", "Strategy", "Imaginary modes", "Lowest frequency (cm-1)"],
+                       rows, "Saddle-point restart history."))
+
+    blocks.append(("h2", "References"))
+    blocks.append(("list", cite.references()))
+    if cite.todo:
+        blocks += [("h2", "To complete before submission"), ("list", sorted(set(cite.todo)))]
+    return blocks, cite
+
+
+# ---------------------------------------------------------------------------- rendering
+def to_markdown(blocks: list) -> str:
+    out = []
+    for b in blocks:
+        kind = b[0]
+        if kind == "h1":
+            out.append(f"# {b[1]}\n")
+        elif kind == "h2":
+            out.append(f"## {b[1]}\n")
+        elif kind == "p":
+            out.append(b[1] + "\n")
+        elif kind == "list":
+            out.append("\n".join(f"- {t}" for t in b[1]) + "\n")
+        elif kind == "table":
+            head, rows, cap = b[1], b[2], b[3]
+            out.append(f"**{cap}**\n")
+            out.append("| " + " | ".join(head) + " |\n|" + "|".join(["---"] * len(head)) + "|\n"
+                       + "\n".join("| " + " | ".join(r) + " |" for r in rows) + "\n")
+        elif kind == "image":
+            out.append(f"![{b[2]}]({b[1]})\n\n*{b[2]}*\n")
+    return "\n".join(out)
+
+
+def to_docx(blocks: list, path: Path) -> Path:
+    try:
+        import docx
+        from docx.shared import Inches, Pt
+    except ImportError as exc:                               # pragma: no cover - message only
+        raise ImportError("python-docx is needed for a Word report: pip install 'dftfig[report]' "
+                          "(or run `dft report --format md`)") from exc
+    doc = docx.Document()
+    doc.styles["Normal"].font.name = "Calibri"
+    doc.styles["Normal"].font.size = Pt(10)
+    for b in blocks:
+        kind = b[0]
+        if kind == "h1":
+            doc.add_heading(b[1], level=0)
+        elif kind == "h2":
+            doc.add_heading(b[1], level=1)
+        elif kind == "p":
+            doc.add_paragraph(b[1].replace("`", ""))
+        elif kind == "list":
+            style = "List Bullet"
+            for t in b[1]:
+                doc.add_paragraph(t, style=style)
+        elif kind == "table":
+            head, rows, cap = b[1], b[2], b[3]
+            doc.add_paragraph(cap).runs[0].italic = True
+            t = doc.add_table(rows=1, cols=len(head))
+            t.style = "Table Grid"
+            for i, h in enumerate(head):
+                t.rows[0].cells[i].text = h
+                for r in t.rows[0].cells[i].paragraphs[0].runs:
+                    r.bold = True
+            for row in rows:
+                cells = t.add_row().cells
+                for i, v in enumerate(row):
+                    cells[i].text = v
+            for row in t.rows:
+                for cell in row.cells:
+                    for p in cell.paragraphs:
+                        for r in p.runs:
+                            r.font.size = Pt(8)
+        elif kind == "image":
+            doc.add_picture(b[1], width=Inches(6.3))
+            doc.add_paragraph(b[2]).runs[0].italic = True
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(str(path))
+    return path
+
+
+def run(cfg: dict, output=None, fmt: str = "auto") -> int:
+    """Write the report; returns a shell exit code."""
+    from .theme import bad, note, ok, warn
+
+    work = Path(cfg["execution"]["work_dir"])
+    if fmt == "auto":
+        try:
+            import docx  # noqa: F401
+            fmt = "docx"
+        except ImportError:
+            fmt = "md"
+            note("python-docx is not installed, so the report is Markdown "
+                 "(`pip install 'dftfig[report]'` for Word)")
+    blocks, cite = build_blocks(cfg)
+    if len(blocks) <= 2 and blocks[-1][0] == "p" and "No descriptors.csv" in blocks[-1][1]:
+        bad(blocks[-1][1])
+        return 2
+    out = Path(output) if output else work / f"report.{fmt}"
+    if fmt == "md":
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(to_markdown(blocks))
+    else:
+        try:
+            to_docx(blocks, out)
+        except ImportError as exc:
+            bad(str(exc))
+            return 2
+    ok(f"report written: {out}")
+    for t in sorted(set(cite.todo)):
+        warn(f"report: {t}")
+    return 0

@@ -52,6 +52,8 @@ dependencies = [
 test = ["pytest>=7.0", "pytest-cov>=4.0"]
 # pKa from a trained model (figures.pka_source: pkasso). On Linux install CPU PyTorch first.
 pkasso = ["pkasso[unipka]>=0.6"]
+# Word report (dft report --format docx); the Markdown report needs nothing extra.
+report = ["python-docx>=1.0"]
 dev = ["pytest>=7.0", "pytest-cov>=4.0", "ruff>=0.4"]
 
 [project.urls]

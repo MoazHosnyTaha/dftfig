@@ -201,6 +201,7 @@ dft status         what is done, missing, or not a minimum
 dft validate       check settings against this machine
 dft params [KEY]   the parameter reference
 dft verify         confirm the results match the manifest
+dft report         write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
 ```
 
 ## Documentation
