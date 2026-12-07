@@ -8,6 +8,9 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ### Added
 
+- tests/test_refine.py: 31 tests for the saddle-point restart (mode parsing, displacement,
+  strategy table, the retry loop with scripted ORCA output including the worse-restart, flat-mode and
+  missing-mode-block cases). Coverage of `refine.py` goes from 29% to 96%.
 - `dft install-pkasso [--cuda] [--no-checkpoint]`: builds a private environment for pKasso
   (per-user data folder, CPU PyTorch on Linux and Windows, `pkasso` and `unipkainfer`), remembers
   its location in `~/.config/dftfig/paths.yaml` and pre-downloads the Uni-pKa checkpoint with visible
@@ -46,6 +49,14 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ### Fixed
 
+- Built-in pKa table, found by comparing it with 12 drugs: the imide pattern was written for aliphatic
+  carbonyls and never matched the aromatic imide of uracil or 5-fluorouracil; the sulfonamide patterns
+  required a secondary N-H and missed primary sulfonamides such as sulfanilamide; the biguanide pattern
+  fixed one tautomer, so metformin drawn the other way was read as a guanidine (13.6) plus an amidine
+  (11.5), which showed up as a charge of +2 from pH 0 to 10 and a logD near -5. All three now match.
+  A new rule covers the N7-H of xanthines (theophylline, 8.8). Four centres that got no prediction now
+  get one (11 of 12 centres are covered). The class values are still set partly from the same
+  compounds, which `pka.KNOWN_WEAKNESSES` and docs/methods.md now say.
 - `speciation` carried the title "Acid–base behaviour of the derivatives", a leftover from the
   compound series the tool was first written for. It now reads "Acid–base behaviour and net charge
   versus pH", which is true for any molecules.

@@ -61,18 +61,27 @@ SITES: tuple[Site, ...] = (
          claim="heteroatoms"),
     Site("thiophenol", "c[SX2H1]", "acid", 6.6, 1, ""),
     Site("hydroxamic acid", "[CX3](=O)[NX3H1][OX2H1]", "acid", 9.0, 3, ""),
-    Site("imide", "[NX3H1](C=O)C=O", "acid", 9.5, 0,
-         "Two flanking carbonyls make the N-H genuinely acidic; a single amide N-H is not."),
+    Site("imide", "[#7X3H1]([#6X3]=O)[#6X3]=O", "acid", 9.5, 0,
+         "Two flanking carbonyls make the N-H genuinely acidic; a single amide N-H is not. "
+         "Written with atomic numbers so that the aromatic imide of uracil and 5-fluorouracil "
+         "(measured 8.0) matches, which the earlier aliphatic-only pattern never did."),
+    Site("xanthine imidazole N-H", "[nX3H1]1:c:n:c2:c:1:c(=O):n:c(=O):n:2", "acid", 8.8, 0,
+         "The N7-H of a xanthine (theophylline 8.8). The imidazole ring is fused to a "
+         "pyrimidinedione, which makes its N-H far more acidic than an isolated imidazole."),
     Site("phenol", "c[OX2H1]", "acid", 10.0, 1,
          "Class average. Electron-withdrawing substituents lower this a long way - "
          "4-nitrophenol is 7.2, pentafluorophenol 5.5."),
-    Site("aryl sulfonamide", "c[SX4](=O)(=O)[NX3H1]", "acid", 10.1, 4, ""),
-    Site("sulfonamide", "[SX4](=O)(=O)[NX3H1]", "acid", 10.5, 3, ""),
+    Site("aryl sulfonamide", "c[SX4](=O)(=O)[NX3;H1,H2]", "acid", 10.1, 4,
+         "Primary (SO2NH2) and secondary sulfonamides alike; sulfanilamide is 10.6."),
+    Site("sulfonamide", "[SX4](=O)(=O)[NX3;H1,H2]", "acid", 10.5, 3, ""),
     Site("thiol", "[CX4][SX2H1]", "acid", 10.5, 1, ""),
 
     # ---------------------------------------------------------------- bases
-    Site("biguanide", "[NX3][CX3](=[NX2])[NX3][CX3](=[NX2])[NX3]", "base", 12.4, 2,
-         "Metformin and relatives: one strongly basic centre, not two.",
+    Site("biguanide", "[#7;!R][#6X3](~[#7;!R])~[#7;!R]~[#6X3](~[#7;!R])~[#7;!R]", "base", 12.4, 2,
+         "Metformin and relatives: one strongly basic centre, not two. Written without bond "
+         "orders so that it matches every tautomer, because a file may draw the C=N on either "
+         "side of the bridging nitrogen and the strict pattern then fell back to a guanidine "
+         "(13.6) plus an amidine (11.5).",
          claim="heteroatoms"),
     Site("guanidine", "[NX3][CX3](=[NX2])[NX3]", "base", 13.6, 2,
          "Protonated at every physiological pH.", claim="heteroatoms"),
@@ -136,7 +145,11 @@ KNOWN_WEAKNESSES = (
     "Ring substituent effects are not modelled: a nitro or polyfluoro substituent can move "
     "a phenol or an aniline by 3 units and the class average will not follow it.",
     "Only the first ionization of a polyprotic acid is modelled.",
-    "Tautomers are taken as drawn; the model does not search for the most acidic tautomer.",
+    "Tautomers are taken as drawn; the model does not search for the most acidic tautomer. "
+    "The guanidine and amidine rules are still written for one tautomer.",
+    "The class values were set against compounds that are also in the test reference table "
+    "(aspirin, ibuprofen, paracetamol, propranolol, metformin, lidocaine), so agreement on "
+    "those is not an independent test.",
 )
 
 _COMPILED = tuple((s, Chem.MolFromSmarts(s.smarts)) for s in SITES)

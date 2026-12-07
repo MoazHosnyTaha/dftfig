@@ -101,6 +101,16 @@ It gets four things deliberately right that a naive SMARTS list gets wrong:
 3. a tetrazole's three remaining nitrogens are not basic azole nitrogens
 4. a biguanide matches the guanidine pattern twice but has one strongly basic centre
 
+**How independent is that check?** Not very. The class values were set with several of these
+compounds in view (aspirin, ibuprofen, paracetamol, propranolol, metformin, lidocaine), so agreement on them
+shows the table is consistent with its own reference set, not that it predicts new compounds. In a later
+comparison with 12 drugs against measured values, the table (after the pattern fixes listed in the
+changelog) predicted 11 of 12 primary centres with a mean absolute error of 0.67 pKa units; on the four
+centres whose compounds had not been used to set a class value (caffeine, 5-fluorouracil, nicotine,
+sulfanilamide) it was 1.4, with errors up to 1.8. Plan on about 1.5 units for a compound of a class the
+table knows and more where a substituent shifts the centre. For quantitative work use a trained predictor
+(see below) or supply measured values.
+
 That accuracy claim is a test, not a paragraph: `tests/test_pka.py` carries the reference
 table with its literature sources and asserts the dominant pKa to within 1.5 log units for
 every compound in it. Run `pytest tests/test_pka.py` to reproduce it.

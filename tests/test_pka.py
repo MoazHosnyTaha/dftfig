@@ -51,6 +51,15 @@ REFERENCE = [
     ("adenine",          "Nc1ncnc2[nH]cnc12",                          4.2,  "base"),
     ("metformin",        "CN(C)C(=N)NC(N)=N",                         12.4,  "base"),
     ("lidocaine",        "CCN(CC)CC(=O)Nc1c(C)cccc1C",                 7.9,  "base"),
+    # Added after a comparison with 12 drugs showed four centres getting no prediction at all.
+    # These are regression cases for pattern bugs, not tuning: the imide and sulfonamide
+    # patterns had been written for aliphatic and secondary forms and never matched the
+    # aromatic imide of uracil or a primary sulfonamide.
+    ("uracil",           "O=c1cc[nH]c(=O)[nH]1",                       9.5,  "acid"),
+    ("5-fluorouracil",   "O=c1[nH]cc(F)c(=O)[nH]1",                    8.0,  "acid"),
+    ("theophylline",     "Cn1c(=O)c2[nH]cnc2n(C)c1=O",                 8.8,  "acid"),
+    ("sulfanilamide",    "Nc1ccc(S(N)(=O)=O)cc1",                     10.6,  "acid"),
+    ("metformin (other tautomer)", "CN(C)C(=N)N=C(N)N",                12.4,  "base"),
 ]
 
 #: Compounds the class-average model is known to get wrong, kept in the suite so the
@@ -154,6 +163,29 @@ def test_one_basic_centre_per_fused_aromatic_system():
 def test_a_biguanide_is_one_basic_centre_not_two():
     pred = pka.predict(Chem.MolFromSmiles("CN(C)C(=N)NC(N)=N"))
     assert pred["pKa_basic"] == [12.4]
+
+
+def test_a_biguanide_matches_whichever_tautomer_the_file_draws():
+    """The SDF of metformin from PubChem draws the C=N on the other side of the bridge."""
+    for smi in ("CN(C)C(=N)NC(N)=N", "CN(C)C(=N)N=C(N)N", "[H]/N=C(/N=C(N)N)N(C)C"):
+        pred = pka.predict(Chem.MolFromSmiles(smi))
+        assert pred["pKa_basic"] == [12.4], smi
+
+
+def test_the_aromatic_imide_of_uracil_is_found_but_a_plain_amide_is_not():
+    assert pka.predict(Chem.MolFromSmiles("O=c1cc[nH]c(=O)[nH]1"))["pKa_acidic"] == [9.5]
+    assert pka.predict(Chem.MolFromSmiles("O=C1CCC(=O)N1"))["pKa_acidic"] == [9.5]
+    assert pka.predict(Chem.MolFromSmiles("CC(=O)Nc1ccc(O)cc1"))["pKa_acidic"] == [10.0]
+
+
+def test_a_primary_sulfonamide_is_acidic():
+    pred = pka.predict(Chem.MolFromSmiles("NS(=O)(=O)c1ccccc1"))
+    assert pred["pKa_acidic"] == [10.1]
+
+
+def test_only_the_n7_h_of_a_xanthine_is_the_acid_and_caffeine_has_none():
+    assert pka.predict(Chem.MolFromSmiles("Cn1c(=O)c2[nH]cnc2n(C)c1=O"))["pKa_acidic"] == [8.8]
+    assert pka.predict(Chem.MolFromSmiles("Cn1c(=O)c2c(ncn2C)n(C)c1=O"))["pKa_acidic"] == []
 
 
 def test_neutral_fraction_is_a_half_at_the_pka():
