@@ -67,7 +67,7 @@ ENTRY_POINT_GROUP = "dftfig.figures"
 #: built-ins would vanish from a checkout while continuing to work from a wheel, which is
 #: exactly the kind of difference that only shows up in somebody else's CI.
 BUILTIN_MODULES = ("frontier_orbitals", "speciation", "lipophilicity",
-                   "mpo_metabolism")
+                   "mpo_metabolism", "ir_spectrum")
 
 # The built-ins were once named after the figure numbers of the paper this
 # pipeline was first written to reproduce. Those numbers mean nothing to anyone
@@ -289,6 +289,12 @@ class FigureContext:
             raise FigureError(f"unknown cube kind {kind!r}; expected one of "
                               f"{', '.join(sorted(CUBE_KINDS))}")
         path = self.run_dir(name, medium or self.reference_solvent) / CUBE_KINDS[kind]
+        return path if path.exists() else None
+
+    def hessian_file(self, name: str, medium: str | None = None) -> Path | None:
+        """The ORCA ``.hess`` of the final optimization (frequencies, modes, IR); None if absent."""
+        medium = medium or self.reference_solvent
+        path = self.run_dir(name, medium) / f"{name}_{medium}_opt.hess"
         return path if path.exists() else None
 
     def surface_esp_stats(self, name: str, medium: str | None = None) -> dict:

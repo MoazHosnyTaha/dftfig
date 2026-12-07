@@ -8,12 +8,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from dftfig import cubes, hessfile, qvf_export
+from dftfig import cubes, qvf_export
 
 pytest.importorskip("qvf")
 
-SYMS = ["O", "H", "H"]
-XYZ = [(0.0, 0.0, 0.1173), (0.0, 0.7572, -0.4692), (0.0, -0.7572, -0.4692)]
+from hess_helper import XYZ, _hess  # noqa: E402
 OUT = """ Program Version 6.1.0 -  RELEASE  -
 CARTESIAN COORDINATES (ANGSTROEM)
 ---------------------------------
@@ -25,31 +24,6 @@ FINAL SINGLE POINT ENERGY       -76.123456789012
 Magnitude (Debye)      :      1.860
                              ****ORCA TERMINATED NORMALLY****
 """
-
-
-def _hess(path, nvib=3):
-    n = 3
-    rows = 3 * n
-    freqs = [0.0] * 6 + [1650.0, 3700.0, 3800.0]
-    modes = np.zeros((rows, rows))
-    for k in range(6, 9):
-        modes[k - 6 + 0, k] = 1.0          # distinct unit vectors per mode
-    lines = ["$orca_hessian_file", "", "$vibrational_frequencies", str(rows)]
-    lines += [f"{i:5d} {f:24.16f}" for i, f in enumerate(freqs)]
-    lines += ["", "$normal_modes", f"{rows} {rows}"]
-    for c0 in range(0, rows, 5):
-        cols = list(range(c0, min(c0 + 5, rows)))
-        lines.append("".join(f"{c:19d}" for c in cols))
-        for r in range(rows):
-            lines.append(f"{r:5d} " + " ".join(f"{modes[r, c]:.10E}" for c in cols))
-    lines += ["", "#", "# The atoms: label  mass x y z (in bohrs)", "#", "$atoms", str(n)]
-    for s, m, p in zip(SYMS, (15.999, 1.008, 1.008), XYZ):
-        lines.append(f" {s} {m} " + " ".join(f"{x * 1.8897261:.8f}" for x in p))
-    lines += ["", "$ir_spectrum", str(rows)]
-    ints = [0.0] * 6 + [70.0, 5.0, 45.0]
-    lines += [f"{f:10.2f} 0.1 {i:10.4f} 0 0 0" for f, i in zip(freqs, ints)]
-    lines += ["$end"]
-    path.write_text("\n".join(lines) + "\n")
 
 
 def _cube(path, orbital=False):
@@ -87,22 +61,6 @@ def run(make_cfg, tmp_path):
                   for i, q in enumerate((-0.3, 0.15, 0.15))]).to_csv(work / "atom_descriptors.csv", index=False)
     pd.DataFrame([{"molecule": "WAT", "charge": 0}]).to_csv(work / "molecules.csv", index=False)
     return cfg, work
-
-
-def test_hess_reader_returns_the_vibrations_and_drops_rigid_body_modes(run):
-    _, work = run
-    v = hessfile.read(work / "WAT" / "water" / "WAT_water_opt.hess")
-    assert v.symbols == SYMS and len(v.vibrational) == 3
-    assert list(v.frequencies[v.vibrational]) == [1650.0, 3700.0, 3800.0]
-    assert list(v.intensities[v.vibrational]) == [70.0, 5.0, 45.0]
-    assert v.modes.shape == (9, 3, 3)
-
-
-def test_hess_reader_rejects_a_file_without_a_frequency_job(tmp_path):
-    p = tmp_path / "x.hess"
-    p.write_text("$orca_hessian_file\n$hessian\n1\n")
-    with pytest.raises(ValueError, match="frequency job"):
-        hessfile.read(p)
 
 
 def test_orbital_cube_with_its_extra_header_line_is_read_whole(tmp_path):

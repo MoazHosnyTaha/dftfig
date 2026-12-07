@@ -148,6 +148,7 @@ does, how to choose it and what it costs. Enter keeps the value shown.
 | `speciation` | every ionizable centre annotated, and net charge across pH 0–14 |
 | `lipophilicity` | per-atom Crippen logP painted on the molecular surface |
 | `mpo_metabolism` | logD against TPSA with the CNS MPO score, plus sites of metabolism from the radical Fukui index |
+| `ir_spectrum` | harmonic IR spectra from the frequency job already run (off by default; add it to `figures.which`); also writes `ir_peaks.csv` and `ir_spectra.csv` |
 
 Plus two descriptor tables and a manifest:
 

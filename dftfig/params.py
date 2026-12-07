@@ -1103,6 +1103,10 @@ G_FIGURES = Group(
                 Choice("mpo_metabolism", "CNS MPO space and metabolism maps",
                        "logD against TPSA with the CNS MPO score, plus site-of-metabolism maps "
                        "weighted by the radical Fukui index.", (TAG_RECOMMENDED,)),
+                Choice("ir_spectrum", "Infrared spectra",
+                       "Harmonic IR spectrum of every molecule, broadened with Lorentzians, read "
+                       "from the frequency job the optimization already ran. Also writes "
+                       "ir_peaks.csv. Not drawn unless you select it.", ()),
             ],
         ),
         Param(
@@ -1199,6 +1203,27 @@ G_FIGURES = Group(
                 Choice("conventional", "Blue (polar) to orange (lipophilic)",
                        "The more widely used convention in medicinal chemistry.", (TAG_RECOMMENDED,)),
             ],
+        ),
+        Param(
+            "figures.ir_fwhm", "IR line width (cm-1)", "float", 20.0,
+            help="Full width at half maximum of the Lorentzian drawn for each IR band.",
+            guidance="Only the drawing depends on this; the bands and intensities in ir_peaks.csv "
+                     "do not. 15-30 cm-1 resembles a solution spectrum.",
+            minimum=1.0, maximum=200.0,
+        ),
+        Param(
+            "figures.ir_scale", "IR wavenumber scale factor", "float", 1.0,
+            help="Multiplies every harmonic wavenumber before drawing and in ir_peaks.csv.",
+            guidance="1.0 means unscaled. Harmonic wavenumbers overestimate observed fundamentals "
+                     "and the factor depends on the functional and basis set, so take it from a "
+                     "published table for your level of theory and cite it.",
+            minimum=0.5, maximum=1.5,
+        ),
+        Param(
+            "figures.ir_range", "IR wavenumber range (cm-1)", "str", "400,4000",
+            help="Lower and upper limit of the plotted IR range, comma separated.",
+            guidance="Bands below 400 cm-1 are soft modes that the harmonic model and the "
+                     "implicit solvent describe poorly.",
         ),
         Param(
             "figures.mlp_transparency", "Lipophilicity surface transparency", "float", 0.35,
