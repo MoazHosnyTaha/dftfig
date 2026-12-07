@@ -487,6 +487,73 @@ Whether to average Fukui indices over near-degenerate frontier orbitals.
 |---|---|---|---|
 | `none` | None | Straight finite differences of the atomic populations. | `paper` `recommended` |
 
+## Conformer ensemble  (`ensemble`)
+*Boltzmann-weighted descriptors over several DFT conformers.*
+
+### `ensemble.enabled`
+**Run the conformer-ensemble stage** · type `bool` · default `False`
+
+Searches conformers with ORCA's GOAT at the GFN2-xTB level, re-optimizes the lowest ones with DFT, ranks them by free energy and Boltzmann-weights the descriptors.
+
+**How to choose.** The single optimized structure that the rest of the pipeline describes is one conformer. For a flexible molecule (several rotatable bonds) its descriptors can differ from the ensemble average; this stage measures by how much. Rigid molecules come out with one conformer and cost almost nothing extra.
+
+**Cost.** About ensemble.max_dft times the optimization and property steps for each molecule, plus the GOAT search (minutes to hours for a flexible drug).
+
+### `ensemble.max_dft`
+**Conformers re-optimized with DFT** · type `int` · default `5` · range `1–50`
+
+At most this many of the lowest GOAT conformers are taken on to DFT.
+
+**How to choose.** 5 covers the conformers that carry weight for most drug-sized molecules. The run reports how much Boltzmann weight the DFT set holds, so you can see whether it was enough.
+
+### `ensemble.window_kcal`
+**GOAT energy window** — kcal/mol · type `float` · default `3.0` · range `0.1–20.0`
+
+Only conformers within this xTB energy of the lowest one are considered.
+
+**How to choose.** 3 kcal/mol keeps what matters at body temperature (a conformer 3 kcal/mol up has about 1% of the weight of the lowest) while GFN2-xTB ranking errors of that order are tolerated by the DFT step that re-ranks them.
+
+### `ensemble.xtb_implicit_solvent`  *(advanced)*
+**Use ALPB solvent in the xTB search** · type `bool` · default `True`
+
+Adds the ALPB implicit solvent (the first solvation.solvents entry) to the GOAT search, so the conformers are ranked in the medium the DFT step uses.
+
+**How to choose.** Switch off to search in the gas phase, which favours intramolecular hydrogen bonds more strongly than water does.
+
+### `ensemble.goat_nprocs`  *(advanced)*
+**Cores for the GOAT search** · type `int` · default `0` · range `0–`
+
+0 uses execution.nprocs.
+
+**How to choose.** GOAT parallelizes over conformers, so more cores shorten the search almost linearly.
+
+### `ensemble.duplicate_rmsd`  *(advanced)*
+**Duplicate threshold (RMSD)** — A · type `float` · default `0.15` · range `0.0–`
+
+Two DFT conformers closer than this heavy-atom RMSD and within ensemble.duplicate_dg of each other in free energy are the same minimum.
+
+**How to choose.** DFT re-optimization can pull two xTB conformers into one minimum; counting it twice would double its Boltzmann weight.
+
+### `ensemble.duplicate_dg`  *(advanced)*
+**Duplicate threshold (free energy)** — kcal/mol · type `float` · default `0.1` · range `0.0–`
+
+See ensemble.duplicate_rmsd.
+
+**How to choose.** Both thresholds must be met for two structures to be merged.
+
+### `ensemble.energy_unit`  *(advanced)*
+**Unit of the GOAT ensemble energies** · type `choice` · default `auto`
+
+How the energies on the comment lines of the GOAT ensemble file are read.
+
+**How to choose.** 'auto' decides from the numbers; set it explicitly if the log says it guessed wrong.
+
+| value | name | what it means | preset |
+|---|---|---|---|
+| `auto` | Detect | Absolute energies in Eh are recognized by their size. |  |
+| `Eh` | Hartree | The comment lines hold absolute energies in Eh. |  |
+| `kcal/mol` | kcal/mol | The comment lines hold energies relative to the lowest conformer in kcal/mol. |  |
+
 ## Volumetric data (cube files)  (`cubes`)
 *The 3D grids behind the orbital and MEP panels of the frontier_orbitals figure.*
 
@@ -751,6 +818,7 @@ Selects which figures are assembled. The four below are built in; any plugin dis
 | `speciation` | Acid-base speciation vs pH | Annotated 2D structures showing every ionizable centre, plus net molecular charge across pH 0-14. pKa is predicted from structure unless you supply measured values. | `recommended` |
 | `lipophilicity` | Lipophilicity surfaces | Per-atom Crippen lipophilicity painted on the molecular surface, with TPSA and clogP. Requires optimized geometries and rendering. | `recommended` |
 | `mpo_metabolism` | CNS MPO space and metabolism maps | logD against TPSA with the CNS MPO score, plus site-of-metabolism maps weighted by the radical Fukui index. | `recommended` |
+| `ir_spectrum` | Infrared spectra | Harmonic IR spectrum of every molecule, broadened with Lorentzians, read from the frequency job the optimization already ran. Also writes ir_peaks.csv. Not drawn unless you select it. |  |
 
 ### `figures.plugin_dir`  *(advanced)*
 **Where your own figures live** · type `path` · default `dft_figures`
@@ -841,6 +909,27 @@ Colour ramp for the molecular lipophilicity potential surface in the lipophilici
 |---|---|---|---|
 | `paper` | Red (polar) to blue (lipophilic) | The manuscript's stated ramp. | `paper` |
 | `conventional` | Blue (polar) to orange (lipophilic) | The more widely used convention in medicinal chemistry. | `recommended` |
+
+### `figures.ir_fwhm`
+**IR line width (cm-1)** · type `float` · default `20.0` · range `1.0–200.0`
+
+Full width at half maximum of the Lorentzian drawn for each IR band.
+
+**How to choose.** Only the drawing depends on this; the bands and intensities in ir_peaks.csv do not. 15-30 cm-1 resembles a solution spectrum.
+
+### `figures.ir_scale`
+**IR wavenumber scale factor** · type `float` · default `1.0` · range `0.5–1.5`
+
+Multiplies every harmonic wavenumber before drawing and in ir_peaks.csv.
+
+**How to choose.** 1.0 means unscaled. Harmonic wavenumbers overestimate observed fundamentals and the factor depends on the functional and basis set, so take it from a published table for your level of theory and cite it.
+
+### `figures.ir_range`
+**IR wavenumber range (cm-1)** · type `str` · default `400,4000`
+
+Lower and upper limit of the plotted IR range, comma separated.
+
+**How to choose.** Bands below 400 cm-1 are soft modes that the harmonic model and the implicit solvent describe poorly.
 
 ### `figures.mlp_transparency`
 **Lipophilicity surface transparency** · type `float` · default `0.35` · range `0.0–1.0`

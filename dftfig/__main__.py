@@ -7,7 +7,8 @@
 
     python -m dftfig verify -c config.yaml   re-check runs/manifest.json against disk
 
-Stages, in order: build, opt, sp, fukui, cubes, descriptors, figures.
+Stages, in order: build, opt, sp, fukui, cubes, descriptors, ensemble, figures.
+(`ensemble` does nothing unless ensemble.enabled is true.)
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from . import descriptors as descmod
 from . import geom, orca_io, properties, runner
 from .theme import bad, banner, console, note, ok, step, warn
 
-STAGES = ["build", "opt", "sp", "fukui", "cubes", "descriptors", "figures"]
+STAGES = ["build", "opt", "sp", "fukui", "cubes", "descriptors", "ensemble", "figures"]
 
 
 def _mols(cfg, announce: bool = True):
@@ -505,6 +506,9 @@ def main(argv=None):
             stage_cubes(cfg)
         elif s == "descriptors":
             df = stage_descriptors(cfg)
+        elif s == "ensemble":
+            from . import ensemble
+            ensemble.stage(cfg, specs)
         elif s == "figures":
             if df is None:
                 df = descmod.collect(cfg)

@@ -88,6 +88,8 @@ def gather(cfg: dict) -> dict:
         "molecules": _read_csv(work / "molecules.csv"),
         "properties": _read_csv(fig_dir / "properties_resolved.csv"),
         "saddles": _read_csv(work / "saddle_history.csv"),
+        "ens_summary": _read_csv(work / "ensemble_summary.csv"),
+        "ens_conformers": _read_csv(work / "ensemble_conformers.csv"),
         "figures": figures,
     }
 
@@ -240,6 +242,22 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
     if libs.get("morfeus"):
         paras[-1] += (f" Steric and shape descriptors were calculated from the optimized geometries "
                       f"with MORFEUS {libs['morfeus']} {cite('morfeus')}.")
+    if data.get("ens_summary") is not None:
+        en = c.get("ensemble") or cfg.get("ensemble", {})
+        temp = th.get("temperature", "")
+        alpb = en.get("xtb_implicit_solvent", True)
+        paras.append(
+            f"Conformers were searched with the GOAT algorithm {cite('goat')} in ORCA {orca_v}, "
+            f"using GFN2-xTB {cite('gfn2')}" + (f" with the ALPB implicit solvent {cite('alpb')}" if alpb else "")
+            + f". Conformers within {en.get('window_kcal', 3.0)} kcal/mol of the lowest, at most "
+            f"{en.get('max_dft', 5)} per molecule, were re-optimized with the same density functional "
+            f"method as the main calculations and ranked by the free energy "
+            f"G = E(property single point) + [G - E] from the frequency job at the optimization level, "
+            f"at {temp} K. Structures that coincided after re-optimization (heavy-atom RMSD below "
+            f"{en.get('duplicate_rmsd', 0.15)} A and free-energy difference below "
+            f"{en.get('duplicate_dg', 0.1)} kcal/mol) were counted once, and conformers with an "
+            f"imaginary frequency were left out of the weights unless none was a minimum. Descriptors "
+            f"are Boltzmann-weighted means over the conformers that were calculated.")
     return paras
 
 
@@ -311,6 +329,27 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
     blocks.append(("table", ["Molecule"] + [h for _, h in cols], rows,
                    "Electronic descriptors from the property step"
                    + (f" in {med}." if med and (desc.get("medium") == med).any() else ".")))
+
+    ens = data.get("ens_summary")
+    if ens is not None and len(ens):
+        def pm(r, col):
+            if col not in r or pd.isna(r[col]):
+                return ""
+            return f"{r[col]:.2f} \u00b1 {r[col + '_sd']:.2f}" if col + "_sd" in r else f"{r[col]:.2f}"
+
+        def one(r, col):
+            return _f(r[col + "_input_structure"], 2) if col + "_input_structure" in r and not pd.isna(
+                r[col + "_input_structure"]) else ""
+        erows = [[r["molecule"], str(int(r["n_goat_in_window"])), str(int(r["n_dft"])),
+                  str(int(r["n_distinct"])), f"{r['effective_n']:.2f}", pm(r, "gap_eV"),
+                  one(r, "gap_eV"), pm(r, "dipole_D"), one(r, "dipole_D")] for _, r in ens.iterrows()]
+        blocks.append(("table", ["Molecule", "GOAT in window", "DFT", "Distinct", "Effective n",
+                                 "Gap, ensemble (eV)", "Gap, input structure (eV)",
+                                 "Dipole, ensemble (D)", "Dipole, input structure (D)"], erows,
+                       "Conformer ensemble: Boltzmann-weighted mean \u00b1 weighted standard "
+                       "deviation. 'Effective n' is the number of conformers that carry the "
+                       "population; 'GOAT in window' versus 'DFT' shows whether the DFT set was "
+                       "truncated."))
 
     props = data["properties"]
     if props is not None:

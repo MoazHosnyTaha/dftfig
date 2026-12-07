@@ -53,6 +53,12 @@ CITATIONS = {
         'Wang S, Witek J, Landrum GA, Riniker S (2020) Improving Conformer Generation for Small Rings and Macrocycles Based on Distance Geometry and Experimental Torsional-Angle Preferences. Journal of Chemical Information and Modeling 60:2044-2058. https://doi.org/10.1021/acs.jcim.0c00025'),
     'mmff94': (
         'Halgren TA (1996) Merck molecular force field. I. Basis, form, scope, parameterization, and performance of MMFF94. Journal of Computational Chemistry 17:490-519. https://doi.org/10.1002/(SICI)1096-987X(199604)17:5/6<490::AID-JCC1>3.0.CO;2-P'),
+    'goat': (
+        'de Souza B (2025) GOAT: A Global Optimization Algorithm for Molecules and Atomic Clusters. Angewandte Chemie International Edition 64:e202500393. https://doi.org/10.1002/anie.202500393'),
+    'gfn2': (
+        'Bannwarth C, Ehlert S, Grimme S (2019) GFN2-xTB\u2014An Accurate and Broadly Parametrized Self-Consistent Tight-Binding Quantum Chemical Method with Multipole Electrostatics and Density-Dependent Dispersion Contributions. Journal of Chemical Theory and Computation 15:1652-1671. https://doi.org/10.1021/acs.jctc.8b01176'),
+    'alpb': (
+        'Ehlert S, Stahn M, Spicher S, Grimme S (2021) Robust and Efficient Implicit Solvation Model for Fast Semiempirical Methods. Journal of Chemical Theory and Computation 17:4250-4261. https://doi.org/10.1021/acs.jctc.1c00471'),
     'rdkit': (
         'RDKit: open-source cheminformatics. https://www.rdkit.org'),
     'pymol': (

@@ -202,6 +202,7 @@ dft status         what is done, missing, or not a minimum
 dft validate       check settings against this machine
 dft params [KEY]   the parameter reference
 dft verify         confirm the results match the manifest
+dft run ensemble    with ensemble.enabled: GOAT conformers, DFT re-optimization, Boltzmann-weighted descriptors
 dft qvf            one .qvf archive per molecule for vibe-view (needs the QVF writer, see docs/usage.md)
 dft report         write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
 ```
@@ -213,7 +214,7 @@ dft report         write runs/report.docx (or --format md): methods paragraph, t
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 96 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 113 parameters |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending

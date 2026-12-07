@@ -709,6 +709,84 @@ G_PROPERTY = Group(
     ],
 )
 
+# ------------------------------------------------------------------------------ ensemble
+G_ENSEMBLE = Group(
+    "ensemble", "Conformer ensemble", "Boltzmann-weighted descriptors over several DFT conformers.",
+    [
+        Param(
+            "ensemble.enabled", "Run the conformer-ensemble stage", "bool", False,
+            help="Searches conformers with ORCA's GOAT at the GFN2-xTB level, re-optimizes the "
+                 "lowest ones with DFT, ranks them by free energy and Boltzmann-weights the "
+                 "descriptors.",
+            guidance="The single optimized structure that the rest of the pipeline describes is one "
+                     "conformer. For a flexible molecule (several rotatable bonds) its descriptors "
+                     "can differ from the ensemble average; this stage measures by how much. Rigid "
+                     "molecules come out with one conformer and cost almost nothing extra.",
+            cost="About ensemble.max_dft times the optimization and property steps for each "
+                 "molecule, plus the GOAT search (minutes to hours for a flexible drug).",
+        ),
+        Param(
+            "ensemble.max_dft", "Conformers re-optimized with DFT", "int", 5,
+            help="At most this many of the lowest GOAT conformers are taken on to DFT.",
+            guidance="5 covers the conformers that carry weight for most drug-sized molecules. The "
+                     "run reports how much Boltzmann weight the DFT set holds, so you can see "
+                     "whether it was enough.",
+            minimum=1, maximum=50,
+        ),
+        Param(
+            "ensemble.window_kcal", "GOAT energy window", "float", 3.0, unit="kcal/mol",
+            help="Only conformers within this xTB energy of the lowest one are considered.",
+            guidance="3 kcal/mol keeps what matters at body temperature (a conformer 3 kcal/mol up "
+                     "has about 1% of the weight of the lowest) while GFN2-xTB ranking errors of "
+                     "that order are tolerated by the DFT step that re-ranks them.",
+            minimum=0.1, maximum=20.0,
+        ),
+        Param(
+            "ensemble.xtb_implicit_solvent", "Use ALPB solvent in the xTB search", "bool", True,
+            help="Adds the ALPB implicit solvent (the first solvation.solvents entry) to the GOAT "
+                 "search, so the conformers are ranked in the medium the DFT step uses.",
+            guidance="Switch off to search in the gas phase, which favours intramolecular "
+                     "hydrogen bonds more strongly than water does.",
+            advanced=True,
+        ),
+        Param(
+            "ensemble.goat_nprocs", "Cores for the GOAT search", "int", 0,
+            help="0 uses execution.nprocs.",
+            guidance="GOAT parallelizes over conformers, so more cores shorten the search "
+                     "almost linearly.",
+            minimum=0, advanced=True,
+        ),
+        Param(
+            "ensemble.duplicate_rmsd", "Duplicate threshold (RMSD)", "float", 0.15, unit="A",
+            help="Two DFT conformers closer than this heavy-atom RMSD and within "
+                 "ensemble.duplicate_dg of each other in free energy are the same minimum.",
+            guidance="DFT re-optimization can pull two xTB conformers into one minimum; "
+                     "counting it twice would double its Boltzmann weight.",
+            minimum=0.0, advanced=True,
+        ),
+        Param(
+            "ensemble.duplicate_dg", "Duplicate threshold (free energy)", "float", 0.1,
+            unit="kcal/mol",
+            help="See ensemble.duplicate_rmsd.",
+            guidance="Both thresholds must be met for two structures to be merged.",
+            minimum=0.0, advanced=True,
+        ),
+        Param(
+            "ensemble.energy_unit", "Unit of the GOAT ensemble energies", "choice", "auto",
+            help="How the energies on the comment lines of the GOAT ensemble file are read.",
+            guidance="'auto' decides from the numbers; set it explicitly if the log says it "
+                     "guessed wrong.",
+            choices=[
+                Choice("auto", "Detect", "Absolute energies in Eh are recognized by their size."),
+                Choice("Eh", "Hartree", "The comment lines hold absolute energies in Eh."),
+                Choice("kcal/mol", "kcal/mol", "The comment lines hold energies relative to the "
+                                              "lowest conformer in kcal/mol."),
+            ],
+            advanced=True,
+        ),
+    ],
+)
+
 # --------------------------------------------------------------------------------- fukui
 G_FUKUI = Group(
     "fukui", "Fukui functions", "Local reactivity: which atoms are electrophilic or nucleophilic.",
@@ -1485,7 +1563,7 @@ G_EXECUTION = Group(
 )
 
 GROUPS = [G_MOLECULES, G_CONFORMERS, G_THEORY, G_SOLVATION, G_PROPERTY,
-          G_FUKUI, G_CUBES, G_RENDER, G_FIGURES, G_EXECUTION]
+          G_FUKUI, G_ENSEMBLE, G_CUBES, G_RENDER, G_FIGURES, G_EXECUTION]
 
 ALL_PARAMS = {p.key: p for g in GROUPS for p in g.params}
 

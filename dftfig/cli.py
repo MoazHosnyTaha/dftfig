@@ -36,7 +36,7 @@ from . import __version__
 from . import config as C
 from .theme import PALETTE, bad, console, ok, warn
 
-STAGES = ["build", "opt", "sp", "fukui", "cubes", "descriptors", "figures"]
+STAGES = ["build", "opt", "sp", "fukui", "cubes", "descriptors", "ensemble", "figures"]
 
 STAGE_BLURB = {
     "build": "read the structures, assign charge and multiplicity, make 3D geometries",
@@ -45,6 +45,7 @@ STAGE_BLURB = {
     "fukui": "condensed Fukui indices from the three charge states",
     "cubes": "orbital, density and electrostatic-potential grids",
     "descriptors": "reactivity indices, the warnings column, descriptors.csv",
+    "ensemble": "GOAT conformers, DFT re-optimization, Boltzmann-weighted descriptors (off by default)",
     "figures": "render figures 2, 12, 13 and 14 - no DFT, safe to repeat",
 }
 

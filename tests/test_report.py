@@ -167,3 +167,20 @@ def test_the_cli_passes_output_and_format(run, tmp_path, monkeypatch):
     out = tmp_path / "cli.md"
     assert cli._report(cfgfile, ["-o", str(out), "--format", "md"]) == 0 and out.exists()
     assert cli._report(cfgfile, ["--format", "pdf"]) == 2
+
+
+def test_ensemble_results_appear_in_the_methods_and_as_a_table(run):
+    cfg, work = run
+    pd.DataFrame([{"molecule": "CAFF", "n_goat_in_window": 4, "n_dft": 3, "n_distinct": 2,
+                   "effective_n": 1.4, "lowest_conformer": "CAFF_c01", "gap_eV": 9.7, "gap_eV_sd": 0.05,
+                   "gap_eV_input_structure": 9.72, "dipole_D": 6.0, "dipole_D_sd": 0.4,
+                   "dipole_D_input_structure": 6.09}]).to_csv(work / "ensemble_summary.csv", index=False)
+    blocks, _, text = _text(cfg)
+    assert "GOAT algorithm" in text and "GFN2-xTB" in text and "Boltzmann-weighted means" in text
+    table = next(b for b in blocks if b[0] == "table" and b[1][-1].startswith("Dipole, input"))
+    assert table[2][0][5] == "9.70 \u00b1 0.05" and "Effective n" in table[1]
+
+
+def test_no_ensemble_paragraph_without_ensemble_results(run):
+    cfg, _ = run
+    assert "GOAT" not in _text(cfg)[2]

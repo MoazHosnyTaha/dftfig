@@ -72,6 +72,7 @@ dft run opt sp    # selected stages only, no questions
 dft figures       # rebuild the figures without redoing DFT
 dft status        # what is done, what is missing, what is not a minimum
 dft verify        # re-check every file against runs/manifest.json
+dft run ensemble  # with ensemble.enabled: true - GOAT conformers, DFT re-optimization, Boltzmann weights
 dft qvf           # runs/qvf/<molecule>_<solvent>.qvf: structure, bonds, modes + IR intensities,
                   # HOMO/LUMO/density/ESP grids, Hirshfeld charges and Fukui indices, provenance
 dft report        # runs/report.docx: Methods paragraph written from the manifest, tables, figures, warnings
@@ -454,3 +455,35 @@ camera angle by hand and re-save.
 ---
 
 [← back to the README](../README.md)
+
+
+## Conformer ensembles
+
+The default run describes one optimized structure per molecule. For a molecule with several
+rotatable bonds that structure is one of a few conformers within a few kcal/mol, and descriptors
+such as the dipole moment or the orbital energies can differ between them. Set
+
+```yaml
+ensemble:
+  enabled: true
+```
+
+and run `dft run ensemble` after the ordinary stages. The stage
+
+1. runs ORCA's GOAT conformer search at GFN2-xTB (ALPB water by default) from each molecule's
+   starting geometry, in `runs/ensemble/goat/<molecule>/`;
+2. takes the conformers within `ensemble.window_kcal` (3 kcal/mol) of the lowest, at most
+   `ensemble.max_dft` (5), and runs the same optimization, frequency and property steps on them
+   as a sub-run in `runs/ensemble/` (its own `config.yaml` and manifest; Fukui and cube
+   steps are not repeated);
+3. ranks them by G = E(property single point) + [G - E] from the frequency job, merges structures that
+   coincided after re-optimization, and Boltzmann-weights at `theory.temperature`;
+4. writes `runs/ensemble_conformers.csv` (energies and weights per conformer) and
+   `runs/ensemble_summary.csv` (for every descriptor the weighted mean, weighted standard
+   deviation and range, with the input-structure value beside it).
+
+Cost is about `ensemble.max_dft` times the optimization and property steps, plus the search. Read
+`effective_n` (how many conformers carry the population) and compare `n_goat_in_window` with
+`n_dft`: when GOAT found more conformers in the window than went to DFT, the weights describe the
+DFT set only and the stage says so. xTB ranking is approximate; the DFT free energies re-rank it
+but are only as good as the implicit solvent and the harmonic thermal correction.

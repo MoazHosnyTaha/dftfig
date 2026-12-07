@@ -42,13 +42,17 @@ MANIFEST_NAME = "manifest.json"
 #:            lives.
 #:   figures  layout, DPI, output formats, panel labels, and which figures to draw.
 #:
+#: `ensemble` is excluded because the conformer ensemble is a separate calculation with its
+#: own folder, its own configuration file and its own manifest (`ensemble/`); switching it on
+#: must not change the hash of the single-structure results next to it.
+#:
 #: One honest caveat, stated here rather than buried: `figures.reference_solvent`
 #: selects WHICH medium the Fukui table and the figures are built from. It does not
 #: change any number in descriptors.csv - that table has a row per molecule x medium
 #: regardless - but two runs with the same config_sha can have produced Fukui CSVs for
 #: different media. The medium is in the file name and in the `medium` column, so it is
 #: never ambiguous in practice.
-HASH_EXCLUDED_SECTIONS = ("render", "figures")
+HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble")
 
 #: Individual keys excluded for the same reason: they decide where the work happens and
 #: how fast, not what comes out.
