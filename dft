@@ -36,9 +36,12 @@ fi
 # check is done here, once, with a message that says what to do about it.
 pick_python() {
   if [ -n "${DFTFIG_PYTHON:-}" ]; then echo "$DFTFIG_PYTHON"; return; fi
-  local c
+  local c conda_py=""
+  if [ -n "${CONDA_PREFIX:-}" ]; then
+    conda_py="$CONDA_PREFIX/bin/python"
+  fi
   for c in "$HERE/.venv/bin/python" "$HOME/envs/dftfig/bin/python" \
-           "$CONDA_PREFIX/bin/python" "$(command -v python3 || true)" \
+           "$conda_py" "$(command -v python3 || true)" \
            "$(command -v python || true)"; do
     [ -n "$c" ] && [ -x "$c" ] || continue
     if PYTHONPATH="$DFTFIG_HOME" "$c" -c 'import rdkit, rich, yaml' >/dev/null 2>&1; then

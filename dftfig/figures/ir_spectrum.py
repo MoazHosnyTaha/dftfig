@@ -65,7 +65,8 @@ def build(ctx: FigureContext) -> list:
                                                  if len(inside) else 0)) * 1.25 or 1.0)
         ax.set_title(ctx.label(n), fontsize=9)
         ax.tick_params(labelsize=7)
-        n_imag = int((modes["frequency_cm-1"] < 0).sum())
+        cutoff = float(ctx.param("theory.imaginary_cutoff", -10.0))
+        n_imag = int((modes["frequency_cm-1"] < cutoff).sum())
         if n_imag:
             flagged.append(n)
             ax.text(0.03, 0.9, f"{n_imag} imaginary mode{'s' if n_imag > 1 else ''}",

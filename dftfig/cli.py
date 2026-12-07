@@ -41,14 +41,14 @@ STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensem
 STAGE_BLURB = {
     "build": "read the structures, assign charge and multiplicity, make 3D geometries",
     "opt": "geometry optimization and frequencies (the slow one)",
-    "sp": "single point at the property basis, plus the cation and anion",
-    "fukui": "condensed Fukui indices from the three charge states",
+    "sp": "single point at the property basis (orbitals, populations, cubes)",
+    "fukui": "N-1 and N+1 ion single points for condensed Fukui indices and delta-SCF IE/EA",
     "cubes": "orbital, density and electrostatic-potential grids",
     "descriptors": "reactivity indices, the warnings column, descriptors.csv",
     "uvvis": "TDDFT excited states for UV-Vis (off by default)",
     "nmr": "GIAO shieldings and shifts against TMS (off by default)",
     "ensemble": "GOAT conformers, DFT re-optimization, Boltzmann-weighted descriptors (off by default)",
-    "figures": "render figures 2, 12, 13 and 14 - no DFT, safe to repeat",
+    "figures": "render the selected figures - no DFT, safe to repeat",
 }
 
 MENU = [
@@ -458,6 +458,10 @@ def main(argv=None) -> int:
         show_params(rest[0] if rest else None)
         return 0
     if cmd == "run":
+        unknown = [s for s in rest if s not in STAGES]
+        if unknown:
+            bad(f"unknown stage(s): {', '.join(unknown)}. Valid stages: {', '.join(STAGES)}")
+            return 2
         stages = [s for s in rest if s in STAGES]
         if stages:                               # explicit stages: no questions asked
             if not _ensure_config(cfg_path):

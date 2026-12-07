@@ -105,6 +105,12 @@ def run(dest: Path | str = "dftfig-demo") -> int:
     df = M.stage_descriptors(cfg)
     M.stage_figures(cfg, specs, df)
 
+    from . import provenance
+    try:
+        provenance.write(cfg)
+    except OSError as exc:
+        warn(f"could not write the provenance manifest: {exc}")
+
     figures = sorted((dest / "runs" / "figures").glob("*.png"))
     if figures:
         ok(f"{len(figures)} figure(s) in {dest / 'runs' / 'figures'}")

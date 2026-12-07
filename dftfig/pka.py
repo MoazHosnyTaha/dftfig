@@ -48,7 +48,8 @@ SITES: tuple[Site, ...] = (
     Site("sulfonic acid", "[SX4](=O)(=O)[OX2H1]", "acid", -1.5, 3,
          "Fully ionized at every physiological pH."),
     Site("phosphonic/phosphate OH", "[PX4](=O)[OX2H1]", "acid", 2.0, 2,
-         "First ionization only; the second is around pKa 7 and is not modelled."),
+         "First ionization only; the second is around pKa 7 and is not modelled.",
+         claim="heteroatoms"),
     Site("acyl sulfonamide", "[CX3](=O)[NX3H1][SX4](=O)(=O)", "acid", 4.5, 2,
          "A carboxylic-acid bioisostere and about as acidic."),
     Site("alpha-amino acid carboxyl", "[NX3][CX4][CX3](=O)[OX2H1]", "acid", 2.2, 4,
@@ -86,10 +87,12 @@ SITES: tuple[Site, ...] = (
     Site("guanidine", "[NX3][CX3](=[NX2])[NX3]", "base", 13.6, 2,
          "Protonated at every physiological pH.", claim="heteroatoms"),
     Site("amidine", "[NX3][CX3]=[NX2]", "base", 11.5, 2, "", claim="heteroatoms"),
-    Site("morpholine N", "[NX3;H0,H1]1[CX4][CX4][OX2][CX4][CX4]1", "base", 8.4, 0,
+    Site("morpholine N", "[NX3;H0,H1;!$(Nc);!$(N*=[O,N,S])]1[CX4][CX4][OX2][CX4][CX4]1", "base", 8.4, 0,
          "The ring oxygen pulls this down about 1.5 units from an ordinary tertiary amine.",
          claim="heteroatoms"),
-    Site("piperazine (distal N)", "[NX3;H0,H1]1[CX4][CX4][NX3][CX4][CX4]1", "base", 5.6, 3,
+    Site("piperazine (distal N)",
+         "[NX3;H0,H1;!$(Nc);!$(N*=[O,N,S])]1[CX4][CX4][NX3;!$(Nc);!$(N*=[O,N,S])][CX4][CX4]1",
+         "base", 5.6, 3,
          "The second nitrogen of a piperazine; the first stays near 9."),
     Site("amine alpha to a carbonyl",
          "[NX3;H0,H1;!$(Nc);!$(N*=[O,N,S])][CX4][CX3](=[OX1])[!#8]", "base", 7.8, 0,
@@ -165,7 +168,8 @@ def _prepare(mol: Chem.Mol) -> Chem.Mol:
     basic pKa is never found.
     """
     try:
-        m = Chem.RemoveHs(Chem.Mol(mol))
+        from .molecules import heavy_atom_mol
+        m = heavy_atom_mol(mol)
         Chem.SanitizeMol(m)
         return m
     except Exception:
@@ -183,17 +187,22 @@ def _neutral(mol: Chem.Mol) -> Chem.Mol:
 
 
 def permanent_charge(mol: Chem.Mol) -> int:
-    """Charge that no pH can remove: quaternary nitrogen, and similar.
+    """Charge that no pH can remove: quaternary/pyridinium nitrogen, sulfonium, phosphonium, borate.
 
     A pyrrolidinium N-H is NOT permanent - it is a protonated amine and comes back as a
-    basic site. A quaternary ammonium with four carbon substituents is.
+    basic site. A quaternary ammonium, N-alkylpyridinium/imidazolium, trialkylsulfonium,
+    or tetraalkylphosphonium has no removable proton and is permanently charged.
     """
     q = 0
     for a in _prepare(mol).GetAtoms():
-        if a.GetSymbol() == "N" and a.GetFormalCharge() == 1 and a.GetTotalNumHs() == 0 \
-                and a.GetDegree() == 4:
+        sym, fc, nh, deg = a.GetSymbol(), a.GetFormalCharge(), a.GetTotalNumHs(), a.GetDegree()
+        if sym == "N" and fc == 1 and nh == 0 and (deg == 4 or (a.GetIsAromatic() and deg == 3)):
             q += 1
-        elif a.GetSymbol() == "B" and a.GetFormalCharge() == -1 and a.GetDegree() == 4:
+        elif sym == "S" and fc == 1 and nh == 0 and deg == 3:
+            q += 1
+        elif sym == "P" and fc == 1 and nh == 0 and deg == 4:
+            q += 1
+        elif sym == "B" and fc == -1 and deg == 4:
             q -= 1
     return q
 

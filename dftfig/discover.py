@@ -74,7 +74,13 @@ def is_real_orca(candidate) -> bool:
     p = Path(candidate).expanduser()
     if not (p.is_file() and os.access(p, os.X_OK)):
         return False
-    return all((p.parent / s).is_file() for s in ORCA_SIBLINGS)
+    # Check both the symlink's directory and the resolved target's directory so a symlink
+    # like /usr/local/bin/orca -> /opt/orca_6_1_0/orca is accepted.
+    dirs = [p.parent]
+    resolved_parent = p.resolve().parent
+    if resolved_parent != p.parent:
+        dirs.append(resolved_parent)
+    return any(all((d / s).is_file() for s in ORCA_SIBLINGS) for d in dirs)
 
 
 def orca_candidates() -> list[Path]:
@@ -97,7 +103,7 @@ def orca_candidates() -> list[Path]:
     for pattern in ORCA_HINTS:
         root = Path(pattern).expanduser()
         try:
-            for hit in sorted(root.parent.glob(root.name)):
+            for hit in sorted(root.parent.glob(root.name), reverse=True):
                 add(hit / "orca")
                 add(hit)
         except (OSError, IndexError):

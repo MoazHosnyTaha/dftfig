@@ -368,8 +368,19 @@ def physical_cores() -> int:
 def machine() -> dict:
     """Cores and total RAM of the machine actually running the pipeline."""
     import os
+    import platform
+    import subprocess
+
     info = {"cores": os.cpu_count() or 1, "cores_physical": physical_cores(),
             "ram_gb": None}
+    if platform.system() == "Darwin":
+        try:
+            out = subprocess.run(["sysctl", "-n", "hw.memsize"],
+                                 capture_output=True, text=True, timeout=5)
+            info["ram_gb"] = int(out.stdout.strip()) / (1024 ** 3)
+            return info
+        except Exception:
+            pass
     try:
         for line in Path("/proc/meminfo").read_text().splitlines():
             if line.startswith("MemTotal:"):
@@ -516,18 +527,31 @@ def estimate(cfg: dict) -> dict:
     opt = nmol * nsolv
     sp = nmol * nsolv if cfg["property"]["enabled"] else 0
     fuk = 2 * nmol * nsolv if cfg["fukui"]["enabled"] else 0
+    uv = nmol * nsolv if cfg.get("uvvis", {}).get("enabled") else 0
+    nmr_jobs = (nmol + 1) * nsolv + nsolv if cfg.get("nmr", {}).get("enabled") else 0
+    ens_jobs = 0
+    if cfg.get("ensemble", {}).get("enabled"):
+        max_dft = int(cfg["ensemble"].get("max_dft", 5))
+        ens_jobs = nmol + nmol * max_dft * (2 if cfg["property"]["enabled"] else 1)
     n_orb = {"homo_lumo": 2, "homo_lumo_pm1": 4, "homo_lumo_pm2": 6}.get(cfg["cubes"]["orbitals"], 2)
     g = cfg["cubes"]["grid_points"]
     cubes_mb = (n_orb + 1) * nmol * nsolv * (g ** 3) * 13 / 1e6 if cfg["cubes"]["enabled"] else 0
-    return {
+    out = {
         "molecules": nmol,
         "solvents": nsolv,
         "opt_freq_jobs": opt,
         "property_jobs": sp,
         "fukui_jobs": fuk,
-        "total_orca_jobs": opt + sp + fuk,
+        "total_orca_jobs": opt + sp + fuk + uv + nmr_jobs + ens_jobs,
         "cube_files": (n_orb + 1 + (1 if cfg["cubes"]["esp"] else 0)) * nmol * nsolv if cfg["cubes"]["enabled"] else 0,
         "cube_disk_mb": round(cubes_mb, 1),
         "peak_ram_gb": round(cfg["execution"]["maxcore_mb"] * cfg["execution"]["nprocs"]
                              * cfg["execution"]["max_parallel_jobs"] / 1024, 1),
     }
+    if uv:
+        out["uvvis_jobs"] = uv
+    if nmr_jobs:
+        out["nmr_jobs"] = nmr_jobs
+    if ens_jobs:
+        out["ensemble_jobs_max"] = ens_jobs
+    return out

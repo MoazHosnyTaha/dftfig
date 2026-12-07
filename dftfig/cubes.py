@@ -126,6 +126,8 @@ def esp_cube(cfg: dict, name: str, solvent: str) -> Path | None:
         np.savetxt(fh, pts, fmt="%.8f")
 
     potfile = work / "vpot.out"
+    potfile.unlink(missing_ok=True)
+    drv = work / "vpot_driver.inp"
     orca = Path(cfg["execution"]["orca_path"])
     nproc = int(cfg["cubes"]["esp_nprocs"]) or 1
     vpot = orca.parent / "orca_vpot"
@@ -142,11 +144,11 @@ def esp_cube(cfg: dict, name: str, solvent: str) -> Path | None:
         # deletes that file when a job terminates normally - so this path fails for any
         # calculation that actually finished. It is kept because it works when the scratch
         # survives, but a failure here is expected rather than exceptional.
-        drv = work / "vpot_driver.inp"
         drv.write_text(f"{nproc}\n{gbw.name}\n{base}.scfp\n{gridfile.name}\n"
                        f"{potfile.name}\n")
         proc = subprocess.run([str(vpot), drv.name], cwd=str(work),
                               capture_output=True, text=True)
+        drv.unlink(missing_ok=True)
         if not potfile.exists():
             warn(f"{name}/{solvent}: the parallel orca_vpot could not run - it needs "
                  f"{base}.SHARKINP.tmp, which ORCA removes when a job ends normally. "

@@ -22,11 +22,14 @@ FIGURE_TITLES = {
     "speciation": "Acid-base behaviour and net charge versus pH",
     "lipophilicity": "Molecular lipophilicity potential on the molecular surface",
     "mpo_metabolism": "CNS multiparameter score and labile sites",
+    "ir_spectrum": "Harmonic infrared spectra",
+    "uv_spectrum": "UV-Vis absorption spectra (TDDFT vertical excitations)",
+    "nmr_spectrum": "1H NMR spectra (GIAO chemical shifts)",
 }
 
 _FUNCTIONAL_REFS = {
     "b3lyp": ("becke1993", "lyp1988", "stephens1994"),
-    "wb97x-d4": ("najibi2018", "caldeweyher2019"),
+    "wb97x-d4": ("najibi2020", "caldeweyher2019"),
 }
 _DISPERSION_REFS = {"d3bj": ("grimme2010", "grimme2011"), "d3zero": ("grimme2010",),
                     "d3": ("grimme2010",), "d4": ("caldeweyher2019",)}
@@ -103,8 +106,19 @@ def _theory_name(functional: str, dispersion: str) -> str:
 
 
 def _join(items) -> str:
-    items = list(items)
+    items = [str(x) for x in items if str(x)]
+    if not items:
+        return ""
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _is_true(val) -> bool:
+    return not pd.isna(val) and bool(val)
+
+
+def _method_basis(functional: str, basis: str) -> str:
+    """Composite methods ('-3c') carry their own basis set; don't print a second one."""
+    return str(functional) if "3c" in str(functional) else f"{functional}/{basis}"
 
 
 # ------------------------------------------------------------------------ Methods text
@@ -115,9 +129,10 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
     th, pr, so = c["theory"], c["property"], c["solvation"]
     rn, fu = c["render"], c["fukui"]
     desc = data["descriptors"]
-    n = 0 if desc is None else desc["molecule"].nunique()
-    orca_v = man.get("orca_version") or (desc["orca_version"].dropna().iloc[0]
-                                         if desc is not None and "orca_version" in desc else "")
+    n = 0 if desc is None or desc.empty else desc["molecule"].nunique()
+    orca_vals = (desc["orca_version"].dropna()
+                 if desc is not None and "orca_version" in desc else pd.Series(dtype=object))
+    orca_v = man.get("orca_version") or (orca_vals.iloc[0] if len(orca_vals) else "")
     paras = []
 
     # --- geometry and frequencies ---------------------------------------------------
@@ -132,11 +147,12 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         if not dref:
             cite.todo.append(f"add the citation for the dispersion correction {disp}")
     basis = th["basis_opt"]
-    if basis.lower().startswith("def2"):
-        text += f", the {basis} basis set {cite('weigend2005')}"
-    else:
-        text += f", the {basis} basis set"
-        cite.todo.append(f"add the citation for the basis set {basis}")
+    if "3c" not in str(fn):
+        if basis.lower().startswith("def2"):
+            text += f", the {basis} basis set {cite('weigend2005')}"
+        else:
+            text += f", the {basis} basis set"
+            cite.todo.append(f"add the citation for the basis set {basis}")
     ri = str(th.get("ri_approx") or "none")
     if ri.lower() != "none":
         text += f", the {ri} approximation" + (f" {cite('neese2009')}" if ri.upper() == "RIJCOSX" else "")
@@ -144,16 +160,24 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                           f"the {th['grid']} integration grid" if th.get("grid") else "") if x]
     if extras:
         text += ", " + _join(extras)
-    sm = so["model"]
+    sm = str(so["model"])
     solv_ref = {"smd": "marenich2009", "cpcm": "cpcm"}.get(sm.lower())
-    if not solv_ref:
-        cite.todo.append(f"add the citation for the solvation model {sm}")
+    if sm.lower() == "none":
+        solv_clause = "in the gas phase"
+    else:
+        if not solv_ref:
+            cite.todo.append(f"add the citation for the solvation model {sm}")
+        solv_clause = (f"in {_join(so['solvents'])} with {text}, using the {sm} implicit solvent model"
+                       + (f" {cite(solv_ref)}" if solv_ref else ""))
     orca_ref = "orca5" if str(orca_v).startswith("5") else "orca6"
     if not str(orca_v).startswith(("5", "6")):
         cite.todo.append("check which ORCA paper to cite for this version")
-    s = (f"Structures were optimized and harmonic vibrational frequencies calculated in "
-         f"{_join(so['solvents'])} with {text}, using the {sm} implicit solvent model"
-         + (f" {cite(solv_ref)}" if solv_ref else "") + f" in ORCA {orca_v} {cite(orca_ref)}.")
+    if sm.lower() == "none":
+        s = (f"Structures were optimized and harmonic vibrational frequencies calculated "
+             f"{solv_clause} with {text} in ORCA {orca_v} {cite(orca_ref)}.")
+    else:
+        s = (f"Structures were optimized and harmonic vibrational frequencies calculated "
+             f"{solv_clause} in ORCA {orca_v} {cite(orca_ref)}.")
     if desc is not None and "orca_keywords_opt" in desc:
         kws = desc["orca_keywords_opt"].dropna().value_counts()
         if len(kws) == 1:
@@ -162,7 +186,7 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
             s += (" The ORCA keyword lines, as echoed in the outputs, were: "
                   + "; ".join(f"`{k}` for {v} molecule{'s' if v > 1 else ''}" for k, v in kws.items()) + ".")
     if desc is not None and "is_minimum" in desc:
-        mins = int(desc.drop_duplicates("molecule")["is_minimum"].astype(bool).sum())
+        mins = sum(1 for v in desc.drop_duplicates("molecule")["is_minimum"] if _is_true(v))
         s += f" {mins} of {n} optimized structures are minima (no imaginary frequency)."
         if "saddle_restarts" in desc:
             rs = desc.drop_duplicates("molecule")
@@ -186,11 +210,16 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         refs2 = list(_FUNCTIONAL_REFS.get(str(fsp).lower(), ()))
         if str(fsp).lower() not in _FUNCTIONAL_REFS:
             cite.todo.append(f"add the citation for the property functional {fsp}")
-        if pr["basis_sp"].lower().startswith("def2"):
-            refs2.append("weigend2005")
+        if "3c" not in str(fsp):
+            if pr["basis_sp"].lower().startswith("def2"):
+                refs2.append("weigend2005")
+            else:
+                cite.todo.append(f"add the citation for the property basis set {pr['basis_sp']}")
         pop = pr.get("population", "Hirshfeld")
-        s = (f"Electronic properties were taken from single-point calculations at {fsp}/{pr['basis_sp']} "
-             f"{cite(*refs2)} on the optimized geometries, with {pop} atomic populations"
+        cite_str = f" {cite(*refs2)}" if refs2 else ""
+        s = (f"Electronic properties were taken from single-point calculations at "
+             f"{_method_basis(fsp, pr['basis_sp'])}{cite_str} on the optimized geometries, "
+             f"with {pop} atomic populations"
              + (f" {cite('hirshfeld1977')}" if pop == "Hirshfeld" else "") + ".")
         if desc is not None and "IE_eV_deltascf" in desc and desc["IE_eV_deltascf"].notna().any():
             s += (f" Ionization energies and electron affinities are reported as Koopmans values "
@@ -245,31 +274,31 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
     if libs.get("morfeus"):
         paras[-1] += (f" Steric and shape descriptors were calculated from the optimized geometries "
                       f"with MORFEUS {libs['morfeus']} {cite('morfeus')}.")
-    if data.get("nmr_env") is not None:
+    if data.get("nmr_env") is not None and len(data["nmr_env"]):
         nm_ = c.get("nmr") or cfg.get("nmr", {})
         fn = orca_io_stage_functional(c, "nmr")
         basis = nm_.get("basis") or pr["basis_sp"]
-        src = sorted({str(x).split(" over ")[0] for x in data["nmr_env"]["source"]})
+        src = sorted({str(x).split(" over ")[0] for x in data["nmr_env"]["source"].dropna()})
         paras.append(
             f"NMR isotropic shieldings were calculated with the gauge-including atomic orbital (GIAO) "
-            f"method {cite('ditchfield1974', 'wolinski1990')} at {fn}/{basis} on the optimized geometries "
+            f"method {cite('ditchfield1974', 'wolinski1990')} at {_method_basis(fn, basis)} on the optimized geometries "
             f"in {_join(so['solvents'])} in ORCA {orca_v}. Chemical shifts are delta = sigma(ref) - sigma, "
             f"with the reference ({nm_.get('reference_smiles', 'C[Si](C)(C)C')}) optimized and its "
             f"shielding calculated at the same level. Nuclei equivalent by connectivity were averaged "
             f"(fast exchange), so each environment is one line, and no spin-spin coupling is modelled. "
             f"Shifts of OH, NH and SH protons are not reliable in an implicit solvent. The shifts are "
-            f"from the {_join(src)}.")
-    if data.get("uv_summary") is not None:
+            f"from the {_join(src) or 'single optimized structure'}.")
+    if data.get("uv_summary") is not None and len(data["uv_summary"]):
         u = c.get("uvvis") or cfg.get("uvvis", {})
         fn = orca_io_stage_functional(c, "uv")
         paras.append(
             f"Vertical excitation energies and oscillator strengths were calculated by time-dependent "
-            f"density functional theory at {fn}/{pr['basis_sp']} on the optimized geometries in "
+            f"density functional theory at {_method_basis(fn, pr['basis_sp'])} on the optimized geometries in "
             f"{_join(so['solvents'])}, with {u.get('nroots', '')} singlet states"
             + (f" in the Tamm-Dancoff approximation {cite('tda1999')}" if u.get("tda", True) else "")
             + f" in ORCA {orca_v}. These are vertical transitions: they carry no vibronic structure, "
             f"and the spectrum is a sum of Gaussians placed on them.")
-    if data.get("ens_summary") is not None:
+    if data.get("ens_summary") is not None and len(data["ens_summary"]):
         en = c.get("ensemble") or cfg.get("ensemble", {})
         temp = th.get("temperature", "")
         alpb = en.get("xtb_implicit_solvent", True)
@@ -322,7 +351,7 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
     data = gather(cfg)
     cite = Cites()
     blocks: list = [("h1", "dftfig report")]
-    if data["descriptors"] is None:
+    if data["descriptors"] is None or data["descriptors"].empty:
         blocks.append(("p", "No descriptors.csv was found in the run folder; run `dft run` first."))
         return blocks, cite
     desc = data["descriptors"]
@@ -338,10 +367,14 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
         formula = charge = ""
         if mol is not None and r.molecule in set(mol["molecule"]):
             m = mol[mol["molecule"] == r.molecule].iloc[0]
-            formula, charge = m["formula"], (f"{int(m['charge']):+d}" if m["charge"] else "0")
+            formula = "" if pd.isna(m["formula"]) else str(m["formula"])
+            charge = "" if pd.isna(m["charge"]) else (f"{int(m['charge']):+d}" if int(m["charge"]) else "0")
         freq = _f(lowest[r.molecule], 1) if lowest is not None else ""
-        rows.append([r.molecule, formula, charge, str(int(getattr(r, "saddle_restarts", 0) or 0)),
-                     freq, "yes" if bool(getattr(r, "is_minimum", True)) else "NO"])
+        is_min_raw = getattr(r, "is_minimum", None)
+        min_cell = "-" if pd.isna(is_min_raw) else ("yes" if bool(is_min_raw) else "NO")
+        restarts_raw = getattr(r, "saddle_restarts", 0)
+        restarts_str = str(int(0 if pd.isna(restarts_raw) else restarts_raw))
+        rows.append([str(r.molecule), formula, charge, restarts_str, freq, min_cell])
     blocks.append(("table", ["Molecule", "Formula", "Charge", "Restarts", "Lowest frequency (cm-1)",
                              "Minimum"], rows,
                    "Optimized structures. Restarts: saddle-point restarts needed."))
@@ -351,11 +384,12 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
             ("EA_eV_deltascf", "EA delta-SCF (eV)"), ("dipole_D", "Dipole (D)")]
     cols = [(k, h) for k, h in cols if k in desc]
     med = cfg["figures"].get("reference_solvent") or None
-    sub = desc[desc["medium"] == med] if med and "medium" in desc and (desc["medium"] == med).any() else desc
-    rows = [[r["molecule"]] + [_f(r[k]) for k, _ in cols] for _, r in sub.drop_duplicates("molecule").iterrows()]
+    has_med = bool(med and "medium" in desc and (desc["medium"] == med).any())
+    sub = desc[desc["medium"] == med] if has_med else desc
+    rows = [[str(r["molecule"])] + [_f(r[k]) for k, _ in cols] for _, r in sub.drop_duplicates("molecule").iterrows()]
     blocks.append(("table", ["Molecule"] + [h for _, h in cols], rows,
                    "Electronic descriptors from the property step"
-                   + (f" in {med}." if med and (desc.get("medium") == med).any() else ".")))
+                   + (f" in {med}." if has_med else ".")))
 
     nme = data.get("nmr_env")
     if nme is not None and len(nme):
@@ -387,7 +421,10 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
         def pm(r, col):
             if col not in r or pd.isna(r[col]):
                 return ""
-            return f"{r[col]:.2f} \u00b1 {r[col + '_sd']:.2f}" if col + "_sd" in r else f"{r[col]:.2f}"
+            sd_col = col + "_sd"
+            if sd_col in r and not pd.isna(r[sd_col]):
+                return f"{r[col]:.2f} \u00b1 {r[sd_col]:.2f}"
+            return f"{r[col]:.2f}"
 
         def one(r, col):
             return _f(r[col + "_input_structure"], 2) if col + "_input_structure" in r and not pd.isna(
@@ -444,25 +481,44 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
 
 
 # ---------------------------------------------------------------------------- rendering
-def to_markdown(blocks: list) -> str:
+def _md_cell(val) -> str:
+    return str(val).replace("|", "\\|").replace("\n", " ")
+
+
+def _rel_img(path_str: str, base_dir: Path | None) -> str:
+    if base_dir is None:
+        return path_str
+    try:
+        return Path(path_str).resolve().relative_to(base_dir.resolve()).as_posix()
+    except ValueError:
+        return path_str
+
+
+def to_markdown(blocks: list, base_dir: Path | None = None) -> str:
     out = []
+    prev_h2 = ""
     for b in blocks:
         kind = b[0]
         if kind == "h1":
             out.append(f"# {b[1]}\n")
         elif kind == "h2":
+            prev_h2 = str(b[1])
             out.append(f"## {b[1]}\n")
         elif kind == "p":
             out.append(b[1] + "\n")
         elif kind == "list":
-            out.append("\n".join(f"- {t}" for t in b[1]) + "\n")
+            if prev_h2 == "References":
+                out.append("\n".join(f"{i}. {t}" for i, t in enumerate(b[1], 1)) + "\n")
+            else:
+                out.append("\n".join(f"- {t}" for t in b[1]) + "\n")
         elif kind == "table":
             head, rows, cap = b[1], b[2], b[3]
             out.append(f"**{cap}**\n")
-            out.append("| " + " | ".join(head) + " |\n|" + "|".join(["---"] * len(head)) + "|\n"
-                       + "\n".join("| " + " | ".join(r) + " |" for r in rows) + "\n")
+            out.append("| " + " | ".join(_md_cell(h) for h in head) + " |\n|"
+                       + "|".join(["---"] * len(head)) + "|\n"
+                       + "\n".join("| " + " | ".join(_md_cell(v) for v in r) + " |" for r in rows) + "\n")
         elif kind == "image":
-            out.append(f"![{b[2]}]({b[1]})\n\n*{b[2]}*\n")
+            out.append(f"![{b[2]}]({_rel_img(b[1], base_dir)})\n\n*{b[2]}*\n")
     return "\n".join(out)
 
 
@@ -476,31 +532,33 @@ def to_docx(blocks: list, path: Path) -> Path:
     doc = docx.Document()
     doc.styles["Normal"].font.name = "Calibri"
     doc.styles["Normal"].font.size = Pt(10)
+    prev_h2 = ""
     for b in blocks:
         kind = b[0]
         if kind == "h1":
             doc.add_heading(b[1], level=0)
         elif kind == "h2":
+            prev_h2 = str(b[1])
             doc.add_heading(b[1], level=1)
         elif kind == "p":
             doc.add_paragraph(b[1].replace("`", ""))
         elif kind == "list":
-            style = "List Bullet"
+            style = "List Number" if prev_h2 == "References" else "List Bullet"
             for t in b[1]:
-                doc.add_paragraph(t, style=style)
+                doc.add_paragraph(str(t), style=style)
         elif kind == "table":
             head, rows, cap = b[1], b[2], b[3]
             doc.add_paragraph(cap).runs[0].italic = True
             t = doc.add_table(rows=1, cols=len(head))
             t.style = "Table Grid"
             for i, h in enumerate(head):
-                t.rows[0].cells[i].text = h
+                t.rows[0].cells[i].text = str(h)
                 for r in t.rows[0].cells[i].paragraphs[0].runs:
                     r.bold = True
             for row in rows:
                 cells = t.add_row().cells
                 for i, v in enumerate(row):
-                    cells[i].text = v
+                    cells[i].text = str(v)
             for row in t.rows:
                 for cell in row.cells:
                     for p in cell.paragraphs:
@@ -535,7 +593,7 @@ def run(cfg: dict, output=None, fmt: str = "auto") -> int:
     out = Path(output) if output else work / f"report.{fmt}"
     if fmt == "md":
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(to_markdown(blocks))
+        out.write_text(to_markdown(blocks, base_dir=out.parent), encoding="utf-8")
     else:
         try:
             to_docx(blocks, out)

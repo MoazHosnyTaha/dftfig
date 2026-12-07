@@ -90,13 +90,14 @@ class _Keys:
         if self._old is not None:
             termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old)
 
-    def _fill(self, blocking: bool = True) -> None:
+    def _fill(self, blocking: bool = True, timeout: float = 0.03) -> None:
         import select
-        if not blocking and not select.select([self.fd], [], [], 0)[0]:
+        if not blocking and not select.select([self.fd], [], [], timeout)[0]:
             return
         chunk = os.read(self.fd, 64)
-        if chunk:
-            self._buf += chunk
+        if not chunk:
+            raise EOFError("stdin closed")
+        self._buf += chunk
 
     def key(self) -> str:
         while True:
@@ -105,11 +106,26 @@ class _Keys:
                 continue
             if self._buf[:1] == b"\x1b":
                 if len(self._buf) == 1:
-                    self._fill(blocking=False)
+                    try:
+                        self._fill(blocking=False)
+                    except EOFError:
+                        pass
                 if len(self._buf) == 1:          # a lone Esc, nothing following
                     self._buf = b""
                     return QUIT
-                if self._buf[1:2] in (b"[", b"O"):
+                if self._buf[1:2] == b"[":
+                    # Consume the entire CSI sequence up to its final byte (0x40..0x7E) so
+                    # multi-byte keys like Shift+Arrow (\x1b[1;2A) or Delete (\x1b[3~) do
+                    # not leave trailing digits in _buf that trigger option shortcuts.
+                    end = 2
+                    while end < len(self._buf) and not (0x40 <= self._buf[end] <= 0x7E):
+                        end += 1
+                    seq = self._buf[2:end + 1]
+                    self._buf = self._buf[end + 1:]
+                    if len(seq) == 1:
+                        return {b"A": UP, b"B": DOWN, b"H": HOME, b"F": END}.get(seq, "")
+                    return ""
+                if self._buf[1:2] == b"O":
                     code, self._buf = self._buf[2:3], self._buf[3:]
                     return {b"A": UP, b"B": DOWN, b"H": HOME, b"F": END}.get(code, "")
                 self._buf = self._buf[1:]
@@ -194,6 +210,8 @@ def select(title: str, options, subtitle: str = "", default: int = 0,
     """One choice from a list. Returns the chosen Option.value, or None if quit."""
     options = [o if isinstance(o, Option) else Option(o, str(o)) for o in options]
     if not options:
+        return []
+    if not options:
         return None
     if not interactive_terminal():
         return options[_numbered(title, options, default)].value
@@ -215,9 +233,11 @@ def select(title: str, options, subtitle: str = "", default: int = 0,
             elif key == END:
                 cursor = len(options) - 1
             elif key.isdigit() and key != "0" and int(key) <= len(options):
-                cursor = int(key) - 1
-                live.update(_render(title, subtitle, options, cursor, None, foot), refresh=True)
-                return options[cursor].value
+                idx = int(key) - 1
+                if not options[idx].disabled:
+                    cursor = idx
+                    live.update(_render(title, subtitle, options, cursor, None, foot), refresh=True)
+                    return options[cursor].value
             elif key == ENTER:
                 if not options[cursor].disabled:
                     return options[cursor].value
@@ -230,6 +250,8 @@ def select_many(title: str, options, subtitle: str = "", preselected=(),
                 allow_empty: bool = False):
     """Several choices from a list. Space toggles, enter accepts."""
     options = [o if isinstance(o, Option) else Option(o, str(o)) for o in options]
+    if not options:
+        return []
     chosen = {i for i, o in enumerate(options) if o.value in preselected}
     if not interactive_terminal():
         from rich.prompt import Prompt

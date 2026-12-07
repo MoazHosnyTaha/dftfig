@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .parsers import frequencies
+from .parsers import _text, frequencies
 
 #: Atomic masses, u. Enough for organic chemistry plus the common heteroatoms; anything
 #: missing falls back to 12.0, which only changes the displacement scale, not its direction.
@@ -87,7 +87,7 @@ class Outcome:
 
 # --------------------------------------------------------------------------- parsing
 def read_xyz(path: Path) -> tuple[list[str], np.ndarray]:
-    lines = Path(path).read_text().splitlines()
+    lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
     n = int(lines[0].split()[0])
     symbols, coords = [], []
     for line in lines[2:2 + n]:
@@ -102,7 +102,7 @@ def write_xyz(path: Path, symbols: list[str], coords: np.ndarray, comment: str =
     lines = [str(len(symbols)), comment]
     for s, (x, y, z) in zip(symbols, coords):
         lines.append(f"{s:<3s} {x:>18.10f} {y:>18.10f} {z:>18.10f}")
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
@@ -112,10 +112,10 @@ def normal_modes(src) -> np.ndarray | None:
     ORCA writes it in column blocks of six. Returns None when the block is absent, which
     is the case for any job that did not run frequencies.
     """
-    txt = Path(src).read_text(errors="replace") if isinstance(src, (str, Path)) else src
+    txt = _text(src)
     if "NORMAL MODES" not in txt:
         return None
-    block = txt.split("NORMAL MODES")[-1]
+    block = txt.split("NORMAL MODES")[-1].replace("\r\n", "\n")
     # The block ends at the IR spectrum, or at the next major header.
     for stop in ("IR SPECTRUM", "The first frequency considered", "-----------\nTIMINGS"):
         if stop in block:

@@ -301,6 +301,18 @@ def trim_white(path, pad: int = 8):
     return path
 
 
+def panel_label(index: int, start: int = 0) -> str:
+    """Spreadsheet-style panel letters (A..Z, AA..AZ, ...), never overflowing at 8 panels."""
+    n = index + start
+    out = []
+    while True:
+        out.append(chr(ord("A") + (n % 26)))
+        n = n // 26 - 1
+        if n < 0:
+            break
+    return "".join(reversed(out))
+
+
 def pad_to_common_aspect(paths, pad_frac: float = 0.02):
     """Pad a row of panel images to one common aspect ratio, in place.
 
@@ -319,8 +331,12 @@ def pad_to_common_aspect(paths, pad_frac: float = 0.02):
     for p in real:
         with Image.open(p) as im:
             sizes[p] = im.size                      # (w, h)
-    target = max(w / h for w, h in sizes.values())
-    target = max(target, 1e-6)
+    aspects = [w / h for w, h in sizes.values()]
+    target = max(max(aspects), 1e-6)
+    # Already aspect-matched (e.g. reused cached PNGs on a second `dft figures` run):
+    # leave them untouched so repeated runs do not add cumulative border padding.
+    if max(abs(a - target) / target for a in aspects) < 1e-3:
+        return
 
     for p in real:
         w, h = sizes[p]

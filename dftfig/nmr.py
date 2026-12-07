@@ -76,7 +76,7 @@ def shift_tables(mol, sigma: dict, ref: dict, name: str, medium: str, source: st
 
 
 # ---------------------------------------------------------------------------------- the jobs
-def _run_nmr_jobs(cfg: dict, specs: dict, label: str) -> dict:
+def _run_nmr_jobs(cfg: dict, specs: dict, label: str, manifest_tag: str = "nmr") -> dict:
     """GIAO single points at the optimized geometry of each spec; {(name, solvent): rows}."""
     from . import orca_io, parsers, runner
     from .theme import warn
@@ -94,7 +94,7 @@ def _run_nmr_jobs(cfg: dict, specs: dict, label: str) -> dict:
     for r in res:
         if not r.get("ok"):
             warn(f"{r.get('label') or r.get('input')}: NMR job failed - {r.get('error', 'see its output')}")
-    runner.write_manifest(cfg, res, "nmr")
+    runner.write_manifest(cfg, res, manifest_tag)
     out = {}
     for name in specs:
         for solvent in cfg["solvation"]["solvents"]:
@@ -116,14 +116,23 @@ def reference_rows(cfg: dict) -> dict:
     from .theme import warn
     work = Path(cfg["execution"]["work_dir"])
     smi = str(cfg["nmr"]["reference_smiles"])
-    mol = Chem.AddHs(Chem.MolFromSmiles(smi))
-    AllChem.EmbedMolecule(mol, randomSeed=int(cfg["conformers"]["random_seed"]))
-    AllChem.MMFFOptimizeMolecule(mol, maxIters=2000)
+    raw = Chem.MolFromSmiles(smi)
+    if raw is None:
+        raise ValueError(f"RDKit cannot parse nmr.reference_smiles {smi!r}")
+    mol = Chem.AddHs(raw)
+    seed = int(cfg["conformers"]["random_seed"])
+    if AllChem.EmbedMolecule(mol, randomSeed=seed) < 0:
+        if AllChem.EmbedMolecule(mol, randomSeed=seed, useRandomCoords=True) < 0:
+            raise RuntimeError(f"could not generate 3D coordinates for reference {smi!r}")
+    if AllChem.MMFFHasAllMoleculeParams(mol):
+        AllChem.MMFFOptimizeMolecule(mol, maxIters=2000)
+    else:
+        AllChem.UFFOptimizeMolecule(mol, maxIters=2000)
     spec = M.MoleculeSpec(REFERENCE_NAME, mol, Chem.GetFormalCharge(mol), 1, "smiles", smiles=smi,
                           has_3d=True)
     start = work / REFERENCE_NAME / f"{REFERENCE_NAME}_start.xyz"
     start.parent.mkdir(parents=True, exist_ok=True)
-    start.write_text(Chem.MolToXYZBlock(mol))
+    start.write_text(Chem.MolToXYZBlock(mol), encoding="utf-8")
     jobs = [(orca_io.write_input(cfg, spec, s, "opt"), f"reference {smi} / {s} / optimization")
             for s in cfg["solvation"]["solvents"]]
     runner.run_many(cfg, jobs)
@@ -131,21 +140,24 @@ def reference_rows(cfg: dict) -> dict:
         out = work / REFERENCE_NAME / s / f"{REFERENCE_NAME}_{s}_opt.out"
         if out.exists() and parsers.imaginary_modes(out, float(cfg["theory"]["imaginary_cutoff"])):
             warn(f"the reference compound has an imaginary mode in {s}; its shielding is that of a saddle point")
-    found = _run_nmr_jobs(cfg, {REFERENCE_NAME: spec}, "reference shielding")
+    found = _run_nmr_jobs(cfg, {REFERENCE_NAME: spec}, "reference shielding", manifest_tag="nmr_ref")
     return {s: found[(REFERENCE_NAME, s)] for s in cfg["solvation"]["solvents"]
             if (REFERENCE_NAME, s) in found}
 
 
 def stage(cfg: dict, specs: dict):
     """Run the NMR stage; returns (atoms table, environments table) or None."""
+    import copy
+
     from . import config as C
+    from . import ensemble as E
     from . import molecules as M
     from .theme import banner, bad, ok, step, warn
 
     if not cfg["nmr"]["enabled"]:
         warn("nmr.enabled is false - skipping the NMR shieldings")
         return None
-    elements = [e.strip() for e in str(cfg["nmr"]["nuclei"]).split(",")]
+    elements = [e.strip() for e in str(cfg["nmr"]["nuclei"]).split(",") if e.strip()]
     banner("nmr", f"GIAO shieldings of {', '.join(elements)} referenced to {cfg['nmr']['reference_smiles']}")
     work = Path(cfg["execution"]["work_dir"])
 
@@ -155,29 +167,36 @@ def stage(cfg: dict, specs: dict):
     if not refs:
         bad("the reference calculation did not finish - no shifts can be computed")
         return None
-    own = _run_nmr_jobs(cfg, specs, "GIAO shieldings")
+    own = _run_nmr_jobs(cfg, specs, "GIAO shieldings", manifest_tag="nmr")
 
     # conformer ensemble: shieldings for every weighted conformer
     ens = {}
     ens_csv = work / "ensemble_conformers.csv"
     if cfg["nmr"]["use_ensemble"] and ens_csv.exists() and (work / "ensemble" / "config.yaml").exists():
         sub = C.load(str(work / "ensemble" / "config.yaml"))
+        # Sync NMR settings from the parent config so conformers and TMS use the exact same level.
+        sub["nmr"] = copy.deepcopy(cfg["nmr"])
         sub_specs = M.load_molecules(sub)
         conf = pd.read_csv(ens_csv)
         conf = conf[(conf["used"].astype(bool)) & (conf["weight"] > 0)]
+        ens_solv = E._ensemble_solvent(sub)
         want = {c: s for c, s in sub_specs.items() if c in set(conf["conformer"])}
         if want:
             step(f"NMR for {len(want)} weighted conformers from the ensemble")
-            got = _run_nmr_jobs(sub, want, "GIAO shieldings (conformer)")
+            got = _run_nmr_jobs(sub, want, "GIAO shieldings (conformer)", manifest_tag="nmr_ensemble")
             for parent, g in conf.groupby("parent"):
                 for solvent in cfg["solvation"]["solvents"]:
+                    g_solv = g[g["medium"] == solvent] if "medium" in g.columns else (
+                        g if solvent == ens_solv else g.iloc[0:0])
+                    if g_solv.empty:
+                        continue
                     rows, w = [], []
-                    for r in g.itertuples():
+                    for r in g_solv.itertuples():
                         if (r.conformer, solvent) in got:
                             rows.append({x["index"]: x["sigma"] for x in got[(r.conformer, solvent)]})
                             w.append(r.weight)
-                    if rows and len(rows) < len(g):
-                        warn(f"{parent}/{solvent}: {len(rows)} of {len(g)} conformers finished; "
+                    if rows and len(rows) < len(g_solv):
+                        warn(f"{parent}/{solvent}: {len(rows)} of {len(g_solv)} conformers finished; "
                              "weights renormalized over those")
                     if rows:
                         ens[(parent, solvent)] = (rows, w)
@@ -187,7 +206,14 @@ def stage(cfg: dict, specs: dict):
         for solvent in cfg["solvation"]["solvents"]:
             if solvent not in refs:
                 continue
-            ref = {el: reference_shielding(refs[solvent], el) for el in elements}
+            ref = {}
+            for el in elements:
+                try:
+                    ref[el] = reference_shielding(refs[solvent], el)
+                except ValueError as exc:
+                    warn(f"{name}/{solvent}: {exc} - skipping {el}")
+            if not ref:
+                continue
             if (name, solvent) in ens:
                 rows, w = ens[(name, solvent)]
                 sigma, source = average_shieldings(rows, w), f"Boltzmann average over {len(rows)} conformers"

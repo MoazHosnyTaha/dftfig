@@ -269,7 +269,7 @@ def test_an_unknown_requirement_name_is_refused(project, plugin_dir, capsys):
     (plugin_dir / "weird.py").write_text(
         TOY_PLUGIN.replace("REQUIRES = ()", 'REQUIRES = ("a_pony",)'))
     assert "toy" not in figureapi.available(cfg)
-    assert "unknown requirement" in capsys.readouterr().out
+    assert "unknown requirement" in " ".join(capsys.readouterr().out.split())
 
 
 def test_load_names_what_is_available_when_asked_for_something_that_is_not():

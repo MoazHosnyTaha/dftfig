@@ -313,12 +313,12 @@ def predict(mol: Chem.Mol, *, model: str = "unipka", gpu: bool = False,
             Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
             Path(cache_path).write_text(json.dumps(cache, indent=1))
     macro = pd.DataFrame(rows, columns=["idx", "q0", "q1", "pka"])
-    charge = Chem.GetFormalCharge(mol)
-    acidic, basic = classify(macro, charge)
+    perm = permanent_charge(mol)
+    acidic, basic = classify(macro, perm)
     return {
         "pKa_acidic": acidic,
         "pKa_basic": basic,
-        "permanent_charge": permanent_charge(mol),
+        "permanent_charge": perm,
         "macro": macro,
         "smiles": smiles,
         "source": f"pkasso:{model}",

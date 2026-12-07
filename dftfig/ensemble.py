@@ -175,14 +175,21 @@ _NOT_AVERAGED = {"dielectric", "n_atoms", "charge", "multiplicity", "n_imaginary
                  "entropy_term_Eh", "temperature_K"}
 
 
+def _ensemble_solvent(cfg: dict) -> str:
+    solvents = cfg["solvation"]["solvents"]
+    ref = cfg.get("figures", {}).get("reference_solvent")
+    return ref if ref in solvents else solvents[0]
+
+
 def conformer_table(cfg: dict, sub: dict, parent: str, names: list, rel_xtb: dict) -> pd.DataFrame:
     """One row per DFT conformer: energies, free energy relative to the lowest, descriptors."""
     from . import parsers
+    from .theme import warn
     work = Path(sub["execution"]["work_dir"])
     desc = pd.read_csv(work / "descriptors.csv") if (work / "descriptors.csv").exists() else None
     if desc is None:
         return pd.DataFrame()
-    solvent = sub["solvation"]["solvents"][0]
+    solvent = _ensemble_solvent(sub)
     rows = []
     for n in names:
         sel = desc[(desc["molecule"] == n) & (desc["medium"] == solvent)]
@@ -207,7 +214,19 @@ def conformer_table(cfg: dict, sub: dict, parent: str, names: list, rel_xtb: dic
         r.update({"parent": parent, "conformer": n, "G_Eh": g, "G_basis": basis,
                   "xtb_rel_kcal": rel_xtb.get(n, float("nan"))})
         rows.append(r)
-    return pd.DataFrame(rows)
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows)
+    bases = set(df["G_basis"])
+    if len(bases) > 1:
+        # Never subtract free energies evaluated at incompatible levels of theory.
+        priority = ("E(property) + thermal correction", "G(optimization level)",
+                    "electronic energy only")
+        chosen = next(b for b in priority if b in bases)
+        dropped = int((df["G_basis"] != chosen).sum())
+        warn(f"{parent}: dropped {dropped} conformer(s) whose energy level did not match '{chosen}'")
+        df = df[df["G_basis"] == chosen].reset_index(drop=True)
+    return df
 
 
 def weight_table(tab: pd.DataFrame, cfg: dict, coords: dict, heavy: np.ndarray) -> pd.DataFrame:
@@ -217,14 +236,21 @@ def weight_table(tab: pd.DataFrame, cfg: dict, coords: dict, heavy: np.ndarray) 
     tab = tab.reset_index(drop=True).copy()
     g = ((tab["G_Eh"] - tab["G_Eh"].min()) * HARTREE_KCAL).to_numpy()
     xyz = [coords[c] for c in tab["conformer"]]
-    keep = merge_duplicates(g, xyz, heavy, float(en["duplicate_rmsd"]), float(en["duplicate_dg"]))
-    tab["dG_kcal"] = g
-    tab["duplicate"] = [i not in keep for i in range(len(tab))]
-    ok = ~tab["duplicate"].to_numpy()
+    # Exclude saddle points before deduplicating so a lower-G saddle never eliminates a true minimum.
     if "n_imaginary" in tab:
-        stable = tab["n_imaginary"].fillna(0).to_numpy() == 0
-        if (ok & stable).any():
-            ok = ok & stable
+        has_freq = tab["n_imaginary"].notna().to_numpy()
+        stable = has_freq & (tab["n_imaginary"].fillna(-1).to_numpy() == 0)
+        pool = np.where(stable)[0] if stable.any() else np.arange(len(tab))
+    else:
+        stable = np.ones(len(tab), dtype=bool)
+        pool = np.arange(len(tab))
+    sub_keep = merge_duplicates(g[pool], [xyz[i] for i in pool], heavy,
+                                float(en["duplicate_rmsd"]), float(en["duplicate_dg"]))
+    keep = {int(pool[j]) for j in sub_keep}
+    # For unstable conformers excluded from the pool, mark duplicate=False and used=False.
+    tab["dG_kcal"] = g
+    tab["duplicate"] = [(i in set(pool) and i not in keep) for i in range(len(tab))]
+    ok = np.array([(i in keep) for i in range(len(tab))], dtype=bool)
     tab["used"] = ok
     w = np.zeros(len(tab))
     if ok.any():
@@ -272,7 +298,7 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
     work = Path(cfg["execution"]["work_dir"])
     root = work / "ensemble"
     (root / "structures").mkdir(parents=True, exist_ok=True)
-    solvent = cfg["solvation"]["solvents"][0]
+    solvent = _ensemble_solvent(cfg)
     en = cfg["ensemble"]
 
     # 1. GOAT -------------------------------------------------------------------------------
@@ -349,6 +375,8 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
             return None
 
     # 4. rank, merge, weight, average -----------------------------------------------------------
+    from . import refine
+    sub_work = Path(sub["execution"]["work_dir"])
     main_desc = work / "descriptors.csv"
     main = pd.read_csv(main_desc) if main_desc.exists() else None
     tabs, sums = [], []
@@ -357,8 +385,18 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
         if tab.empty:
             warn(f"{name}: no conformer finished")
             continue
+        # Compare DFT-optimized geometries, not pre-DFT GOAT coordinates: two xTB conformers
+        # often collapse into the same DFT minimum and must be merged after optimization.
+        opt_coords = {}
+        for cname in tab["conformer"]:
+            opt_xyz = sub_work / cname / solvent / f"{cname}_{solvent}_opt.xyz"
+            if opt_xyz.exists():
+                _, xyz_arr = refine.read_xyz(opt_xyz)
+                opt_coords[cname] = xyz_arr
+            else:
+                opt_coords[cname] = coords[cname]
         heavy = np.array([a.GetAtomicNum() > 1 for a in specs[name].mol.GetAtoms()])
-        tab = weight_table(tab, cfg, coords, heavy)
+        tab = weight_table(tab, cfg, opt_coords, heavy)
         row = None
         if main is not None:
             hit = main[(main["molecule"] == name) & (main["medium"] == solvent)]
@@ -374,7 +412,7 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
     if not tabs:
         return None
     full = pd.concat(tabs, ignore_index=True)
-    keep = ["parent", "conformer", "xtb_rel_kcal", "G_Eh", "dG_kcal", "weight", "used",
+    keep = ["parent", "medium", "conformer", "xtb_rel_kcal", "G_Eh", "dG_kcal", "weight", "used",
             "duplicate", "n_imaginary", "lowest_freq_cm-1", "G_basis"]
     full[[c for c in keep if c in full]].to_csv(work / "ensemble_conformers.csv", index=False,
                                               float_format="%.6f")

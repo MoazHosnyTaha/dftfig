@@ -264,17 +264,22 @@ def library_versions(cfg: dict) -> dict:
 # ---------------------------------------------------------------------- run manifest
 def _tracked_files(cfg: dict) -> list[Path]:
     work = Path(cfg["execution"]["work_dir"])
-    scratch = Path(cfg["execution"]["scratch_dir"]).resolve()
+    work_res = work.resolve()
+    raw_scratch = str(cfg["execution"].get("scratch_dir") or "").strip()
+    scratch = Path(raw_scratch).resolve() if raw_scratch else None
+    # Only exclude scratch_dir when it is strictly INSIDE work_dir; if scratch_dir is "" or "."
+    # or an ancestor of work_dir, excluding its descendants would drop every tracked file.
+    exclude_scratch = (scratch is not None and scratch != work_res
+                       and work_res in scratch.parents)
+    root_manifest = work_res / MANIFEST_NAME
     files = []
     for p in sorted(work.rglob("*")):
         if not p.is_file() or p.is_symlink():
             continue
-        # A scratch directory placed inside the run directory holds ORCA's temporary
-        # files, which are deleted on completion - listing them guarantees a failing
-        # verify.
-        if scratch in p.resolve().parents:
+        p_res = p.resolve()
+        if exclude_scratch and (p_res == scratch or scratch in p_res.parents):
             continue
-        if p.name == MANIFEST_NAME or p.suffix.lower() not in TRACKED_SUFFIXES:
+        if p_res == root_manifest or p.suffix.lower() not in TRACKED_SUFFIXES:
             continue
         files.append(p)
     return files
@@ -337,15 +342,15 @@ def load(cfg: dict) -> dict | None:
     path = Path(cfg["execution"]["work_dir"]) / MANIFEST_NAME
     if not path.exists():
         return None
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def verify(cfg: dict) -> dict:
     """Compare the manifest with the files on disk.
 
-    Returns {'missing', 'changed', 'unlisted', 'ok'} - lists of relative paths plus the
-    count that matched. `unlisted` is restricted to the file kinds the manifest tracks,
-    so a user's own notes.txt in the run directory is not reported as a discrepancy.
+    Returns {'missing', 'changed', 'unlisted', 'ok', 'config_changed'} - lists of relative
+    paths plus the count that matched. `unlisted` is restricted to the file kinds the manifest
+    tracks, so a user's own notes.txt in the run directory is not reported as a discrepancy.
     """
     man = load(cfg)
     if man is None:
@@ -354,6 +359,7 @@ def verify(cfg: dict) -> dict:
             f"or the run predates provenance tracking")
 
     work = Path(cfg["execution"]["work_dir"])
+    work_res = work.resolve()
     listed = {e["path"]: e for e in man.get("files", [])}
     # Verify against the suffixes the manifest itself declares: a manifest written by an
     # older version that tracked fewer kinds must not have every new kind reported as
@@ -365,7 +371,12 @@ def verify(cfg: dict) -> dict:
     missing, changed, matched = [], [], 0
     for rel, entry in sorted(listed.items()):
         p = work / rel
-        if not p.exists():
+        try:
+            p_res = p.resolve()
+            inside = p_res.is_relative_to(work_res)
+        except OSError:
+            inside = False
+        if not inside or p.is_symlink() or not p.is_file():
             missing.append(rel)
             continue
         if p.stat().st_size != entry.get("bytes") or sha256_file(p) != entry.get("sha256"):
@@ -373,8 +384,10 @@ def verify(cfg: dict) -> dict:
             continue
         matched += 1
     unlisted = sorted(on_disk - set(listed))
+    man_sha = man.get("config_sha")
+    config_changed = bool(man_sha and config_sha(cfg) != man_sha)
     return {"missing": missing, "changed": changed, "unlisted": unlisted,
-            "ok": matched, "manifest": man}
+            "ok": matched, "config_changed": config_changed, "manifest": man}
 
 
 def verify_report(cfg: dict) -> int:
@@ -383,7 +396,7 @@ def verify_report(cfg: dict) -> int:
 
     try:
         r = verify(cfg)
-    except FileNotFoundError as e:
+    except (FileNotFoundError, json.JSONDecodeError, ValueError) as e:
         bad(str(e))
         return 2
 
@@ -399,17 +412,19 @@ def verify_report(cfg: dict) -> int:
         bad(f"changed since the run: {rel}")
     for rel in r["unlisted"]:
         warn(f"present but not in the manifest: {rel}")
+    if r.get("config_changed"):
+        warn(f"config_sha differs from the manifest ({config_sha(cfg)} vs {man.get('config_sha')}) "
+             "- config.yaml was edited after this run")
 
     n_bad = len(r["missing"]) + len(r["changed"])
-    if not n_bad and not r["unlisted"]:
+    if not n_bad and not r["unlisted"] and not r.get("config_changed"):
         ok(f"{r['ok']} file(s) verified - every one matches the manifest")
         return 0
     if not n_bad:
-        # Extra files are not corruption: re-rendering a figure or adding a medium is
-        # normal. They still mean the manifest is stale, so this is a failure for a
-        # script that is checking a result is exactly what was published.
-        warn(f"{r['ok']} file(s) match, {len(r['unlisted'])} not listed - the manifest is "
-             f"out of date; re-run the stage that wrote them")
+        # Extra files or a later config edit are not file corruption, but still mean the
+        # directory no longer matches the exact manifest.
+        warn(f"{r['ok']} file(s) match, but the manifest is out of date - re-run the stage "
+             f"that wrote them")
         return 1
     bad(f"{n_bad} file(s) missing or altered since the manifest was written - the results "
         f"in this directory are NOT the ones it describes")

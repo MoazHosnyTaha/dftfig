@@ -142,7 +142,7 @@ def build(ctx: FigureContext) -> list:
         # works out the charge from pH. Say which form was supplied and leave it there.
         # Second line, not a suffix: a long compound name plus a parenthetical runs
         # straight into the neighbouring panel's title.
-        if q and src in ("predicted", "csv"):
+        if q and (src in ("predicted", "csv") or src.startswith("pkasso")):
             sub = f"supplied as the {q:+d} ion"
         elif q:
             sub = f"formal charge {q:+d}"
@@ -184,7 +184,7 @@ def build(ctx: FigureContext) -> list:
         # Baseline: the charge no pH can remove. For a compound drawn in its protonated
         # form that is zero - the +1 is already described by the basic pKa, and adding the
         # input's formal charge on top would double-count it.
-        if src_n in ("predicted", "csv"):
+        if src_n in ("predicted", "csv") or src_n.startswith("pkasso"):
             base_q = perm
         else:
             base_q = int(compound.charge) if compound is not None else 0

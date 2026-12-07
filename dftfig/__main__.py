@@ -135,7 +135,7 @@ def _retry_until_minimum(cfg, spec, solvent, outcome, max_attempts, cutoff):
             break
         symbols, coords = refine.read_xyz(source_xyz)
         if needs_disp:
-            vecs = refine.imaginary_mode_vectors(source_out, symbols)
+            vecs = refine.imaginary_mode_vectors(source_out, symbols, cutoff=cutoff)
             if not vecs:
                 warn(f"{name}/{solvent}: the output has no NORMAL MODES block, so the "
                      f"imaginary mode cannot be followed - retrying with a finer grid "
@@ -160,13 +160,19 @@ def _retry_until_minimum(cfg, spec, solvent, outcome, max_attempts, cutoff):
 
         new_out = work / f"{name}_{solvent}_opt_{tag}.out"
         new_xyz = work / f"{name}_{solvent}_opt_{tag}.xyz"
-        if not new_out.exists():
-            warn(f"{name}/{solvent}: restart {attempt + 1} produced no output")
+        if not new_out.exists() or not parsers.terminated_normally(new_out):
+            warn(f"{name}/{solvent}: restart {attempt + 1} did not terminate normally - "
+                 "not promoted")
+            break
+        new_freqs = parsers.frequencies(new_out)
+        if not new_freqs:
+            warn(f"{name}/{solvent}: restart {attempt + 1} produced no vibrational frequencies - "
+                 "not promoted")
             break
         new_imag = parsers.imaginary_modes(new_out, cutoff)
         outcome.attempts.append(refine.Attempt(
             attempt + 1, label, len(new_imag),
-            min(parsers.frequencies(new_out), default=None)))
+            min(new_freqs, default=None)))
 
         # Keep the best structure seen, not the most recent one. A restart can land on a
         # worse stationary point than it started from - toluene's methyl rotor went
@@ -435,13 +441,18 @@ def stage_status(cfg, specs=None):
         specs = _mols(cfg, announce=False)
     work = Path(cfg["execution"]["work_dir"])
     t = Table(header_style="brand", box=None, padding=(0, 2))
-    for h in ["molecule", "medium", "opt", "freq", "sp", "cat", "ani", "cubes", "esp"]:
+    extra_stages = []
+    if cfg.get("uvvis", {}).get("enabled"):
+        extra_stages.append("uv")
+    if cfg.get("nmr", {}).get("enabled"):
+        extra_stages.append("nmr")
+    for h in ["molecule", "medium", "opt", "freq", "sp", "cat", "ani", *extra_stages, "cubes", "esp"]:
         t.add_column(h)
     for name, spec in specs.items():
         for solvent in cfg["solvation"]["solvents"]:
             d = work / name / solvent
             cells = [f"{name} [muted]q{spec.charge:+d}[/muted]", solvent]
-            for stg in ("opt", "sp", "cat", "ani"):
+            for stg in ("opt", "sp", "cat", "ani", *extra_stages):
                 f = d / f"{name}_{solvent}_{stg}.out"
                 if stg == "opt":
                     if f.exists() and parsers.terminated_normally(f):

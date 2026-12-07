@@ -15,7 +15,7 @@ from matplotlib.gridspec import GridSpec
 from rdkit import Chem
 from rdkit.Chem.Draw import SimilarityMaps, rdMolDraw2D
 
-from ..figstyle import caption, panel_letter
+from ..figstyle import caption, panel_label, panel_letter
 from ..figureapi import REQ_PROPERTIES, FigureContext
 from ..molecules import heavy_atom_mol
 from ..theme import warn
@@ -91,13 +91,20 @@ def _fukui_radical(ctx: FigureContext, name: str, mol: Chem.Mol):
         return None, "run the descriptors stage first"
     if "f_zero" not in t.columns:
         return None, "f_zero column missing"
-    # The contract guarantees the Fukui table is indexed by the same atom order as
-    # Compound.mol, hydrogens included.
-    full = np.zeros(mol.GetNumAtoms())
+    # Verify atom count and element symbols so atom-order drift never silently paints wrong atoms.
+    n_atoms = mol.GetNumAtoms()
+    if len(t) != n_atoms:
+        return None, f"atom count mismatch ({len(t)} in Fukui table vs {n_atoms} in structure)"
+    full = np.zeros(n_atoms)
+    has_el = "element" in t.columns
     for _, r in t.iterrows():
         i = int(r["atom_index_0based"])
-        if 0 <= i < len(full):
-            full[i] = float(r["f_zero"])
+        if not (0 <= i < n_atoms):
+            return None, f"Fukui atom index {i} out of range for {n_atoms} atoms"
+        if has_el and str(r["element"]).strip().capitalize() != mol.GetAtomWithIdx(i).GetSymbol():
+            return None, f"atom order mismatch at index {i} ({r['element']} vs {mol.GetAtomWithIdx(i).GetSymbol()})"
+        val = float(r["f_zero"])
+        full[i] = 0.0 if np.isnan(val) else val
     # Fold each hydrogen's value onto the heavy atom it is bonded to, then drop hydrogens:
     # CYP abstraction at a C-H is reported at the carbon.
     heavy_ids = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
@@ -114,6 +121,8 @@ def _external_som(ctx: FigureContext, name: str, n_heavy: int):
     df = ctx.som_table(name)
     if df is None:
         return None, f"{name}.csv not found"
+    if len(df.columns) < 2:
+        return None, f"{name}.csv needs at least two columns (atom index, score)"
     cols = {c.lower().strip(): c for c in df.columns}
     icol = cols.get("atom_index") or cols.get("atom") or list(df.columns)[0]
     pcol = cols.get("probability") or cols.get("prob") or cols.get("score") or list(df.columns)[1]
@@ -122,11 +131,12 @@ def _external_som(ctx: FigureContext, name: str, n_heavy: int):
     for _, r in df.iterrows():
         try:
             i = int(r[icol]) - 1
+            val = float(r[pcol])
         except (ValueError, TypeError):
             bad += 1
             continue
-        if 0 <= i < n_heavy:
-            w[i] = float(r[pcol])
+        if 0 <= i < n_heavy and np.isfinite(val):
+            w[i] = val
         else:
             bad += 1
     if bad:
@@ -184,7 +194,11 @@ def build(ctx: FigureContext) -> list:
             derived.append(n)
         papp = ctx.property(n, "Papp_MDCK", np.nan)
         has_papp = has_papp or not pd.isna(papp)
-        size = 90.0 if pd.isna(papp) else 60.0 + 900.0 * float(papp) / 1e-4
+        if pd.isna(papp):
+            size = 90.0
+        else:
+            papp_v = max(0.0, float(papp))
+            size = min(960.0, 60.0 + 900.0 * papp_v / 1e-4)
         xs.append(float(logd)); ys.append(float(tpsa)); ss.append(size)
         mpo = float(ctx.property(n, "cns_mpo", np.nan))
         cs.append(mpo); labels.append(ctx.label(n)); mpos.append(mpo)
@@ -201,13 +215,14 @@ def build(ctx: FigureContext) -> list:
         xr = (max(xs) - min(xs)) or 1.0
         yr = (max(ys) - min(ys)) or 1.0
         clusters: list[dict] = []
-        for x, y, n, m in zip(xs, ys, labels, mpos):
+        for x, y, s_val, n, m in zip(xs, ys, ss, labels, mpos):
             for c in clusters:
                 if (abs(x - c["x"]) / xr < 0.04) and (abs(y - c["y"]) / yr < 0.04):
                     c["members"].append((n, m))
+                    c["size"] = max(c["size"], s_val)
                     break
             else:
-                clusters.append({"x": x, "y": y, "members": [(n, m)]})
+                clusters.append({"x": x, "y": y, "size": s_val, "members": [(n, m)]})
 
         # Label positions are chosen after every other piece of text is on the axes (below),
         # by measuring: fixed offsets collide as soon as two compounds sit close together.
@@ -217,7 +232,7 @@ def build(ctx: FigureContext) -> list:
         for c in clusters:
             lines = [f"{n}  MPO {m:.2f}" if not np.isnan(m) else n for n, m in c["members"]]
             label_specs.append((c["x"], c["y"], "\n".join(lines),
-                                float(np.sqrt(ss[xs.index(c["x"])] / np.pi))))
+                                float(np.sqrt(c["size"] / np.pi))))
         if derived and not substituted:
             axa.annotate("logD derived from Crippen clogP and the predicted ionization "
                          "(neutral species only); a lower bound for strong bases",
@@ -257,7 +272,6 @@ def build(ctx: FigureContext) -> list:
     _place_cluster_labels(fig, axa, label_specs)
 
     # ---------------- Panels B-E: site-of-metabolism sensitivity maps -----------------
-    letters = "BCDEFGHI"
     source = ctx.param("figures.som_source")
     for j, n in enumerate(names):
         ax = fig.add_subplot(gs[1, j])
@@ -274,17 +288,21 @@ def build(ctx: FigureContext) -> list:
         if w is None and source in ("fukui_radical", "both"):
             w, err = _fukui_radical(ctx, n, mol)
             used = "radical Fukui index $f^{0}$"
-        ax.set_title(f"{letters[j]}  {ctx.label(n)}", fontsize=9)
-        if w is None:
-            ax.text(0.5, 0.5, f"no metabolism weights\n\n{err}",
+        ax.set_title(f"{panel_label(j, start=1)}  {ctx.label(n)}", fontsize=9)
+        if w is None or not len(w) or np.all(np.isnan(w)):
+            ax.text(0.5, 0.5, f"no metabolism weights\n\n{err or 'all weights missing'}",
                     transform=ax.transAxes, ha="center", va="center",
                     fontsize=7, color="#9E9E9E")
             continue
+        w = np.nan_to_num(w, nan=0.0)
         ax.imshow(_som_image(mol, w))
-        k = int(np.argmax(w))
-        unit = "p" if used.startswith("XenoSite") else "$f^{0}$"
-        caption(ax, f"most labile: {heavy.GetAtomWithIdx(k).GetSymbol()}{k + 1}"
-                    f"  ({unit} = {w.max():.3f})", size=7)
+        if float(w.max()) > 0:
+            k = int(np.argmax(w))
+            unit = "p" if used.startswith("XenoSite") else "$f^{0}$"
+            caption(ax, f"most labile: {heavy.GetAtomWithIdx(k).GetSymbol()}{k + 1}"
+                        f"  ({unit} = {w.max():.3f})", size=7)
+        else:
+            caption(ax, "no labile site predicted", size=7)
         if j == 0:
             ax.annotate(f"weights from {used}", xy=(0.0, -0.22), xycoords="axes fraction",
                         fontsize=6.5, color="#707070", ha="left")

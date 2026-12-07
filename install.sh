@@ -42,12 +42,12 @@ if [ -z "$CONDA" ]; then
   printf '\n  install with pip only? [y/N] '
   read -r reply </dev/tty || reply=n
   case "$reply" in
-    [yY]*) python3 -m pip install -e "$HERE" && ok "installed" ;;
+    [yY]*) python3 -m pip install -e "$HERE" && ok "installed" && ENVPY="$(command -v python3)" ;;
     *) die "nothing done" ;;
   esac
 else
   ok "using $CONDA"
-  if "$CONDA" env list 2>/dev/null | grep -qE "^\s*${ENV_NAME}\s"; then
+  if "$CONDA" env list 2>/dev/null | awk -v env="$ENV_NAME" '$1 == env || ($1 == "*" && $2 == env) {found=1} END {exit !found}'; then
     warn "environment '$ENV_NAME' already exists - installing into it"
   else
     say "creating environment '$ENV_NAME' from environment.yml ..."
@@ -66,18 +66,18 @@ if command -v dft >/dev/null 2>&1; then
   ok "dft resolves to: $(command -v dft)"
 else
   warn "'dft' is not on your PATH in this shell."
-  say  "activate the environment first:   conda activate $ENV_NAME"
-  say  "or run it directly:               $HERE/dft"
+  say  "activate the environment first:   ${CONDA:-conda} activate $ENV_NAME"
+  say  "or run it directly:               DFTFIG_PYTHON='$ENVPY' $HERE/dft"
 fi
 
 if [ "${DFTFIG_WITH_PKASSO:-0}" = "1" ] || [ "${1:-}" = "--with-pkasso" ]; then
   printf '\n  installing the optional pKa model (pKasso, private environment):\n\n'
-  (command -v dft >/dev/null 2>&1 && dft install-pkasso) || "$HERE/dft" install-pkasso \
+  "$ENVPY" -m dftfig.cli install-pkasso \
     || warn "pKasso was not installed; retry later with:  dft install-pkasso"
 fi
 
 printf '\n  checking what this machine provides:\n\n'
-(command -v dft >/dev/null 2>&1 && dft doctor) || "$HERE/dft" doctor || true
+"$ENVPY" -m dftfig.cli doctor || true
 
 cat <<'MSG'
 

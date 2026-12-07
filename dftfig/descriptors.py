@@ -44,7 +44,7 @@ def global_descriptors(ie: float, ea: float) -> dict:
     eta_full = ie - ea
     out = {"IE_eV": ie, "EA_eV": ea, "chi_eV": chi, "mu_eV": mu,
            "eta_eV": eta, "eta_full_eV": eta_full}
-    if abs(eta) > 1e-9:
+    if eta > 1e-9:
         out["S_eV-1"] = 1.0 / eta
         out["omega_eV"] = mu ** 2 / (2.0 * eta)
         out["epsilon_eV-1"] = 1.0 / out["omega_eV"] if abs(out["omega_eV"]) > 1e-12 else float("nan")
@@ -111,10 +111,11 @@ def collect(cfg: dict) -> pd.DataFrame:
             have_ions = all(p.exists() and parsers.terminated_normally(p) for p in (cat, ani))
             if mode in ("delta_scf", "both") and have_ions and e_n is not None:
                 e_cat, e_ani = parsers.final_energy(cat), parsers.final_energy(ani)
-                ie = (e_cat - e_n) * HARTREE_TO_EV
-                ea = (e_n - e_ani) * HARTREE_TO_EV
-                k = global_descriptors(ie, ea)
-                row.update({f"{key}_deltascf": v for key, v in k.items()})
+                if e_cat is not None and e_ani is not None:
+                    ie = (e_cat - e_n) * HARTREE_TO_EV
+                    ea = (e_n - e_ani) * HARTREE_TO_EV
+                    k = global_descriptors(ie, ea)
+                    row.update({f"{key}_deltascf": v for key, v in k.items()})
 
             # --- sanity checks that decide whether the numbers mean anything ---------
             notes = []
@@ -190,8 +191,8 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
     omega_lookup: dict[str, float] = {}
     if desc.exists():
         dd = pd.read_csv(desc)
-        col = "omega_eV_koopmans" if "omega_eV_koopmans" in dd.columns else (
-            "omega_eV_deltascf" if "omega_eV_deltascf" in dd.columns else None)
+        col = "omega_eV_deltascf" if "omega_eV_deltascf" in dd.columns else (
+            "omega_eV_koopmans" if "omega_eV_koopmans" in dd.columns else None)
         if col:
             sub = dd[dd["medium"] == ref]
             omega_lookup = dict(zip(sub["molecule"], sub[col]))

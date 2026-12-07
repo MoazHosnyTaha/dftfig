@@ -67,7 +67,7 @@ Changelog = "https://github.com/MoazHosnyTaha/dftfig/blob/main/CHANGELOG.md"
 dft = "dftfig.cli:main"
 dftfig = "dftfig.cli:main"
 
-# The four built-in figures are registered exactly the way a third party registers
+# The built-in figures are registered exactly the way a third party registers
 # theirs. Declaring the same group in another package's pyproject.toml is all it takes
 # for `dft params figures.which` to list it - no edit to dftfig, no import hook.
 # See docs/writing-a-figure.md.
