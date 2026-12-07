@@ -208,6 +208,26 @@ def geometry(src) -> tuple[list[str], list[tuple[float, float, float]]]:
     return syms, xyz
 
 
+def shieldings(src) -> list:
+    """Isotropic NMR shieldings (ppm) from the last CHEMICAL SHIELDING SUMMARY: [{index, element, sigma}].
+
+    ``index`` is ORCA's 0-based atom number, which is the order of the input geometry.
+    """
+    txt = _text(src)
+    key = "CHEMICAL SHIELDING SUMMARY (ppm)"
+    if key not in txt:
+        return []
+    rows = []
+    for line in txt.split(key)[-1].splitlines():
+        m = re.match(r"\s*(\d+)\s+([A-Z][a-z]?)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*$", line)
+        if m:
+            rows.append({"index": int(m.group(1)), "element": m.group(2),
+                         "sigma": float(m.group(3))})
+        elif rows and line.strip():
+            break
+    return rows
+
+
 def tddft_transitions(src) -> list:
     """Electric-dipole absorption table of a TDDFT job: one dict per excited state.
 

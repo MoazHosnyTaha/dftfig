@@ -197,3 +197,18 @@ def test_uvvis_results_appear_in_the_methods_and_as_a_table(run):
     assert "Tamm-Dancoff approximation [" in text and "vibronic" in text
     table = next(b for b in blocks if b[0] == "table" and b[1][-1].startswith("Last computed"))
     assert table[2][0][2] == "262 (0.210)"
+
+
+def test_nmr_results_appear_in_the_methods_and_as_a_table(run):
+    cfg, work = run
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "water", "environment": "H1", "element": "H", "n_atoms": 3,
+         "exchangeable": False, "shift_ppm": 3.31, "atoms_0based": "1 2 3", "source": "single optimized structure"},
+        {"molecule": "CAFF", "medium": "water", "environment": "H2", "element": "H", "n_atoms": 1,
+         "exchangeable": True, "shift_ppm": 0.25, "atoms_0based": "4", "source": "single optimized structure"},
+    ]).to_csv(work / "nmr_environments.csv", index=False)
+    blocks, _, text = _text(cfg)
+    assert "gauge-including atomic orbital (GIAO)" in text and "no spin-spin coupling" in text
+    assert "single optimized structure" in text
+    table = next(b for b in blocks if b[0] == "table" and b[1][-1].startswith("Computed 1H"))
+    assert table[2][0][1] == "3.31 (3H); 0.25 (1H, exchangeable)"

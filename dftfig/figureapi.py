@@ -67,7 +67,7 @@ ENTRY_POINT_GROUP = "dftfig.figures"
 #: built-ins would vanish from a checkout while continuing to work from a wheel, which is
 #: exactly the kind of difference that only shows up in somebody else's CI.
 BUILTIN_MODULES = ("frontier_orbitals", "speciation", "lipophilicity",
-                   "mpo_metabolism", "ir_spectrum", "uv_spectrum")
+                   "mpo_metabolism", "ir_spectrum", "uv_spectrum", "nmr_spectrum")
 
 # The built-ins were once named after the figure numbers of the paper this
 # pipeline was first written to reproduce. Those numbers mean nothing to anyone
@@ -295,6 +295,16 @@ class FigureContext:
         """TDDFT excitations of one compound (state, energy_eV, wavelength_nm, fosc ...), or None."""
         medium = medium or self.reference_solvent
         path = Path(self.config["execution"]["work_dir"]) / "uvvis_transitions.csv"
+        if not path.exists():
+            return None
+        df = pd.read_csv(path)
+        df = df[(df["molecule"] == name) & (df["medium"] == medium)]
+        return None if df.empty else df.reset_index(drop=True)
+
+    def nmr_environments(self, name: str, medium: str | None = None):
+        """Computed NMR environments of one compound (environment, element, n_atoms, shift_ppm ...), or None."""
+        medium = medium or self.reference_solvent
+        path = Path(self.config["execution"]["work_dir"]) / "nmr_environments.csv"
         if not path.exists():
             return None
         df = pd.read_csv(path)

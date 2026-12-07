@@ -29,7 +29,7 @@ POPULATION_KEY = {
 
 
 #: Stages that describe the property single point rather than the optimization.
-PROPERTY_STAGES = ("sp", "cat", "ani", "uv")
+PROPERTY_STAGES = ("sp", "cat", "ani", "uv", "nmr")
 
 
 def stage_functional(cfg: dict, stage: str) -> str:
@@ -40,6 +40,8 @@ def stage_functional(cfg: dict, stage: str) -> str:
     optimize cheaply and report the single point from something better. An empty
     property.functional_sp means "reuse the optimization functional".
     """
+    if stage == "nmr" and str(cfg.get("nmr", {}).get("functional") or ""):
+        return str(cfg["nmr"]["functional"])
     if stage in PROPERTY_STAGES:
         own = str(cfg.get("property", {}).get("functional_sp") or "")
         if own:
@@ -69,10 +71,15 @@ def keyword_line(cfg: dict, stage: str, solvent: str, multiplicity: int = 1) -> 
     # A composite method such as r2SCAN-3c carries its own basis set; naming a second
     # one is an error. Decided per stage, because the two stages may differ in kind.
     if "3c" not in func:
-        parts.append(str(cfg["property"]["basis_sp"] if stage in PROPERTY_STAGES
-                         else t["basis_opt"]))
+        nmr_basis = str(cfg.get("nmr", {}).get("basis") or "") if stage == "nmr" else ""
+        parts.append(nmr_basis or str(cfg["property"]["basis_sp"] if stage in PROPERTY_STAGES
+                                      else t["basis_opt"]))
 
-    if t["ri_approx"] == "RIJCOSX":
+    # GIAO shieldings are evaluated with exact integrals; asking for RIJCOSX as well only
+    # makes the keyword line say something the calculation does not do.
+    if stage == "nmr":
+        pass
+    elif t["ri_approx"] == "RIJCOSX":
         parts += ["RIJCOSX", str(t["aux_basis"])]
     elif t["ri_approx"] == "RIJK":
         parts += ["RIJK", str(t["aux_basis"])]
@@ -124,6 +131,17 @@ def _blocks(cfg: dict, stage: str, solvent: str, spec=None) -> list[str]:
             out.append(block)
 
     return out
+
+
+def _post_blocks(cfg: dict, stage: str) -> list[str]:
+    """Blocks ORCA wants AFTER the coordinates (the nuclear-property block names atoms)."""
+    if stage != "nmr":
+        return []
+    lines = ["%eprnmr"]
+    for el in str(cfg["nmr"]["nuclei"]).replace(" ", "").split(","):
+        lines.append(f"  Nuclei = all {el} {{ shift }}")
+    lines.append("end")
+    return ["\n".join(lines), ""]
 
 
 def _plots_block(cfg: dict, spec) -> str:
@@ -209,6 +227,7 @@ def write_input(cfg: dict, spec, solvent: str, stage: str,
             (work / geom_xyz).write_text(src.read_text())
     body.append(f"* xyzfile {charge} {mult} {geom_xyz}")
     body.append("")
+    body += _post_blocks(cfg, stage)
 
     path = work / f"{base}.inp"
     path.write_text("\n".join(body))
@@ -220,4 +239,5 @@ def stage_label(stage: str) -> str:
             "sp": "property single point",
             "cat": "cation single point (N-1)",
             "ani": "anion single point (N+1)",
-            "uv": "TDDFT excited states (UV-Vis)"}[stage]
+            "uv": "TDDFT excited states (UV-Vis)",
+            "nmr": "GIAO NMR shieldings"}[stage]

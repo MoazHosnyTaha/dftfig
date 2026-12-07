@@ -513,6 +513,58 @@ Solves the CIS-like TDA equations instead of full linear-response TDDFT.
 
 **How to choose.** ORCA's default. TDA is cheaper and more robust near triplet instabilities; the excitation energies differ from full TDDFT by a few hundredths of an eV for typical singlet excitations.
 
+## NMR chemical shifts (GIAO)  (`nmr`)
+*Isotropic shieldings and shifts relative to a computed reference.*
+
+### `nmr.enabled`
+**Compute NMR chemical shifts** · type `bool` · default `False`
+
+GIAO shieldings at the optimized geometry of every molecule, plus the same calculation on tetramethylsilane (TMS) at the same level to turn shieldings into shifts: delta = sigma(TMS) - sigma.
+
+**How to choose.** Adds nmr_shieldings.csv, nmr_environments.csv and, with figures.which including nmr_spectrum, a 1H spectrum. Shifts are as good as the functional, the basis set and the conformers behind them: a flexible molecule needs the conformer ensemble (ensemble.enabled; nmr.use_ensemble averages over it), and an implicit solvent cannot describe hydrogen bonding, so OH and NH shifts are flagged as unreliable. There is no spin-spin coupling: every environment is a single line.
+
+**Cost.** One single point per molecule (and per conformer with the ensemble), plus TMS once.
+
+### `nmr.nuclei`
+**Nuclei** · type `choice` · default `H`
+
+Which elements get shieldings.
+
+**How to choose.** 1H is cheap and the figure draws it. 13C roughly doubles the cost of the shielding step and is written to the tables but not drawn.
+
+| value | name | what it means | preset |
+|---|---|---|---|
+| `H` | 1H only | Proton shifts. |  |
+| `H,C` | 1H and 13C | Proton and carbon shifts. |  |
+
+### `nmr.functional`  *(advanced)*
+**Functional for the shieldings** · type `str` · default ``
+
+Empty reuses the property-step functional.
+
+**How to choose.** Shieldings are sensitive to the functional and to the basis set; the usual choices are hybrids such as PBE0 or B3LYP with a triple-zeta basis, and basis sets designed for shieldings (pcSseg-2) do better than a general def2-TZVP. Check a benchmark for your class of molecules.
+
+### `nmr.basis`  *(advanced)*
+**Basis set for the shieldings** · type `str` · default ``
+
+Empty reuses property.basis_sp.
+
+**How to choose.** See nmr.functional.
+
+### `nmr.reference_smiles`  *(advanced)*
+**Reference compound** · type `str` · default `C[Si](C)(C)C`
+
+The compound whose shielding defines 0 ppm; its geometry is optimized with the main settings and its shielding computed with the shielding settings.
+
+**How to choose.** TMS for 1H and 13C. Change it only to refer to another standard, and then read the shifts as relative to that compound.
+
+### `nmr.use_ensemble`  *(advanced)*
+**Average over the conformer ensemble** · type `bool` · default `True`
+
+When the ensemble stage has run, shieldings are computed for every weighted conformer and Boltzmann-averaged atom by atom.
+
+**How to choose.** Without the ensemble the shifts describe the single optimized structure.
+
 ## Conformer ensemble  (`ensemble`)
 *Boltzmann-weighted descriptors over several DFT conformers.*
 
@@ -846,6 +898,7 @@ Selects which figures are assembled. The four below are built in; any plugin dis
 | `mpo_metabolism` | CNS MPO space and metabolism maps | logD against TPSA with the CNS MPO score, plus site-of-metabolism maps weighted by the radical Fukui index. | `recommended` |
 | `ir_spectrum` | Infrared spectra | Harmonic IR spectrum of every molecule, broadened with Lorentzians, read from the frequency job the optimization already ran. Also writes ir_peaks.csv. Not drawn unless you select it. |  |
 | `uv_spectrum` | UV-Vis spectra | Spectrum from the TDDFT excitations (needs uvvis.enabled), Gaussian-broadened, with the oscillator strengths as sticks. Also writes uv_spectra.csv. Not drawn unless you select it. |  |
+| `nmr_spectrum` | 1H NMR spectra | Stick-and-line spectrum of the computed proton environments (needs nmr.enabled): one line per environment, area proportional to the proton count, no coupling. Also writes nmr_spectra.csv. Not drawn unless you select it. |  |
 
 ### `figures.plugin_dir`  *(advanced)*
 **Where your own figures live** · type `path` · default `dft_figures`
@@ -971,6 +1024,20 @@ Full width at half maximum of the Gaussian drawn for each excitation.
 Lower and upper wavelength of the plotted spectrum, comma separated.
 
 **How to choose.** Below about 190 nm water absorbs and TDDFT with a finite number of roots is incomplete anyway.
+
+### `figures.nmr_fwhm_ppm`
+**NMR line width (ppm)** · type `float` · default `0.02` · range `0.002–0.5`
+
+Full width at half maximum of the Lorentzian drawn for each proton environment.
+
+**How to choose.** Only the drawing depends on it. The line area is proportional to the number of protons in the environment.
+
+### `figures.nmr_range_ppm`
+**NMR range (ppm)** · type `str` · default `-0.5,10`
+
+Lower and upper limit of the plotted 1H axis, comma separated.
+
+**How to choose.** Plotted with the larger value on the left, as NMR spectra are.
 
 ### `figures.mlp_transparency`
 **Lipophilicity surface transparency** · type `float` · default `0.35` · range `0.0–1.0`

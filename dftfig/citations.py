@@ -61,6 +61,10 @@ CITATIONS = {
         'Ehlert S, Stahn M, Spicher S, Grimme S (2021) Robust and Efficient Implicit Solvation Model for Fast Semiempirical Methods. Journal of Chemical Theory and Computation 17:4250-4261. https://doi.org/10.1021/acs.jctc.1c00471'),
     'tda1999': (
         'Hirata S, Head-Gordon M (1999) Time-dependent density functional theory within the Tamm\u2013Dancoff approximation. Chemical Physics Letters 314:291-299. https://doi.org/10.1016/S0009-2614(99)01149-5'),
+    'ditchfield1974': (
+        'Ditchfield R (1974) Self-consistent perturbation theory of diamagnetism. Molecular Physics 27:789-807. https://doi.org/10.1080/00268977400100711'),
+    'wolinski1990': (
+        'Wolinski K, Hinton JF, Pulay P (1990) Efficient implementation of the gauge-independent atomic orbital method for NMR chemical shift calculations. Journal of the American Chemical Society 112:8251-8260. https://doi.org/10.1021/ja00179a005'),
     'rdkit': (
         'RDKit: open-source cheminformatics. https://www.rdkit.org'),
     'pymol': (

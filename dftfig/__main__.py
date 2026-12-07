@@ -7,8 +7,8 @@
 
     python -m dftfig verify -c config.yaml   re-check runs/manifest.json against disk
 
-Stages, in order: build, opt, sp, fukui, uvvis, cubes, descriptors, ensemble, figures.
-(`uvvis` and `ensemble` do nothing unless uvvis.enabled / ensemble.enabled is true.)
+Stages, in order: build, opt, sp, fukui, uvvis, cubes, descriptors, ensemble, nmr, figures.
+(`uvvis`, `ensemble` and `nmr` do nothing unless their `enabled` setting is true.)
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from . import descriptors as descmod
 from . import geom, orca_io, properties, runner
 from .theme import bad, banner, console, note, ok, step, warn
 
-STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensemble", "figures"]
+STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensemble", "nmr", "figures"]
 
 
 def _mols(cfg, announce: bool = True):
@@ -535,6 +535,9 @@ def main(argv=None):
             stage_cubes(cfg)
         elif s == "descriptors":
             df = stage_descriptors(cfg)
+        elif s == "nmr":
+            from . import nmr
+            nmr.stage(cfg, specs)
         elif s == "ensemble":
             from . import ensemble
             ensemble.stage(cfg, specs)

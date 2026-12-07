@@ -46,6 +46,8 @@ MANIFEST_NAME = "manifest.json"
 #: own folder, its own configuration file and its own manifest (`ensemble/`); switching it on
 #: must not change the hash of the single-structure results next to it.
 #:
+#: `nmr` likewise: GIAO shieldings are extra single points beside the others.
+#:
 #: `uvvis` is excluded for the same reason: the TDDFT job is an extra single point whose
 #: files sit beside the others, and enabling it leaves every other result unchanged.
 #:
@@ -55,7 +57,7 @@ MANIFEST_NAME = "manifest.json"
 #: regardless - but two runs with the same config_sha can have produced Fukui CSVs for
 #: different media. The medium is in the file name and in the `medium` column, so it is
 #: never ambiguous in practice.
-HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble", "uvvis")
+HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble", "uvvis", "nmr")
 
 #: Individual keys excluded for the same reason: they decide where the work happens and
 #: how fast, not what comes out.

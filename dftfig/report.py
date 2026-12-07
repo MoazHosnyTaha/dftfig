@@ -91,6 +91,7 @@ def gather(cfg: dict) -> dict:
         "saddles": _read_csv(work / "saddle_history.csv"),
         "ens_summary": _read_csv(work / "ensemble_summary.csv"),
         "uv_summary": _read_csv(work / "uvvis_summary.csv"),
+        "nmr_env": _read_csv(work / "nmr_environments.csv"),
         "ens_conformers": _read_csv(work / "ensemble_conformers.csv"),
         "figures": figures,
     }
@@ -244,6 +245,20 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
     if libs.get("morfeus"):
         paras[-1] += (f" Steric and shape descriptors were calculated from the optimized geometries "
                       f"with MORFEUS {libs['morfeus']} {cite('morfeus')}.")
+    if data.get("nmr_env") is not None:
+        nm_ = c.get("nmr") or cfg.get("nmr", {})
+        fn = orca_io_stage_functional(c, "nmr")
+        basis = nm_.get("basis") or pr["basis_sp"]
+        src = sorted({str(x).split(" over ")[0] for x in data["nmr_env"]["source"]})
+        paras.append(
+            f"NMR isotropic shieldings were calculated with the gauge-including atomic orbital (GIAO) "
+            f"method {cite('ditchfield1974', 'wolinski1990')} at {fn}/{basis} on the optimized geometries "
+            f"in {_join(so['solvents'])} in ORCA {orca_v}. Chemical shifts are delta = sigma(ref) - sigma, "
+            f"with the reference ({nm_.get('reference_smiles', 'C[Si](C)(C)C')}) optimized and its "
+            f"shielding calculated at the same level. Nuclei equivalent by connectivity were averaged "
+            f"(fast exchange), so each environment is one line, and no spin-spin coupling is modelled. "
+            f"Shifts of OH, NH and SH protons are not reliable in an implicit solvent. The shifts are "
+            f"from the {_join(src)}.")
     if data.get("uv_summary") is not None:
         u = c.get("uvvis") or cfg.get("uvvis", {})
         fn = orca_io_stage_functional(c, "uv")
@@ -341,6 +356,18 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
     blocks.append(("table", ["Molecule"] + [h for _, h in cols], rows,
                    "Electronic descriptors from the property step"
                    + (f" in {med}." if med and (desc.get("medium") == med).any() else ".")))
+
+    nme = data.get("nmr_env")
+    if nme is not None and len(nme):
+        nrows = []
+        for (mname, _med), g in nme[nme["element"] == "H"].groupby(["molecule", "medium"], sort=False):
+            parts = [f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H" + (", exchangeable" if r.exchangeable else "") + ")"
+                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            nrows.append([mname, "; ".join(parts)])
+        if nrows:
+            blocks.append(("table", ["Molecule", "Computed 1H shifts, ppm (protons)"], nrows,
+                           "GIAO shifts against the computed reference, one entry per proton "
+                           "environment. No coupling is modelled."))
 
     uvs = data.get("uv_summary")
     if uvs is not None and len(uvs):

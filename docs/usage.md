@@ -500,3 +500,19 @@ the first bright band, the strongest band and the last computed state for each m
 the last computed state; the figure shades what lies below it, and the cure is a larger `uvvis.nroots`.
 These are vertical transitions with a Gaussian placed on each, so there is no vibronic structure, and
 TDDFT band positions typically differ from experiment by a few tenths of an eV.
+
+
+## NMR chemical shifts
+
+Set `nmr.enabled: true` and run `dft run nmr`. The stage optimizes tetramethylsilane (TMS) with your
+main settings, computes GIAO shieldings for TMS and for every molecule at the property-step functional
+and basis set (or `nmr.functional` / `nmr.basis`), and writes shifts delta = sigma(TMS) - sigma to
+`runs/nmr_shieldings.csv` (per atom) and `runs/nmr_environments.csv` (per environment). Add
+`nmr_spectrum` to `figures.which` for the 1H spectra.
+
+What the numbers are and are not: protons equivalent by connectivity are averaged, so a methyl group or a
+symmetric CH2 is one line; there is no spin-spin coupling, so a triplet is one line; OH, NH and SH shifts
+depend on hydrogen bonding that an implicit solvent cannot describe and are flagged. For a flexible molecule
+run the conformer ensemble first: with `nmr.use_ensemble` (default) the shieldings of every weighted conformer
+are Boltzmann-averaged, and the `source` column says which was used. Shieldings are sensitive to functional
+and basis set; check a benchmark for your class of molecules before reading small differences.

@@ -744,6 +744,66 @@ G_UVVIS = Group(
     ],
 )
 
+# ---------------------------------------------------------------------------------- nmr
+G_NMR = Group(
+    "nmr", "NMR chemical shifts (GIAO)", "Isotropic shieldings and shifts relative to a computed reference.",
+    [
+        Param(
+            "nmr.enabled", "Compute NMR chemical shifts", "bool", False,
+            help="GIAO shieldings at the optimized geometry of every molecule, plus the same "
+                 "calculation on tetramethylsilane (TMS) at the same level to turn shieldings into "
+                 "shifts: delta = sigma(TMS) - sigma.",
+            guidance="Adds nmr_shieldings.csv, nmr_environments.csv and, with figures.which including "
+                     "nmr_spectrum, a 1H spectrum. Shifts are as good as the functional, the basis set "
+                     "and the conformers behind them: a flexible molecule needs the conformer ensemble "
+                     "(ensemble.enabled; nmr.use_ensemble averages over it), and an implicit solvent "
+                     "cannot describe hydrogen bonding, so OH and NH shifts are flagged as unreliable. "
+                     "There is no spin-spin coupling: every environment is a single line.",
+            cost="One single point per molecule (and per conformer with the ensemble), plus TMS once.",
+        ),
+        Param(
+            "nmr.nuclei", "Nuclei", "choice", "H",
+            help="Which elements get shieldings.",
+            guidance="1H is cheap and the figure draws it. 13C roughly doubles the cost of the "
+                     "shielding step and is written to the tables but not drawn.",
+            choices=[
+                Choice("H", "1H only", "Proton shifts."),
+                Choice("H,C", "1H and 13C", "Proton and carbon shifts."),
+            ],
+        ),
+        Param(
+            "nmr.functional", "Functional for the shieldings", "str", "",
+            help="Empty reuses the property-step functional.",
+            guidance="Shieldings are sensitive to the functional and to the basis set; the usual "
+                     "choices are hybrids such as PBE0 or B3LYP with a triple-zeta basis, and "
+                     "basis sets designed for shieldings (pcSseg-2) do better than a general "
+                     "def2-TZVP. Check a benchmark for your class of molecules.",
+            advanced=True,
+        ),
+        Param(
+            "nmr.basis", "Basis set for the shieldings", "str", "",
+            help="Empty reuses property.basis_sp.",
+            guidance="See nmr.functional.",
+            advanced=True,
+        ),
+        Param(
+            "nmr.reference_smiles", "Reference compound", "str", "C[Si](C)(C)C",
+            help="The compound whose shielding defines 0 ppm; its geometry is optimized with the "
+                 "main settings and its shielding computed with the shielding settings.",
+            guidance="TMS for 1H and 13C. Change it only to refer to another standard, and then "
+                     "read the shifts as relative to that compound.",
+            advanced=True,
+        ),
+        Param(
+            "nmr.use_ensemble", "Average over the conformer ensemble", "bool", True,
+            help="When the ensemble stage has run, shieldings are computed for every weighted "
+                 "conformer and Boltzmann-averaged atom by atom.",
+            guidance="Without the ensemble the shifts describe the single optimized structure.",
+            advanced=True,
+        ),
+    ],
+)
+
 # ------------------------------------------------------------------------------ ensemble
 G_ENSEMBLE = Group(
     "ensemble", "Conformer ensemble", "Boltzmann-weighted descriptors over several DFT conformers.",
@@ -1224,6 +1284,11 @@ G_FIGURES = Group(
                        "Spectrum from the TDDFT excitations (needs uvvis.enabled), Gaussian-broadened, "
                        "with the oscillator strengths as sticks. Also writes uv_spectra.csv. Not drawn "
                        "unless you select it.", ()),
+                Choice("nmr_spectrum", "1H NMR spectra",
+                       "Stick-and-line spectrum of the computed proton environments (needs "
+                       "nmr.enabled): one line per environment, area proportional to the proton "
+                       "count, no coupling. Also writes nmr_spectra.csv. Not drawn unless you "
+                       "select it.", ()),
             ],
         ),
         Param(
@@ -1354,6 +1419,18 @@ G_FIGURES = Group(
             help="Lower and upper wavelength of the plotted spectrum, comma separated.",
             guidance="Below about 190 nm water absorbs and TDDFT with a finite number of roots is "
                      "incomplete anyway.",
+        ),
+        Param(
+            "figures.nmr_fwhm_ppm", "NMR line width (ppm)", "float", 0.02,
+            help="Full width at half maximum of the Lorentzian drawn for each proton environment.",
+            guidance="Only the drawing depends on it. The line area is proportional to the number "
+                     "of protons in the environment.",
+            minimum=0.002, maximum=0.5,
+        ),
+        Param(
+            "figures.nmr_range_ppm", "NMR range (ppm)", "str", "-0.5,10",
+            help="Lower and upper limit of the plotted 1H axis, comma separated.",
+            guidance="Plotted with the larger value on the left, as NMR spectra are.",
         ),
         Param(
             "figures.mlp_transparency", "Lipophilicity surface transparency", "float", 0.35,
@@ -1615,7 +1692,7 @@ G_EXECUTION = Group(
 )
 
 GROUPS = [G_MOLECULES, G_CONFORMERS, G_THEORY, G_SOLVATION, G_PROPERTY,
-          G_FUKUI, G_UVVIS, G_ENSEMBLE, G_CUBES, G_RENDER, G_FIGURES, G_EXECUTION]
+          G_FUKUI, G_UVVIS, G_NMR, G_ENSEMBLE, G_CUBES, G_RENDER, G_FIGURES, G_EXECUTION]
 
 ALL_PARAMS = {p.key: p for g in GROUPS for p in g.params}
 
