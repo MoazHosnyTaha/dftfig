@@ -505,12 +505,16 @@ def guided(cfg_path: Path) -> int:
             moldir = Path(cfg_path).parent / moldir
 
     # 2. structures ------------------------------------------------------------------
-    sdfs = sorted(moldir.glob(cfg["molecules"]["sdf_pattern"])) if cfg else []
-    if not sdfs and (cfg is None or cfg["molecules"]["structure_source"] == "sdf"):
+    if cfg and cfg["molecules"]["structure_source"] == "auto":
+        from . import inputs
+        sdfs = inputs.find_files(moldir)
+    else:
+        sdfs = sorted(moldir.glob(cfg["molecules"]["sdf_pattern"])) if cfg else []
+    if not sdfs and (cfg is None or cfg["molecules"]["structure_source"] in ("sdf", "auto")):
         bad(f"no structures found in {moldir}")
         console.print(
-            "\n  Put one [value].sdf[/value] file per compound in that folder and run "
-            "[value]dft run[/value] again.\n"
+            "\n  Put your ligand files (SDF, MOL, MOL2, PDB, XYZ, a .smi list or a CSV of names "
+            "and SMILES) in that folder and run [value]dft run[/value] again.\n"
             "  [muted]The file name becomes the compound name. Charge is read from the "
             "formal charges in\n  the file, so neutrals, cations and anions can run "
             "together in one batch. Nothing else\n  is required: pKa, logD, TPSA, MW and "

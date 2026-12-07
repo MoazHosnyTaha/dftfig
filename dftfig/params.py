@@ -96,18 +96,26 @@ G_MOLECULES = Group(
     "What to calculate. One SDF per compound is the normal route; SMILES also works.",
     [
         Param(
-            "molecules.structure_source", "Where structures come from", "choice", "sdf",
+            "molecules.structure_source", "Where structures come from", "choice", "auto",
             help="The input format for your compounds.",
-            guidance="'sdf' is the normal route: drop one .sdf per compound into a folder and "
-                     "the pipeline reads them all, taking each compound's charge and 3D geometry "
-                     "from the file. 'smiles' is convenient for a handful of compounds typed by "
-                     "hand. 'xyz' is for geometries you already trust and do not want a conformer "
-                     "search to disturb - it still needs a SMILES per molecule for bond orders.",
+            guidance="'auto' is the normal route: drop your ligand files into one folder, in any "
+                     "mix of formats (SDF, MOL, MOL2, PDB, XYZ, a .smi list or a CSV of names and "
+                     "SMILES), and the pipeline reads them all. Charge comes from the formal "
+                     "charges, and 3D coordinates are used when the file has them; a SMILES "
+                     "gets a conformer search. A PDB needs a SMILES template under "
+                     "molecules.definitions because it carries no bond orders. 'sdf' reads only "
+                     "*.sdf and keeps the old file-pattern behaviour. 'smiles' is for a handful "
+                     "of compounds typed into the config. 'xyz' is for geometries you already "
+                     "trust and do not want a conformer search to disturb.",
             choices=[
-                Choice("sdf", "SDF files (one per compound)",
-                       "Reads every .sdf in molecules.sdf_dir. Charge is taken from the formal "
-                       "charges in the file, and 3D coordinates are used directly when present.",
+                Choice("auto", "Any ligand file in a folder",
+                       "Reads .sdf, .sd, .mol, .mol2, .pdb, .xyz, .smi, .smiles and .csv from "
+                       "molecules.sdf_dir. Charge is taken from the formal charges.",
                        (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("sdf", "SDF files only",
+                       "Reads every file matching molecules.sdf_pattern in molecules.sdf_dir. "
+                       "Charge is taken from the formal charges in the file, and 3D coordinates "
+                       "are used directly when present."),
                 Choice("smiles", "SMILES typed in the config",
                        "Name-to-SMILES entries under molecules.definitions. A conformer is "
                        "generated for each.", (TAG_PAPER,)),
@@ -117,8 +125,8 @@ G_MOLECULES = Group(
             ],
         ),
         Param(
-            "molecules.sdf_dir", "Folder of SDF files", "path", "molecules",
-            help="Directory searched for compound files when structure_source = 'sdf'. "
+            "molecules.sdf_dir", "Folder of structure files", "path", "molecules",
+            help="Directory searched for compound files when structure_source is 'auto' or 'sdf'. "
                  "Relative paths are resolved from the folder you run `dft` in.",
             guidance="One .sdf per compound is cleanest - the file name becomes the molecule "
                      "name, which becomes the output directory and the figure panel label. A "

@@ -127,7 +127,7 @@ ORCA.
 ```bash
 mkdir my_project && cd my_project
 dft init                       # scaffolds the folder
-cp /path/to/*.sdf molecules/   # one file per compound
+cp /path/to/ligands/* molecules/   # SDF, MOL, MOL2, PDB, XYZ, .smi or .csv
 dft run                        # asks about every setting, then runs
 ```
 

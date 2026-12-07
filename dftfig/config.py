@@ -274,7 +274,17 @@ def validate(cfg: dict) -> None:
     if cfg["molecules"]["multiplicity"] < 1:
         errs.append("molecules.multiplicity must be >= 1.")
     source = cfg["molecules"]["structure_source"]
-    if source == "sdf":
+    if source == "auto":
+        from . import inputs
+        d = Path(cfg["molecules"]["sdf_dir"]).expanduser()
+        if not d.exists():
+            errs.append(
+                f"molecules.sdf_dir = {d} does not exist. Create it and put your structure "
+                f"files inside (or run `dft init`, which scaffolds it).")
+        elif not inputs.find_files(d):
+            errs.append(f"no structure files in {d} (supported: {', '.join(inputs.SUPPORTED)}) - "
+                        f"nothing to calculate.")
+    elif source == "sdf":
         d = Path(cfg["molecules"]["sdf_dir"]).expanduser()
         if not d.exists():
             errs.append(

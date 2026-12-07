@@ -133,9 +133,9 @@ def _relevant(key: str, cfg: dict) -> bool:
         "cubes.esp_nprocs":            lambda: bool(g("cubes.enabled")) and bool(g("cubes.esp")),
         "cubes.keep_cubes":            lambda: bool(g("cubes.enabled")),
         "molecules.xyz_dir":           lambda: g("molecules.structure_source") == "xyz",
-        "molecules.sdf_dir":           lambda: g("molecules.structure_source") == "sdf",
+        "molecules.sdf_dir":           lambda: g("molecules.structure_source") in ("sdf", "auto"),
         "molecules.sdf_pattern":       lambda: g("molecules.structure_source") == "sdf",
-        "molecules.use_sdf_geometry":  lambda: g("molecules.structure_source") == "sdf",
+        "molecules.use_sdf_geometry":  lambda: g("molecules.structure_source") in ("sdf", "auto"),
     }
     try:
         return rules.get(key, lambda: True)()

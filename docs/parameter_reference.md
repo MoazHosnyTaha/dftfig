@@ -8,22 +8,23 @@ Generated from the registry in `dftfig/params.py` by `tools/gen_param_docs.py`. 
 *What to calculate. One SDF per compound is the normal route; SMILES also works.*
 
 ### `molecules.structure_source`
-**Where structures come from** · type `choice` · default `sdf`
+**Where structures come from** · type `choice` · default `auto`
 
 The input format for your compounds.
 
-**How to choose.** 'sdf' is the normal route: drop one .sdf per compound into a folder and the pipeline reads them all, taking each compound's charge and 3D geometry from the file. 'smiles' is convenient for a handful of compounds typed by hand. 'xyz' is for geometries you already trust and do not want a conformer search to disturb - it still needs a SMILES per molecule for bond orders.
+**How to choose.** 'auto' is the normal route: drop your ligand files into one folder, in any mix of formats (SDF, MOL, MOL2, PDB, XYZ, a .smi list or a CSV of names and SMILES), and the pipeline reads them all. Charge comes from the formal charges, and 3D coordinates are used when the file has them; a SMILES gets a conformer search. A PDB needs a SMILES template under molecules.definitions because it carries no bond orders. 'sdf' reads only *.sdf and keeps the old file-pattern behaviour. 'smiles' is for a handful of compounds typed into the config. 'xyz' is for geometries you already trust and do not want a conformer search to disturb.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `sdf` | SDF files (one per compound) | Reads every .sdf in molecules.sdf_dir. Charge is taken from the formal charges in the file, and 3D coordinates are used directly when present. | `recommended` `fast` |
+| `auto` | Any ligand file in a folder | Reads .sdf, .sd, .mol, .mol2, .pdb, .xyz, .smi, .smiles and .csv from molecules.sdf_dir. Charge is taken from the formal charges. | `recommended` `fast` |
+| `sdf` | SDF files only | Reads every file matching molecules.sdf_pattern in molecules.sdf_dir. Charge is taken from the formal charges in the file, and 3D coordinates are used directly when present. |  |
 | `smiles` | SMILES typed in the config | Name-to-SMILES entries under molecules.definitions. A conformer is generated for each. | `paper` |
 | `xyz` | Existing .xyz geometries | Reads <name>.xyz from molecules.xyz_dir and skips the conformer search. Still requires molecules.definitions for the chemistry perception. |  |
 
 ### `molecules.sdf_dir`
-**Folder of SDF files** · type `path` · default `molecules`
+**Folder of structure files** · type `path` · default `molecules`
 
-Directory searched for compound files when structure_source = 'sdf'. Relative paths are resolved from the folder you run `dft` in.
+Directory searched for compound files when structure_source is 'auto' or 'sdf'. Relative paths are resolved from the folder you run `dft` in.
 
 **How to choose.** One .sdf per compound is cleanest - the file name becomes the molecule name, which becomes the output directory and the figure panel label. A multi-record SDF also works: each record becomes its own molecule. Export from Avogadro, ChemDraw, MOE or RDKit; keep 3D coordinates if you have them and the pipeline will start the optimization from them.
 

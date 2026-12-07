@@ -227,19 +227,29 @@ written and nothing is launched; read the `.inp` files, confirm the keyword line
 
 ## Using your own molecules
 
-### The normal route: one SDF per compound
+### The normal route: a folder of ligand files, any format
 
 ```bash
 mkdir -p ~/my_project/molecules && cd ~/my_project
 dft init                      # scaffolds config.yaml, molecules/ and data/
-cp /path/to/*.sdf molecules/  # one file per compound
+cp /path/to/ligands/* molecules/   # SDF, MOL, MOL2, PDB, XYZ, .smi or .csv, mixed is fine
 dft validate                  # see exactly what was detected
 dft run
 ```
 
 The file name becomes the molecule name, which becomes the output directory and the figure
-panel label — so keep it short. A multi-record SDF also works: each record becomes its own
-molecule.
+panel label — so keep it short. A multi-record SDF, a `.smi` list and a CSV each give one molecule per record or row.
+
+| format | what dftfig takes from it | what it will not guess |
+|---|---|---|
+| `.sdf`, `.sd`, `.mol` | bonds, formal charges, 3D coordinates if present | — |
+| `.mol2` | bonds, formal charges derived from the atom types (N.4 is an ammonium), 3D coordinates; partial charges are ignored | a MOL2 whose atom types RDKit cannot sanitize is skipped with the reason — re-save it as SDF |
+| `.pdb` | coordinates | **bond orders**: needs a SMILES template, `molecules.definitions: {file_stem: SMILES}`; without one the file is refused |
+| `.xyz` | coordinates; with a SMILES in `definitions` the geometry is kept verbatim | the charge: without a SMILES, bonds are perceived from the geometry for `molecules.charge` (0 unless you set `charge_mode: fixed`), and the molecule's notes say so |
+| `.smi`, `.smiles` | one `SMILES [name]` per line (`#` comments allowed); a conformer is generated | — |
+| `.csv` | a `smiles` column (and an optional `name`/`id` column), or two columns name, SMILES; a conformer is generated | — |
+
+A file that cannot be read is skipped with a message naming the file and the reason, and the rest of the folder still runs; if nothing can be read the run stops. `molecules.structure_source: sdf` keeps the older behaviour (only files matching `molecules.sdf_pattern`).
 
 **There are no built-in compounds.** `molecules.definitions` is empty by default. To reproduce
 the manuscript's chlocarbazomycins, put their SDF files in `molecules/` like any
@@ -300,7 +310,7 @@ selected are printed. Use it to time one compound before committing to forty.
 
 ### 3D geometries
 
-If an SDF already contains 3D coordinates they are used directly as the DFT starting geometry —
+If a structure file already contains 3D coordinates they are used directly as the DFT starting geometry —
 a docking pose or a crystal structure encodes information a conformer generator cannot recover.
 Records with no 3D coordinates get an ETKDG conformer. Set `molecules.use_sdf_geometry: false` to
 force a fresh conformer search for everything.

@@ -8,6 +8,7 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ### Added
 
+- `molecules.structure_source: auto` (now the default): read every ligand file in `molecules.sdf_dir` whatever its format — SDF, MOL, MOL2, PDB, XYZ, `.smi`/`.smiles` lists and CSV tables of names and SMILES — in one pass. A PDB needs a SMILES template (it has no bond orders), an XYZ without a SMILES gets bonds perceived from the geometry for the configured charge and says so, and a file that cannot be read is skipped with its reason instead of stopping the run. `structure_source: sdf` keeps the old behaviour. New module `dftfig/inputs.py`, 20 tests.
 - tests/test_refine.py: 31 tests for the saddle-point restart (mode parsing, displacement,
   strategy table, the retry loop with scripted ORCA output including the worse-restart, flat-mode and
   missing-mode-block cases). Coverage of `refine.py` goes from 29% to 96%.

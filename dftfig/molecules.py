@@ -1,4 +1,5 @@
-"""Molecule input: SMILES, SDF or XYZ, with per-molecule charge and multiplicity.
+"""Molecule input: SMILES, SDF, XYZ or (structure_source: auto) any ligand file, with per-molecule
+charge and multiplicity.
 
 Charge is a property of each compound, not of the run. A set containing a neutral
 nucleoside and a quaternary ammonium cation has two different electron counts, and
@@ -39,7 +40,7 @@ class MoleculeSpec:
     mol: Chem.Mol                 # hydrogens explicit
     charge: int
     multiplicity: int
-    source: str                   # smiles | sdf | xyz
+    source: str                   # smiles | sdf | xyz | mol | mol2 | pdb | smi | csv
     source_path: str | None = None
     smiles: str = ""
     charge_origin: str = ""
@@ -198,6 +199,10 @@ def load_molecules(cfg: dict) -> dict[str, MoleculeSpec]:
             )
         for f in files:
             specs.extend(_from_sdf(f, cfg))
+
+    elif source == "auto":
+        from . import inputs
+        specs.extend(inputs.load_folder(cfg))
 
     elif source == "smiles":
         defs = cfg["molecules"]["definitions"]
