@@ -9,17 +9,17 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from rich import box
 from rich.align import Align
 from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import FloatPrompt, IntPrompt, Prompt
-
-from . import menu as M
 from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
 from . import config as C
+from . import menu as M
 from . import params as P
 from .theme import PALETTE, console
 
@@ -55,9 +55,9 @@ def _header() -> None:
     console.print(Panel(
         Align.center(Text.from_markup(
             "[brand]dftfig[/brand]  [muted]|[/muted]  automated DFT + figure pipeline for ORCA\n"
-            "[muted]optimized geometries -> frontier orbitals -> MEP -> lipophilicity -> MPO[/muted]"
+            "[muted]geometries -> frontier orbitals -> MEP -> spectra -> lipophilicity -> MPO[/muted]"
         )),
-        border_style=PALETTE["brand"], padding=(1, 4),
+        box=box.ROUNDED, border_style=PALETTE["border"], padding=(1, 4),
     ))
 
 
@@ -66,9 +66,9 @@ def _header() -> None:
 # arrive in the order the calculation will use the answers.
 STEP_PURPOSE = {
     "Molecules":
-        "Reads your .sdf files and decides what each compound IS: its name, its charge, "
-        "its spin state, and whether the coordinates in the file are usable as a starting "
-        "geometry.",
+        "Reads your structure files (SDF, MOL, MOL2, PDB, XYZ, SMILES, CSV) and decides "
+        "what each compound IS: its name, charge, spin state, and whether 3D coordinates "
+        "from the file should be used as the starting geometry.",
     "Conformer search":
         "Only used when a structure has no usable 3D coordinates. RDKit generates "
         "candidate conformers, force-field minimizes them, and the lowest one is handed "
@@ -84,36 +84,51 @@ STEP_PURPOSE = {
         "mis-named in a methods section.",
     "Property single point":
         "A second, larger-basis calculation on the geometry that was just optimized. "
-        "Orbital energies, the population analysis and the ionization/electron-affinity "
-        "numbers come from here, not from the optimization.",
+        "Orbital energies, the population analysis, steric descriptors and the "
+        "ionization/electron-affinity numbers come from here, not from the optimization.",
     "Fukui functions":
         "Two extra single points, at charge +1 and -1, on the same geometry. The "
         "difference in atomic populations gives the condensed Fukui indices - where the "
         "molecule is attacked by an electrophile, a nucleophile or a radical.",
+    "UV-Vis spectra (TDDFT)":
+        "Optional TDDFT vertical excited-state single point at the optimized geometry. "
+        "Computes singlet excitation wavelengths and oscillator strengths for UV-Vis "
+        "spectra and uvvis_summary.csv.",
+    "NMR chemical shifts (GIAO)":
+        "Optional GIAO nuclear magnetic shielding calculation referenced against a "
+        "computed standard (TMS by default). Supports Boltzmann averaging across the "
+        "conformer ensemble when enabled.",
+    "Conformer ensemble":
+        "Optional GOAT (GFN2-xTB) conformer search followed by DFT re-optimization, "
+        "post-DFT duplicate merging, and Boltzmann weighting at theory.temperature.",
     "Volumetric data (cube files)":
         "The grids the 3D pictures are drawn from: HOMO and LUMO, the total density, and "
-        "the electrostatic potential mapped onto it. This is where the frontier_orbitals figure comes from.",
+        "the electrostatic potential mapped onto it. This is where the frontier_orbitals "
+        "figure comes from.",
     "3D rendering":
         "How those grids are turned into images - isovalues, colours, transparency, "
-        "camera.",
+        "camera orientation, and PyMOL/VMD backend options.",
     "Figure assembly":
-        "Which figures are built and how the panels are laid out, labelled and scaled.",
+        "Which figures are built, DPI and formats, pKa/logD/SoM sources, and spectral "
+        "and panel layout settings.",
     "Execution":
-        "Cores, memory, where files are written, and whether a part-finished batch "
-        "resumes or restarts.",
+        "Cores, memory, scratch and output directories, timeouts, dry-run mode, and "
+        "whether a part-finished batch resumes or restarts.",
 }
 
-# Groups the user has already tuned to their liking: offered as one keep-or-change
-# question rather than parameter by parameter.
-FIGURE_GROUPS = ("3D rendering", "Figure assembly")
 
 # A parameter that cannot take effect given the other answers is not asked about.
 def _relevant(key: str, cfg: dict) -> bool:
     def g(k):
         return C.get(cfg, k)
+    which = set(g("figures.which") or [])
     rules = {
         "molecules.charge":            lambda: g("molecules.charge_mode") != "auto",
         "molecules.multiplicity":      lambda: g("molecules.multiplicity_mode") != "auto",
+        "molecules.xyz_dir":           lambda: g("molecules.structure_source") == "xyz",
+        "molecules.sdf_dir":           lambda: g("molecules.structure_source") in ("sdf", "auto"),
+        "molecules.sdf_pattern":       lambda: g("molecules.structure_source") == "sdf",
+        "molecules.use_sdf_geometry":  lambda: g("molecules.structure_source") in ("sdf", "auto"),
         "theory.imaginary_cutoff":     lambda: bool(g("theory.run_freq")),
         "theory.saddle_max_attempts":  lambda: bool(g("theory.run_freq")),
         "theory.saddle_step_angstrom": lambda: bool(g("theory.run_freq"))
@@ -121,22 +136,61 @@ def _relevant(key: str, cfg: dict) -> bool:
         "theory.saddle_small_mode_cm": lambda: bool(g("theory.run_freq"))
                                                and g("theory.saddle_max_attempts") > 0,
         "theory.aux_basis":            lambda: g("theory.ri_approx") != "none",
+        "solvation.solvents":          lambda: g("solvation.model") != "none",
         "property.functional_sp":      lambda: bool(g("property.enabled")),
         "property.basis_sp":           lambda: bool(g("property.enabled")),
         "property.population":         lambda: bool(g("property.enabled")),
         "property.koopmans_mode":      lambda: bool(g("property.enabled")),
+        "property.sterics":            lambda: bool(g("property.enabled")),
         "fukui.geometry":              lambda: bool(g("fukui.enabled")),
         "fukui.smear_scheme":          lambda: bool(g("fukui.enabled")),
+        "uvvis.nroots":                lambda: bool(g("uvvis.enabled")),
+        "uvvis.tda":                   lambda: bool(g("uvvis.enabled")),
+        "nmr.nuclei":                  lambda: bool(g("nmr.enabled")),
+        "nmr.functional":              lambda: bool(g("nmr.enabled")),
+        "nmr.basis":                   lambda: bool(g("nmr.enabled")),
+        "nmr.reference_smiles":        lambda: bool(g("nmr.enabled")),
+        "nmr.use_ensemble":            lambda: bool(g("nmr.enabled")),
+        "ensemble.max_dft":            lambda: bool(g("ensemble.enabled")),
+        "ensemble.window_kcal":        lambda: bool(g("ensemble.enabled")),
+        "ensemble.xtb_implicit_solvent": lambda: bool(g("ensemble.enabled")),
+        "ensemble.goat_nprocs":        lambda: bool(g("ensemble.enabled")),
+        "ensemble.duplicate_rmsd":     lambda: bool(g("ensemble.enabled")),
+        "ensemble.duplicate_dg":       lambda: bool(g("ensemble.enabled")),
+        "ensemble.energy_unit":        lambda: bool(g("ensemble.enabled")),
         "cubes.grid_points":           lambda: bool(g("cubes.enabled")),
         "cubes.orbitals":              lambda: bool(g("cubes.enabled")),
         "cubes.esp":                   lambda: bool(g("cubes.enabled")),
         "cubes.esp_nprocs":            lambda: bool(g("cubes.enabled")) and bool(g("cubes.esp")),
         "cubes.keep_cubes":            lambda: bool(g("cubes.enabled")),
-        "molecules.xyz_dir":           lambda: g("molecules.structure_source") == "xyz",
-        "molecules.sdf_dir":           lambda: g("molecules.structure_source") in ("sdf", "auto"),
-        "molecules.sdf_pattern":       lambda: g("molecules.structure_source") == "sdf",
-        "molecules.use_sdf_geometry":  lambda: g("molecules.structure_source") in ("sdf", "auto"),
+        "render.pymol_path":           lambda: g("render.engine") == "pymol",
+        "render.vmd_path":             lambda: g("render.engine") == "vmd",
+        "render.esp_range":            lambda: g("render.engine") != "none"
+                                               and g("render.esp_scale") == "fixed",
+        "figures.pka_model":           lambda: g("figures.pka_source") == "pkasso",
+        "figures.pka_model_dir":       lambda: g("figures.pka_source") == "pkasso"
+                                               and g("figures.pka_model") in ("unipka", "mixed"),
+        "figures.som_dir":             lambda: g("figures.som_source") in ("csv", "both"),
+        "figures.ir_fwhm":             lambda: "ir_spectrum" in which,
+        "figures.ir_scale":            lambda: "ir_spectrum" in which,
+        "figures.ir_range":            lambda: "ir_spectrum" in which,
+        "figures.uv_fwhm_ev":          lambda: "uv_spectrum" in which,
+        "figures.uv_range_nm":         lambda: "uv_spectrum" in which,
+        "figures.nmr_fwhm_ppm":        lambda: "nmr_spectrum" in which,
+        "figures.nmr_range_ppm":       lambda: "nmr_spectrum" in which,
+        "figures.mlp_palette":         lambda: "lipophilicity" in which,
+        "figures.mlp_transparency":    lambda: "lipophilicity" in which,
+        "figures.mlp_show_structure":  lambda: "lipophilicity" in which,
+        "figures.ph_range":            lambda: "speciation" in which,
+        "figures.physiological_ph":    lambda: "speciation" in which,
+        "figures.pka_max_transitions": lambda: "speciation" in which,
+        "figures.mpo_variant":         lambda: "mpo_metabolism" in which,
+        "figures.mpo_binary_verdict":  lambda: "mpo_metabolism" in which,
+        "figures.logd_source":         lambda: "mpo_metabolism" in which,
+        "figures.som_source":          lambda: "mpo_metabolism" in which,
     }
+    if key.startswith("render.") and key != "render.engine" and g("render.engine") == "none":
+        return False
     try:
         return rules.get(key, lambda: True)()
     except Exception:                               # noqa: BLE001 - never block a question
@@ -147,12 +201,15 @@ def _step_map(titles: list[str], here: int) -> None:
     """Where this step sits in the pipeline, so the walk never feels open-ended."""
     t = Text()
     for i, name in enumerate(titles):
-        mark = "> " if i == here else ("  " if i > here else "  ")
-        style = (PALETTE["brand"] if i == here
-                 else PALETTE["ok"] if i < here else PALETTE["muted"])
-        t.append(f"  {mark}{i + 1}. {name}\n", style=style)
+        if i == here:
+            mark, style = "▸ ", PALETTE["stage"]
+        elif i < here:
+            mark, style = "✓ ", PALETTE["ok"]
+        else:
+            mark, style = "· ", PALETTE["muted"]
+        t.append(f"  {mark}{i + 1:>2}. {name}\n", style=style)
     console.print(Panel(t, title="[brand]the run, step by step[/brand]",
-                        border_style=PALETTE["muted"], expand=False))
+                        box=box.ROUNDED, border_style=PALETTE["border"], expand=False))
 
 
 def _choices(p: P.Param) -> list:
@@ -177,27 +234,69 @@ def _choices(p: P.Param) -> list:
     return list(p.choices) + extra
 
 
+def _recommendation(p: P.Param) -> str:
+    """Short, clear recommendation string for every parameter kind."""
+    if p.kind in ("choice", "multichoice"):
+        rec = [str(c.value) for c in _choices(p) if P.TAG_RECOMMENDED in c.tags]
+        if rec:
+            return ", ".join(rec)
+    val = p.default
+    if isinstance(val, bool):
+        base = "true (on)" if val else "false (off)"
+    elif isinstance(val, list):
+        base = ", ".join(str(x) for x in val) if val else "(none)"
+    elif isinstance(val, dict):
+        base = "(per-molecule)" if not val else str(val)
+    elif val == "":
+        base = "(auto / empty)"
+    else:
+        base = f"{val} {p.unit}".strip() if p.unit else str(val)
+    bounds = []
+    if p.minimum is not None:
+        bounds.append(f"min {p.minimum}")
+    if p.maximum is not None:
+        bounds.append(f"max {p.maximum}")
+    return f"{base} ({', '.join(bounds)})" if bounds else base
+
+
+def _format_val(val) -> str:
+    if isinstance(val, bool):
+        return "on" if val else "off"
+    if isinstance(val, list):
+        return ", ".join(str(x) for x in val) if val else "(none)"
+    if isinstance(val, dict):
+        return f"{len(val)} entries" if val else "(empty)"
+    if val == "":
+        return "(auto / empty)"
+    return str(val)
+
+
 def _param_panel(p: P.Param, current) -> None:
     body = Text()
-    body.append(p.help.strip() + "\n", style=PALETTE["info"])
+    body.append(p.help.strip() + "\n", style="default")
+    body.append("\n")
+    body.append("Recommended: ", style=PALETTE["suggested"])
+    body.append(_recommendation(p) + "\n", style=PALETTE["suggested"])
     if p.guidance:
-        body.append("\n")
         body.append("How to choose: ", style="bold")
         body.append(p.guidance.strip() + "\n", style="default")
     if p.cost:
-        body.append("\n")
         body.append("Cost: ", style=PALETTE["warn"])
         body.append(p.cost.strip() + "\n", style=PALETTE["muted"])
+    body.append("Current: ", style=PALETTE["muted"])
+    body.append(_format_val(current) + "\n", style=PALETTE["value"])
 
-    title = f"[value]{p.label}[/value] [muted]({p.key}"
-    title += f", {p.unit}" if p.unit else ""
+    title = f"[value]{escape(p.label)}[/value] [muted]({escape(p.key)}"
+    title += f", {escape(p.unit)}" if p.unit else ""
+    if p.advanced:
+        title += ", advanced"
     title += ")[/muted]"
     console.print(Panel(body, title=title, title_align="left",
-                        border_style=PALETTE["muted"], padding=(0, 2)))
+                        box=box.ROUNDED, border_style=PALETTE["border"], padding=(0, 2)))
 
     choices = _choices(p)
     if choices:
-        t = Table(show_header=True, header_style="brand", box=None, padding=(0, 2))
+        t = Table(show_header=True, header_style=PALETTE["brand"], box=None, padding=(0, 2))
         t.add_column("value", style=PALETTE["value"], no_wrap=True)
         t.add_column("name")
         t.add_column("what it means")
@@ -205,8 +304,8 @@ def _param_panel(p: P.Param, current) -> None:
         for c in choices:
             marker = "*" if (c.value == current or
                              (isinstance(current, list) and c.value in current)) else " "
-            t.add_row(f"{marker} {escape(str(c.value))}", c.label, c.detail or "",
-                      _tagstr(c.tags))
+            t.add_row(f"{marker} {escape(str(c.value))}", escape(c.label),
+                      escape(c.detail or ""), _tagstr(c.tags))
         console.print(t)
         console.print("  [muted]* = current value[/muted]")
 
@@ -278,6 +377,12 @@ def _summary(cfg: dict) -> None:
     t.add_row("OPT+FREQ jobs", str(est["opt_freq_jobs"]))
     t.add_row("property single points", str(est["property_jobs"]))
     t.add_row("Fukui single points", str(est["fukui_jobs"]))
+    if est.get("uvvis_jobs"):
+        t.add_row("UV-Vis TDDFT jobs", str(est["uvvis_jobs"]))
+    if est.get("nmr_jobs"):
+        t.add_row("GIAO NMR jobs (incl. ref)", str(est["nmr_jobs"]))
+    if est.get("ensemble_jobs_max"):
+        t.add_row("ensemble jobs (max)", str(est["ensemble_jobs_max"]))
     t.add_row("total ORCA jobs", f"[brand]{est['total_orca_jobs']}[/brand]")
     t.add_row("cube files", str(est["cube_files"]))
     t.add_row("cube disk", f"{est['cube_disk_mb']} MB")
@@ -286,12 +391,12 @@ def _summary(cfg: dict) -> None:
                                   f"{cfg['execution']['nprocs']} cores x "
                                   f"{cfg['execution']['max_parallel_jobs']} jobs)")
     console.print(Panel(t, title="[brand]what this will run[/brand]",
-                        border_style=PALETTE["stage"], expand=False))
+                        box=box.ROUNDED, border_style=PALETTE["border"], expand=False))
 
     kw = _keyword_preview(cfg)
     console.print(Panel(Text(kw, style=PALETTE["value"]),
                         title="[brand]ORCA keyword line (optimization step)[/brand]",
-                        border_style=PALETTE["muted"], expand=False))
+                        box=box.ROUNDED, border_style=PALETTE["border"], expand=False))
 
     mc = C.machine()
     console.print(f"  [muted]this machine:[/muted] [value]{mc['cores']} cores"
@@ -328,7 +433,7 @@ def _settle(cfg: dict) -> None:
     if fixed:
         console.print(Panel("\n".join(fixed),
                             title="[ok]adjusted automatically[/ok]",
-                            border_style=PALETTE["ok"], expand=False))
+                            box=box.ROUNDED, border_style=PALETTE["ok"], expand=False))
 
     for _ in range(6):
         try:
@@ -338,7 +443,7 @@ def _settle(cfg: dict) -> None:
         except C.ConfigError as e:
             msg = str(e)
             console.print(Panel(msg, title="[bad]still needs a decision[/bad]",
-                                border_style=PALETTE["bad"], expand=False))
+                                box=box.ROUNDED, border_style=PALETTE["bad"], expand=False))
 
             # A missing folder the config itself names is worth offering to create.
             missing = re.search(r"(molecules\.sdf_dir|molecules\.xyz_dir) = (\S+) does not exist",
@@ -364,75 +469,173 @@ def _settle(cfg: dict) -> None:
                   "the remaining items[/warn]")
 
 
+def _group_overview(g: P.Group, cfg: dict, skip: tuple, include_advanced: bool = True) -> list[P.Param]:
+    """Print a compact summary table of parameters in `g` with current & recommended values."""
+    params = [p for p in g.params
+              if p.key not in skip and (include_advanced or not p.advanced)]
+    if not params:
+        return []
+    t = Table(show_header=True, header_style=PALETTE["brand"], box=None, padding=(0, 1))
+    t.add_column("key", style=PALETTE["muted"], no_wrap=True)
+    t.add_column("setting")
+    t.add_column("current", style=PALETTE["value"], overflow="fold")
+    t.add_column("recommended", style=PALETTE["suggested"], overflow="fold")
+    t.add_column("level", style=PALETTE["muted"], no_wrap=True)
+    for p in params:
+        rel = _relevant(p.key, cfg)
+        cur = _format_val(C.get(cfg, p.key)) if rel else "(inactive)"
+        lvl = "adv" if p.advanced else "key"
+        if not rel:
+            lvl = f"{lvl} (off)"
+        short_key = p.key.split(".", 1)[-1]
+        t.add_row(escape(short_key), escape(p.label), escape(cur),
+                  escape(_recommendation(p)), lvl)
+    console.print(t)
+    return params
+
+
+def _walk_params(g: P.Group, gi: int, cfg: dict, skip: tuple, include_advanced: bool) -> None:
+    """Prompt through every relevant parameter in `g`."""
+    candidates = [p for p in g.params
+                  if p.key not in skip and (include_advanced or not p.advanced)]
+    if not candidates:
+        return
+    console.print(f"  [muted]Walking {g.title} settings. "
+                  f"The value already in use is pre-selected - press Enter to keep it.[/muted]")
+    total = len(candidates)
+    for pi, p in enumerate(candidates):
+        if not _relevant(p.key, cfg):
+            continue
+        console.print()
+        console.print(f"  [stage]step {gi + 1}.{pi + 1}[/stage]  "
+                      f"[muted]({pi + 1} of {total} in {g.title})[/muted]")
+        section, name = p.key.split(".", 1)
+        cfg[section][name] = _ask(p, cfg[section][name])
+
+
+def _pick_and_edit_param(g: P.Group, cfg: dict, skip: tuple) -> None:
+    """Let the user choose any individual parameter in `g` (standard or advanced) to edit."""
+    while True:
+        editable = [p for p in g.params if p.key not in skip and _relevant(p.key, cfg)]
+        if not editable:
+            return
+        opts = [M.Option(p.key,
+                         f"{p.label}  [cur: {_format_val(C.get(cfg, p.key))}]",
+                         f"{p.key} | Recommended: {_recommendation(p)}"
+                         + (" | advanced" if p.advanced else ""))
+                for p in editable]
+        opts.append(M.Option("__done__", "Done with this step",
+                             f"finish {g.title} and move on", ("suggested",)))
+        picked = M.select(f"{g.title}: pick any parameter to edit", opts,
+                          default=len(opts) - 1, allow_quit=False)
+        if not picked or picked == "__done__":
+            return
+        p = P.ALL_PARAMS[picked]
+        section, name = p.key.split(".", 1)
+        console.print()
+        cfg[section][name] = _ask(p, cfg[section][name])
+
+
+def _configure_group(g: P.Group, gi: int, total_steps: int, cfg: dict, skip: tuple) -> None:
+    """Present one process step with overview, enable toggle (if optional), and full edit modes."""
+    visible = [p for p in g.params if p.key not in skip]
+    if not visible:
+        return
+
+    console.print()
+    console.print(Rule(f"[brand]step {gi + 1} of {total_steps}  -  {g.title}[/brand]",
+                       style=PALETTE["brand"]))
+    purpose = STEP_PURPOSE.get(g.title, g.blurb)
+    console.print(Panel(Text(purpose, style="default"),
+                        box=box.ROUNDED, border_style=PALETTE["border"], padding=(0, 2)))
+    _group_overview(g, cfg, skip, include_advanced=True)
+
+    enable_key = f"{g.name}.enabled"
+    has_enable = (enable_key in P.ALL_PARAMS and enable_key not in skip)
+    if has_enable and not bool(C.get(cfg, enable_key)):
+        en_p = P.ALL_PARAMS[enable_key]
+        console.print(f"  [muted]Status:[/muted] [warn]disabled[/warn]  "
+                      f"[muted](Recommended: {_recommendation(en_p)})[/muted]")
+        choice = M.select(
+            f"{g.title} is currently disabled",
+            [M.Option("skip", "Keep disabled (skip this process)",
+                      en_p.cost or "no extra calculations run", ("suggested",)),
+             M.Option("key", "Enable and configure key settings",
+                      "turns this process on and walks its main parameters"),
+             M.Option("all", "Enable and configure ALL settings (including advanced)",
+                      "turns this process on and walks every parameter including tolerances/paths")],
+            default=0, allow_quit=False,
+        )
+        if choice == "skip":
+            return
+        cfg[g.name]["enabled"] = True
+        sub_skip = skip + (enable_key,)
+        _walk_params(g, gi, cfg, sub_skip, include_advanced=(choice == "all"))
+        return
+
+    rel_key = [p for p in visible if not p.advanced and _relevant(p.key, cfg)]
+    rel_all = [p for p in visible if _relevant(p.key, cfg)]
+    has_adv = len(rel_all) > len(rel_key)
+    opts = [
+        M.Option("keep", "Keep current settings",
+                 "leave every parameter in this process as shown above", ("suggested",)),
+        M.Option("key", f"Configure key settings ({len(rel_key)})",
+                 "walk each main parameter with full explanation and recommendation"),
+    ]
+    if has_adv:
+        opts.append(M.Option("all", f"Configure ALL settings including advanced ({len(rel_all)})",
+                             "walk every parameter in this process, including advanced options"))
+    opts.append(M.Option("pick", "Pick a specific parameter to edit",
+                         "jump straight to any parameter (standard or advanced)"))
+
+    choice = M.select(f"{g.title}", opts, default=0, allow_quit=False)
+    if choice == "keep":
+        return
+    if choice == "key":
+        _walk_params(g, gi, cfg, skip, include_advanced=False)
+    elif choice == "all":
+        _walk_params(g, gi, cfg, skip, include_advanced=True)
+    elif choice == "pick":
+        _pick_and_edit_param(g, cfg, skip)
+
+
 def interview(cfg: dict, skip: tuple = ()) -> dict:
-    """Walk the pipeline step by step, asking about every parameter that applies.
+    """Walk every process step by step, giving control over every parameter (standard & advanced).
 
-    There is no preset to pick from. The walk starts at whatever `cfg` already holds -
-    the registry defaults for a new project - and every setting is put to the user with
-    what it does, how to choose it, and what it costs. Parameters that cannot take
-    effect given the other answers are not asked about (`_relevant`), and the two
-    figure-styling groups are offered as one keep-or-change question because their
-    current values are a deliberate look rather than a scientific choice.
-
-    `skip` names keys the caller has already settled - `dft run` resolves the structure
-    source and the compound selection before the interview starts, and re-asking them
-    would invalidate the detection it just showed.
+    Every group displays its purpose, current vs recommended values for every parameter,
+    and lets the user keep defaults, configure key settings, configure ALL settings
+    (including advanced), or jump directly to any single parameter. After the final step,
+    the summary lets the user jump back to any process before finishing.
     """
-    show_advanced = M.confirm(
-        "Include the advanced settings?   (scratch paths, convergence tolerances, "
-        "iteration limits - sensible defaults, rarely touched)",
-        default=False)
-
     titles = [g.title for g in P.GROUPS]
-    _step_map(titles, -1)
+    _step_map(titles, 0)
 
     for gi, g in enumerate(P.GROUPS):
-        visible = [p for p in g.params
-                   if (show_advanced or not p.advanced)
-                   and p.key not in skip
-                   and _relevant(p.key, cfg)]
-        if not visible:
-            continue
+        _configure_group(g, gi, len(titles), cfg, skip)
 
+    # Review loop: show live job/cost/keyword summary and allow jumping back to any process.
+    while True:
         console.print()
-        console.print(Rule(f"[brand]step {gi + 1} of {len(titles)}  -  {g.title}[/brand]",
-                           style=PALETTE["brand"]))
-        purpose = STEP_PURPOSE.get(g.title, g.blurb)
-        console.print(Panel(Text(purpose, style=PALETTE["info"]),
-                            border_style=PALETTE["stage"], padding=(0, 2)))
-
-        # The figure look is something the user has already settled; do not make them
-        # walk 17 styling questions to get to the next calculation step.
-        if g.title in FIGURE_GROUPS:
-            cur = Table(show_header=False, box=None, padding=(0, 2))
-            cur.add_column(style=PALETTE["muted"]); cur.add_column(style=PALETTE["value"])
-            for p in visible:
-                v = C.get(cfg, p.key)
-                cur.add_row(p.label, escape(str(v)))
-            console.print(cur)
-            choice = M.select(
-                g.title,
-                [M.Option("keep", "keep these as they are",
-                          "the figure style you already have - nothing changes",
-                          ("suggested",)),
-                 M.Option("edit", f"go through all {len(visible)} settings",
-                          "isovalues, colours, transparency, DPI, panel labels")],
-                default=0, allow_quit=False)
-            if choice == "keep":
-                continue
-
-        console.print(f"  [muted]{len(visible)} setting(s) in this step. "
-                      f"The value already in use is pre-selected - press Enter to keep "
-                      f"it.[/muted]")
-
-        for pi, p in enumerate(visible):
-            if not _relevant(p.key, cfg):     # an earlier answer in this step may have
-                continue                      # just made this one moot
-            console.print()
-            console.print(f"  [stage]step {gi + 1}.{pi + 1}[/stage]  "
-                          f"[muted]({pi + 1} of {len(visible)} in {g.title})[/muted]")
-            section, name = p.key.split(".", 1)
-            cfg[section][name] = _ask(p, cfg[section][name])
+        _summary(cfg)
+        nav = M.select(
+            "Review configuration",
+            [M.Option("done", "Done - continue with these settings",
+                      "proceed with validation and saving", ("suggested",)),
+             M.Option("jump", "Jump to a process to adjust settings",
+                      "revisit any calculation, spectroscopy, rendering, or execution step")],
+            default=0, allow_quit=False,
+        )
+        if nav != "jump":
+            break
+        proc_opts = [M.Option(str(i), f"{g.title}", g.blurb)
+                     for i, g in enumerate(P.GROUPS)
+                     if any(p.key not in skip for p in g.params)]
+        proc_opts.append(M.Option("back", "Back to review", ""))
+        pick = M.select("Which process would you like to configure?", proc_opts,
+                        default=len(proc_opts) - 1, allow_quit=False)
+        if pick and pick != "back":
+            idx = int(pick)
+            _configure_group(P.GROUPS[idx], idx, len(titles), cfg, skip)
 
     return cfg
 
@@ -468,7 +671,7 @@ def run_wizard(out_path: str = "config.yaml", start: str | None = None,
     console.print("  [muted]run it with:[/muted] [value]python -m dftfig all -c "
                   f"{out_path}[/value]")
     console.print("  [muted]or one stage at a time:[/muted] "
-                  "[value]build | opt | sp | fukui | cubes | descriptors | render | figures[/value]\n")
+                  "[value]build | opt | sp | fukui | uvvis | cubes | descriptors | ensemble | nmr | figures[/value]\n")
     return cfg
 
 
@@ -478,20 +681,20 @@ def show_params(key: str | None = None, advanced: bool = True) -> None:
     if key:
         p = P.ALL_PARAMS.get(key)
         if not p:
-            console.print(f"  [bad]no such parameter:[/bad] {key}")
+            console.print(f"  [bad]no such parameter:[/bad] {escape(key)}")
             matches = [k for k in P.ALL_PARAMS if key in k]
             if matches:
                 console.print("  [muted]did you mean:[/muted] " + ", ".join(matches))
             return
         _param_panel(p, p.default)
-        console.print(f"  [muted]default:[/muted] [value]{p.default}[/value]")
+        console.print(f"  [muted]default:[/muted] [value]{escape(_format_val(p.default))}[/value]")
         return
     for g in P.GROUPS:
         console.print()
         console.print(Rule(f"[brand]{g.title}[/brand]", style=PALETTE["brand"]))
-        console.print(f"  [muted]{g.blurb}[/muted]\n")
+        console.print(f"  [muted]{escape(g.blurb)}[/muted]\n")
         for p in g.params:
             if p.advanced and not advanced:
                 continue
             _param_panel(p, p.default)
-            console.print(f"  [muted]default:[/muted] [value]{p.default}[/value]\n")
+            console.print(f"  [muted]default:[/muted] [value]{escape(_format_val(p.default))}[/value]\n")

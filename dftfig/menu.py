@@ -11,8 +11,10 @@ import os
 import sys
 from dataclasses import dataclass
 
+from rich import box
 from rich.console import Group
 from rich.live import Live
+from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
@@ -155,7 +157,7 @@ def _classify(data: bytes) -> str:
 def _tag_text(tags) -> Text:
     t = Text()
     for tag in tags:
-        t.append(f" {tag} ", style=f"reverse {PALETTE.get(tag, PALETTE['brand'])}")
+        t.append(f"[{tag}]", style=PALETTE.get(tag, PALETTE["brand"]))
         t.append(" ")
     return t
 
@@ -172,8 +174,8 @@ def _render(title: str, subtitle: str, options: list[Option], cursor: int,
         if chosen is not None:
             line.append("[x] " if i in chosen else "[ ] ",
                         style=PALETTE["ok"] if i in chosen else PALETTE["muted"])
-        line.append("> " if here else "  ", style=PALETTE["brand"] if here else "")
-        style = PALETTE["muted"] if o.disabled else (PALETTE["brand"] if here else "")
+        line.append("▸ " if here else "  ", style=PALETTE["stage"] if here else "")
+        style = PALETTE["muted"] if o.disabled else (f"bold {PALETTE['brand']}" if here else "")
         line.append(o.label, style=style)
         if o.tags:
             line.append("  ")
@@ -188,16 +190,18 @@ def _render(title: str, subtitle: str, options: list[Option], cursor: int,
         head.append("\n" + subtitle, style=PALETTE["muted"])
     return Panel(Group(head, Text(""), body, Text(""), Text("  " + footer,
                                                            style=PALETTE["muted"])),
-                 border_style=PALETTE["brand"], expand=False)
+                 box=box.ROUNDED, border_style=PALETTE["border"], expand=False)
 
 
 # --------------------------------------------------------------------------- fallbacks
 def _numbered(title: str, options: list[Option], default: int) -> int:
     from rich.prompt import Prompt
-    console.print(f"\n  [stage]{title}[/stage]")
+    console.print(f"\n  [stage]{escape(title)}[/stage]")
     for i, o in enumerate(options, 1):
-        console.print(f"   {i:>2}. {o.label}" + (f"   [muted]{o.detail}[/muted]"
-                                                 if o.detail else ""))
+        tag_s = (" " + " ".join(f"[{PALETTE.get(t, PALETTE['brand'])}][{t}][/{PALETTE.get(t, PALETTE['brand'])}]"
+                                for t in o.tags)) if o.tags else ""
+        det_s = f"   [muted]{escape(o.detail)}[/muted]" if o.detail else ""
+        console.print(f"   {i:>2}. {escape(o.label)}{tag_s}{det_s}")
     raw = Prompt.ask("  [brand]choose[/brand]",
                      choices=[str(i) for i in range(1, len(options) + 1)],
                      default=str(default + 1), console=console)
@@ -255,14 +259,20 @@ def select_many(title: str, options, subtitle: str = "", preselected=(),
     chosen = {i for i, o in enumerate(options) if o.value in preselected}
     if not interactive_terminal():
         from rich.prompt import Prompt
-        console.print(f"\n  [stage]{title}[/stage]")
+        console.print(f"\n  [stage]{escape(title)}[/stage]")
         for i, o in enumerate(options, 1):
-            console.print(f"   {i:>2}. {o.label}")
-        raw = Prompt.ask("  [brand]choose (comma-separated numbers)[/brand]",
-                         default=",".join(str(i + 1) for i in sorted(chosen)),
-                         console=console)
-        idx = [int(x) - 1 for x in raw.replace(" ", "").split(",") if x.isdigit()]
-        return [options[i].value for i in idx if 0 <= i < len(options)]
+            tag_s = (" " + " ".join(f"[{PALETTE.get(t, PALETTE['brand'])}][{t}][/{PALETTE.get(t, PALETTE['brand'])}]"
+                                    for t in o.tags)) if o.tags else ""
+            console.print(f"   {i:>2}. {escape(o.label)}{tag_s}")
+        while True:
+            raw = Prompt.ask("  [brand]choose (comma-separated numbers)[/brand]",
+                             default=",".join(str(i + 1) for i in sorted(chosen)),
+                             console=console)
+            idx = [int(x) - 1 for x in raw.replace(" ", "").split(",") if x.isdigit()]
+            picked = [options[i].value for i in idx if 0 <= i < len(options)]
+            if picked or allow_empty:
+                return picked
+            console.print("  [bad]pick at least one[/bad]")
 
     cursor = 0
     foot = ("up/down move   space toggle   enter accept"

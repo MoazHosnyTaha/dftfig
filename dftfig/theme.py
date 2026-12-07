@@ -1,31 +1,70 @@
 """Colour theme and console helpers shared by the whole pipeline."""
 from __future__ import annotations
 
+import os
+
+from rich import box
 from rich.console import Console
 from rich.theme import Theme
 
-#: Palette used for every panel, table and prompt in the wizard.
-#: Change these six entries to restyle the whole interface at once.
-PALETTE = {
-    "brand":    "bold #7C4DFF",   # headings / pipeline name
-    "ok":       "bold #00C853",   # success, converged, "recommended"
-    "warn":     "bold #FFAB00",   # caution, cost warnings
-    "bad":      "bold #FF5252",   # errors, imaginary frequencies
-    "info":     "#4FC3F7",        # parameter help text
-    "muted":    "#90A4AE",        # units, defaults, secondary notes
-    "value":    "bold #FFD740",   # current/chosen values
-    "paper":    "bold #FF80AB",   # reserved
-    "stage":    "bold #26C6DA",   # pipeline stage banners
-    "suggested": "bold #00C853",  # the choice to take if you have no reason not to
-    "cheap":    "bold #FFAB00",   # the choice that costs least, not the one to publish
+#: Low-glare, eye-friendly palettes legible on both dark and light terminals.
+#: Override with DFTFIG_THEME=calm|high-contrast|mono.
+PALETTES = {
+    "calm": {
+        "brand":     "bold #5E81AC",   # calm Nordic steel-blue
+        "ok":        "bold #3D9970",   # soft sage green
+        "warn":      "bold #C88A2E",   # warm ochre (readable on dark & light)
+        "bad":       "bold #C95B5B",   # muted coral red
+        "info":      "#6E9BC5",        # soft slate-sky
+        "muted":     "#7B8894",        # soft cool grey
+        "value":     "bold #4A9E9E",   # calm seafoam teal
+        "paper":     "bold #9E7BB5",   # soft lavender
+        "stage":     "bold #2E8B8B",   # deep teal for stage headings
+        "suggested": "bold #3D9970",   # recommended choice
+        "cheap":     "bold #C88A2E",   # fast / low-cost choice
+        "border":    "#5C6A75",        # subtle panel border
+    },
+    "high-contrast": {
+        "brand":     "bold #7C4DFF",
+        "ok":        "bold #00C853",
+        "warn":      "bold #FFAB00",
+        "bad":       "bold #FF5252",
+        "info":      "#4FC3F7",
+        "muted":     "#90A4AE",
+        "value":     "bold #FFD740",
+        "paper":     "bold #FF80AB",
+        "stage":     "bold #26C6DA",
+        "suggested": "bold #00C853",
+        "cheap":     "bold #FFAB00",
+        "border":    "#607D8B",
+    },
+    "mono": {
+        "brand":     "bold",
+        "ok":        "bold",
+        "warn":      "bold",
+        "bad":       "bold reverse",
+        "info":      "dim",
+        "muted":     "dim",
+        "value":     "bold",
+        "paper":     "dim",
+        "stage":     "bold",
+        "suggested": "bold",
+        "cheap":     "dim",
+        "border":    "dim",
+    },
 }
 
-THEME = Theme({
-    "brand": PALETTE["brand"], "ok": PALETTE["ok"], "warn": PALETTE["warn"],
-    "bad": PALETTE["bad"], "info": PALETTE["info"], "muted": PALETTE["muted"],
-    "value": PALETTE["value"], "paper": PALETTE["paper"], "stage": PALETTE["stage"],
-    "suggested": PALETTE["suggested"], "cheap": PALETTE["cheap"],
-})
+
+def load_palette(name: str | None = None) -> dict[str, str]:
+    """Return a copy of the named palette (defaults to DFTFIG_THEME or 'calm')."""
+    key = (name or os.environ.get("DFTFIG_THEME") or "calm").strip().lower()
+    return dict(PALETTES.get(key, PALETTES["calm"]))
+
+
+#: Palette used for every panel, table and prompt in the wizard.
+PALETTE = load_palette()
+
+THEME = Theme(dict(PALETTE))
 
 console = Console(theme=THEME, highlight=False)
 
@@ -36,7 +75,7 @@ def banner(text: str, subtitle: str = "") -> None:
     body = f"[stage]{text}[/stage]"
     if subtitle:
         body += f"\n[muted]{subtitle}[/muted]"
-    console.print(Panel(body, border_style=PALETTE["stage"], expand=False))
+    console.print(Panel(body, box=box.ROUNDED, border_style=PALETTE["border"], expand=False))
 
 
 def ok(msg: str) -> None:
