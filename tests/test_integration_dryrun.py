@@ -240,10 +240,12 @@ def test_run_job_reports_a_missing_orca_when_not_in_dry_run(make_cfg, tmp_path):
 
 def test_a_finished_job_is_reused_rather_than_rerun(make_cfg, fixtures, tmp_path):
     """execution.resume is what makes an interrupted overnight batch cheap to restart."""
+    from dftfig import parsers
     cfg = make_cfg(**{"execution.dry_run": False, "execution.resume": True})
     inp = tmp_path / "ANIL_water_opt.inp"
-    inp.write_text("! B3LYP\n")
-    inp.with_suffix(".out").write_text((fixtures / "ANIL_water_opt.out").read_text())
+    out_text = (fixtures / "ANIL_water_opt.out").read_text()
+    inp.write_text(parsers.input_keyword_line(out_text) + "\n%freq  Temp 298.15  end\n")
+    inp.with_suffix(".out").write_text(out_text)
     res = runner.run_job(cfg, inp, "reuse")
     assert res["ok"] and res["reused"]
     assert res["wall_s"] == pytest.approx(362.139)

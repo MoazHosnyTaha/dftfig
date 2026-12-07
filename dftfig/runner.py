@@ -132,33 +132,91 @@ def _set_pal(inp: Path, nprocs: int) -> None:
 def _keyword_line_of(path: Path) -> str | None:
     """The ORCA '!' line, read from an input file or from its echo in an output."""
     try:
-        text = path.read_text(errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+    if "INPUT FILE" in text:
+        kw = parsers.input_keyword_line(text)
+        return " ".join(kw.split()) if kw else None
+    parts = []
     for raw in text.splitlines():
         line = raw.strip()
-        # ORCA echoes the input into the output as "|  1> ! B3LYP ...".
-        if line.startswith("|") and ">" in line:
-            line = line.split(">", 1)[1].strip()
         if line.startswith("!"):
-            return " ".join(line.split())
-        if line.startswith("*") or line.lower().startswith("%coords"):
+            parts.append(line.lstrip("!").strip())
+        elif line.startswith("*") or line.lower().startswith("%coords"):
             break            # past the keyword block
-    return None
+    if not parts:
+        return None
+    return "! " + " ".join(" ".join(p.split()) for p in parts if p)
+
+
+def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
+    """Chemistry-affecting %blocks (%cpcm, %tddft, %eprnmr, %freq, %plots), normalized."""
+    if from_output:
+        if "INPUT FILE" not in text:
+            return {}
+        block_text = text.split("INPUT FILE", 1)[1].split("****END OF INPUT****", 1)[0]
+        lines = [raw.split(">", 1)[1].strip() if raw.lstrip().startswith("|") and ">" in raw
+                 else raw.strip() for raw in block_text.splitlines()]
+    else:
+        lines = [raw.strip() for raw in text.splitlines()]
+
+    wanted = ("%cpcm", "%tddft", "%eprnmr", "%freq", "%plots")
+    found: dict[str, str] = {}
+    cur_name: str | None = None
+    cur_lines: list[str] = []
+    for line in lines:
+        low = line.lower()
+        if cur_name is None:
+            for key in wanted:
+                if low.startswith(key) and (len(low) == len(key) or low[len(key)].isspace()):
+                    norm = " ".join(line.split())
+                    if low.endswith(" end") or low == f"{key} end":
+                        found[key] = norm
+                    else:
+                        cur_name = key
+                        cur_lines = [norm]
+                    break
+        else:
+            cur_lines.append(" ".join(line.split()))
+            if low == "end" or low.endswith(" end"):
+                found[cur_name] = " | ".join(cur_lines)
+                cur_name = None
+                cur_lines = []
+    return found
 
 
 def _keywords_changed(inp: Path, out: Path) -> tuple[str, str] | None:
     """(old, new) when a finished output was produced at a different level of theory.
 
     `resume` reuses any job that terminated normally, which is right for an interrupted
-    run and wrong after the functional or basis is changed: the numbers would stay at
-    the old level while the figure footnote claims the new one. Only the keyword line is
-    compared, so a change in process count still resumes.
+    run and wrong after the functional, basis, solvation or spectral block is changed: the
+    numbers would stay at the old level while the figure footnote claims the new one.
+    Process count (%pal) and memory (%maxcore) are excluded so a core-count change still
+    resumes.
     """
     want, have = _keyword_line_of(inp), _keyword_line_of(out)
-    if want is None or have is None or want == have:
+    if want is None or have is None:
         return None
-    return have, want
+    if want != have:
+        return have, want
+    try:
+        inp_txt = inp.read_text(encoding="utf-8", errors="replace")
+        out_txt = out.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    if "INPUT FILE" not in out_txt:
+        return None
+    want_b = _significant_blocks(inp_txt, from_output=False)
+    have_b = _significant_blocks(out_txt, from_output=True)
+    if want_b != have_b:
+        changed_keys = sorted(set(want_b) | set(have_b))
+        old_s = "; ".join(f"{k}: {have_b.get(k, '(none)')}" for k in changed_keys
+                          if want_b.get(k) != have_b.get(k))
+        new_s = "; ".join(f"{k}: {want_b.get(k, '(none)')}" for k in changed_keys
+                          if want_b.get(k) != have_b.get(k))
+        return old_s, new_s
+    return None
 
 
 def run_job(cfg: dict, inp: Path, label: str = "") -> JobResult:
@@ -316,6 +374,9 @@ def run_many(cfg: dict, jobs: list[tuple[Path, str]]) -> list[JobResult]:
                         _interrupt(ex, futs)
                         raise
         except KeyboardInterrupt:
+            n = stop_all()
+            if n:
+                warn(f"terminated {n} running ORCA process(es)")
             progress.stop()
             _cancel_notice(results, len(jobs))
             raise

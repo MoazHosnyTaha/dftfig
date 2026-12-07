@@ -31,6 +31,8 @@ CITATIONS = {
         'Barone V, Cossi M (1998) Quantum Calculation of Molecular Energies and Energy Gradients in Solution by a Conductor Solvent Model. The Journal of Physical Chemistry A 102:1995-2001. https://doi.org/10.1021/jp9716997'),
     'najibi2018': (
         'Najibi A, Goerigk L (2018) The Nonlocal Kernel in van der Waals Density Functionals as an Additive Correction: An Extensive Analysis with Special Emphasis on the B97M-V and ωB97M-V Approaches. Journal of Chemical Theory and Computation 14:5725-5738. https://doi.org/10.1021/acs.jctc.8b00842'),
+    'najibi2020': (
+        'Najibi A, Goerigk L (2020) DFT-D4 Counterparts of Leading Meta-Generalized-Gradient Approximation and Hybrid Density Functionals for Energetics and Geometries. Journal of Computational Chemistry 41:2562-2576. https://doi.org/10.1002/jcc.26411'),
     'caldeweyher2019': (
         'Caldeweyher E, Ehlert S, Hansen A, Neugebauer H, Spicher S, Bannwarth C, et al. (2019) A generally applicable atomic-charge dependent London dispersion correction. The Journal of Chemical Physics 150:154122. https://doi.org/10.1063/1.5090222'),
     'wildman1999': (

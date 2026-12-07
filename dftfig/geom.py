@@ -11,18 +11,31 @@ from .theme import ok, step, warn
 PERIODIC = Chem.GetPeriodicTable()
 
 
-def build_conformer(name: str, smiles: str, cfg: dict) -> Chem.Mol:
-    """Embed conformers, force-field optimize, and return the mol with the best one first."""
-    mol = Chem.MolFromSmiles(smiles)
-    if mol is None:
-        raise ValueError(f"{name}: RDKit cannot parse the SMILES {smiles!r}")
-    mol = Chem.AddHs(mol)
+def build_conformer(name: str, smiles: str, cfg: dict,
+                    mol: Chem.Mol | None = None) -> Chem.Mol:
+    """Embed conformers, force-field optimize, and return the mol with the best one first.
+
+    When ``mol`` is supplied (with explicit hydrogens), conformers are embedded directly on
+    a copy of it so the input atom order is preserved across stages.
+    """
+    if mol is not None:
+        mol = Chem.Mol(mol)
+        mol.RemoveAllConformers()
+    else:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            raise ValueError(f"{name}: RDKit cannot parse the SMILES {smiles!r}")
+        mol = Chem.AddHs(mol)
 
     ps = AllChem.ETKDGv3()
     ps.randomSeed = int(cfg["conformers"]["random_seed"])
     ps.pruneRmsThresh = float(cfg["conformers"]["prune_rms"])
     ps.useSmallRingTorsions = True
-    cids = AllChem.EmbedMultipleConfs(mol, numConfs=int(cfg["conformers"]["n_confs"]), params=ps)
+    n_confs = int(cfg["conformers"]["n_confs"])
+    cids = AllChem.EmbedMultipleConfs(mol, numConfs=n_confs, params=ps)
+    if not cids:
+        ps.useRandomCoords = True
+        cids = AllChem.EmbedMultipleConfs(mol, numConfs=n_confs, params=ps)
     if not cids:
         raise RuntimeError(f"{name}: conformer embedding produced nothing")
 
@@ -38,12 +51,19 @@ def build_conformer(name: str, smiles: str, cfg: dict) -> Chem.Mol:
     else:
         res = AllChem.UFFOptimizeMoleculeConfs(mol, maxIters=maxit)
 
-    energies = [(e, cid) for cid, (conv, e) in zip(cids, res)]
+    # Filter out force-field setup failures (conv == -1, which report energy 0.0 and would
+    # otherwise outrank valid strained conformers), and prefer converged (conv == 0).
+    valid = [(conv, e, cid) for cid, (conv, e) in zip(cids, res) if conv != -1]
     n_unconv = sum(1 for conv, _ in res if conv != 0)
     if n_unconv:
         warn(f"{name}: {n_unconv}/{len(res)} conformers did not converge at the force-field level")
-    energies.sort()
-    best_e, best_cid = energies[0]
+    if valid:
+        converged = [x for x in valid if x[0] == 0]
+        pool = converged if converged else valid
+        pool.sort(key=lambda x: x[1])
+        _, best_e, best_cid = pool[0]
+    else:
+        best_e, best_cid = float("nan"), cids[0]
     step(f"{name}: {len(cids)} conformers, best force-field energy {best_e:.3f} kcal/mol")
 
     out = Chem.Mol(mol)
@@ -123,7 +143,8 @@ def build_all(cfg: dict, specs: dict) -> dict:
             step(f"{name}: 3D geometry taken from the input file ({spec.n_atoms} atoms)")
             continue
 
-        mol = build_conformer(name, spec.smiles or Chem.MolToSmiles(Chem.RemoveHs(spec.mol)), cfg)
+        mol = build_conformer(name, spec.smiles or Chem.MolToSmiles(Chem.RemoveHs(spec.mol)),
+                              cfg, mol=spec.mol)
         if mol.GetNumAtoms() != spec.mol.GetNumAtoms():
             warn(f"{name}: conformer has {mol.GetNumAtoms()} atoms vs {spec.mol.GetNumAtoms()} "
                  "in the source - using the conformer, atom indices follow it")

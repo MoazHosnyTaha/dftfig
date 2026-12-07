@@ -120,10 +120,12 @@ def place(points_pt: np.ndarray, sizes_pt: list[tuple[float, float]], marker_rad
     straddling (weak preference).
     """
     n = len(points_pt)
-    fixed = [b.inflated(PAD) for b in (fixed or [])]
+    # Keep fixed/marker boxes un-inflated here because hit() inflates `box` by PAD once;
+    # inflating both sides doubled the exclusion zone to 2*PAD (4 pt) and made RADII[0]=3 pt unreachable.
+    fixed = list(fixed or [])
     vlines = vlines_pt or []
     pts = [(float(x), float(y)) for x, y in points_pt]
-    markers = [Box(x - r, y - r, x + r, y + r).inflated(PAD) for (x, y), r in zip(pts, marker_radius_pt)]
+    markers = [Box(x - r, y - r, x + r, y + r) for (x, y), r in zip(pts, marker_radius_pt)]
 
     # Most crowded first: the points with the fewest free directions choose before the rest.
     def crowd(i):

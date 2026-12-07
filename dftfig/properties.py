@@ -64,14 +64,24 @@ MPO_LABELS = {
 
 def cns_mpo(clogP: float, clogD: float, MW: float, TPSA: float, HBD: float,
             pKa_basic: float) -> dict:
-    """CNS MPO: six desirability terms summed to a 0-6 score, plus the breakdown."""
+    """CNS MPO: six desirability terms summed to a 0-6 score, plus the breakdown.
+
+    Per Wager et al. (2010), the basic pKa term penalizes excessively basic centres
+    (<= 8 -> 1.0, >= 10 -> 0.0); a neutral or acidic compound with no basic centre
+    therefore receives d_pKa = 1.0 rather than 0.0.
+    """
     vals = {"clogP": clogP, "clogD": clogD, "MW": MW, "TPSA": TPSA,
             "HBD": HBD, "pKa": pKa_basic}
     terms = {}
     for k, f in MPO_FUNCTIONS.items():
         v = vals[k]
-        terms[k] = float("nan") if v is None or (isinstance(v, float) and np.isnan(v)) else f(float(v))
-    score = float(np.nansum(list(terms.values())))
+        missing = v is None or (isinstance(v, float) and np.isnan(v))
+        if missing:
+            terms[k] = 1.0 if k == "pKa" else float("nan")
+        else:
+            terms[k] = f(float(v))
+    core_present = any(not np.isnan(terms[k]) for k in ("clogP", "clogD", "MW", "TPSA", "HBD"))
+    score = float(np.nansum(list(terms.values()))) if core_present else float("nan")
     return {"cns_mpo": score, **{f"d_{k}": v for k, v in terms.items()}}
 
 

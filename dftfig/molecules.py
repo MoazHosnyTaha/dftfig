@@ -105,7 +105,7 @@ def _multiplicity_for(mol: Chem.Mol, charge: int, cfg: dict, name: str) -> tuple
     auto = lowest_multiplicity(ne)
     if cfg["molecules"]["multiplicity_mode"] == "fixed":
         m = int(cfg["molecules"]["multiplicity"])
-        if (ne % 2 == 0) != (m % 2 == 1):
+        if m < 1 or (ne % 2 == 0) != (m % 2 == 1):
             raise ValueError(
                 f"{name}: multiplicity {m} is impossible for {ne} electrons. "
                 f"An even electron count needs an odd multiplicity (1, 3, 5...) and an odd "
@@ -364,6 +364,10 @@ def count(cfg: dict) -> int:
         # An explicit subset decides the count on its own; the cost estimate has to match
         # what the run will do, not how many files are in the folder.
         n = len(wanted)
+    elif source == "auto":
+        from . import inputs
+        d = Path(cfg["molecules"]["sdf_dir"]).expanduser()
+        n = len(inputs.find_files(d)) if d.exists() else 0
     elif source == "sdf":
         d = Path(cfg["molecules"]["sdf_dir"]).expanduser()
         n = len(sorted(d.glob(cfg["molecules"]["sdf_pattern"]))) if d.exists() else 0

@@ -117,18 +117,18 @@ def _preamble(cfg: dict) -> list[str]:
 def _load_molecule(cfg: dict, xyz: Path, obj: str = "mol") -> list[str]:
     r = cfg["render"]
     lines = [
-        f'cmd.load("{xyz.name}", "{obj}")',
-        f'cmd.hide("everything", "{obj}")',
-        f'cmd.show("sticks", "{obj}")',
-        f'cmd.show("spheres", "{obj}")',
-        f'cmd.color("grey30", "{obj} and elem C")',
-        f'cmd.color("white", "{obj} and elem H")',
-        f'cmd.color("tv_blue", "{obj} and elem N")',
-        f'cmd.color("firebrick", "{obj} and elem O")',
-        f'cmd.color("green", "{obj} and elem Cl")',
+        f"cmd.load({xyz.name!r}, {obj!r})",
+        f"cmd.hide('everything', {obj!r})",
+        f"cmd.show('sticks', {obj!r})",
+        f"cmd.show('spheres', {obj!r})",
+        f"cmd.color('grey30', {f'{obj} and elem C'!r})",
+        f"cmd.color('white', {f'{obj} and elem H'!r})",
+        f"cmd.color('tv_blue', {f'{obj} and elem N'!r})",
+        f"cmd.color('firebrick', {f'{obj} and elem O'!r})",
+        f"cmd.color('green', {f'{obj} and elem Cl'!r})",
     ]
     if not r["show_hydrogens"]:
-        lines.append(f'cmd.hide("everything", "{obj} and elem H")')
+        lines.append(f"cmd.hide('everything', {f'{obj} and elem H'!r})")
     return lines
 
 
@@ -172,20 +172,31 @@ def _orient(cfg: dict, obj: str = "mol",
 def _png(cfg: dict, out: Path) -> list[str]:
     r = cfg["render"]
     w, h = int(r["width"]), int(r["height"])
-    if r["ray_trace"]:
-        return [f'cmd.png("{out.name}", width={w}, height={h}, dpi=300, ray=1)']
-    return [f'cmd.png("{out.name}", width={w}, height={h}, dpi=300, ray=0)']
+    ray = 1 if r["ray_trace"] else 0
+    return [f"cmd.png({out.name!r}, width={w}, height={h}, dpi=300, ray={ray})"]
 
 
 def _labels(cfg: dict, obj: str = "mol") -> list[str]:
     raw = str(cfg["render"]["label_atoms"]).strip()
     if not raw:
         return []
-    idx = [s.strip() for s in raw.split(",") if s.strip().isdigit()]
+    idx = [s.strip() for s in raw.split(",") if s.strip().isascii() and s.strip().isdigit()]
     if not idx:
         return []
     sel = "+".join(idx)
-    return [f'cmd.label("{obj} and index {sel}", "\'%s%s\' % (elem, rank+1)")']
+    return [f"cmd.label({f'{obj} and index {sel}'!r}, \"'%s%s' % (elem, rank+1)\")"]
+
+
+def _render_cached(cfg: dict, script: Path, script_text: str, out: Path, label: str) -> Path | None:
+    """Reuse ``out`` on resume only when the exact .pml script is unchanged."""
+    if cfg["execution"]["resume"] and out.exists() and script.exists():
+        try:
+            if script.read_text(encoding="utf-8") == script_text:
+                return out
+        except OSError:
+            pass
+    script.write_text(script_text, encoding="utf-8")
+    return out if _run_pymol(cfg, script, out, label) else None
 
 
 def render_geometry(cfg: dict, name: str, solvent: str, view_rotation=None) -> Path | None:
@@ -198,14 +209,11 @@ def render_geometry(cfg: dict, name: str, solvent: str, view_rotation=None) -> P
     if not xyz.exists():
         warn(f"{name}/{solvent}: no optimized geometry to render")
         return None
-    if out.exists() and cfg["execution"]["resume"]:
-        return out
 
     s = _preamble(cfg) + _load_molecule(cfg, xyz) + _labels(cfg)
     s += _orient(cfg, "mol", view_rotation) + _png(cfg, out)
     script = work / f"render_geom_{name}.pml"
-    script.write_text("\n".join(s) + "\n")
-    return out if _run_pymol(cfg, script, out, f"{name} geometry") else None
+    return _render_cached(cfg, script, "\n".join(s) + "\n", out, f"{name} geometry")
 
 
 def render_orbital(cfg: dict, name: str, solvent: str, which: str,
@@ -218,27 +226,26 @@ def render_orbital(cfg: dict, name: str, solvent: str, which: str,
     if not cube.exists():
         warn(f"{name}/{solvent}: {cube.name} missing")
         return None
-    if out.exists() and cfg["execution"]["resume"]:
-        return out
 
-    pos, neg = [c.strip() for c in str(cfg["render"]["orbital_colors"]).split(",")][:2]
+    parts = [c.strip() for c in str(cfg["render"]["orbital_colors"]).split(",") if c.strip()]
+    pos = parts[0] if len(parts) >= 1 else "blue"
+    neg = parts[1] if len(parts) >= 2 else "red"
     iso = float(cfg["render"]["orbital_isovalue"])
     s = _preamble(cfg)
     if xyz.exists():
         s += _load_molecule(cfg, xyz)
     s += [
-        f'cmd.load("{cube.name}", "orb")',
-        f'cmd.isosurface("orb_p", "orb", {iso})',
-        f'cmd.isosurface("orb_n", "orb", {-iso})',
-        f'cmd.color("{pos}", "orb_p")',
-        f'cmd.color("{neg}", "orb_n")',
-        'cmd.set("transparency", 0.15, "orb_p")',
-        'cmd.set("transparency", 0.15, "orb_n")',
+        f"cmd.load({cube.name!r}, 'orb')",
+        f"cmd.isosurface('orb_p', 'orb', {iso})",
+        f"cmd.isosurface('orb_n', 'orb', {-iso})",
+        f"cmd.color({pos!r}, 'orb_p')",
+        f"cmd.color({neg!r}, 'orb_n')",
+        "cmd.set('transparency', 0.15, 'orb_p')",
+        "cmd.set('transparency', 0.15, 'orb_n')",
     ]
     s += _orient(cfg, "mol" if xyz.exists() else "orb_p", view_rotation) + _png(cfg, out)
     script = work / f"render_{which}_{name}.pml"
-    script.write_text("\n".join(s) + "\n")
-    return out if _run_pymol(cfg, script, out, f"{name} {which.upper()}") else None
+    return _render_cached(cfg, script, "\n".join(s) + "\n", out, f"{name} {which.upper()}")
 
 
 def render_mep(cfg: dict, name: str, solvent: str,
@@ -252,8 +259,6 @@ def render_mep(cfg: dict, name: str, solvent: str,
     if not (dens.exists() and esp.exists()):
         warn(f"{name}/{solvent}: need both eldens.cube and esp.cube for the MEP")
         return None
-    if out.exists() and cfg["execution"]["resume"]:
-        return out
 
     if vrange is None:
         vrange = float(cfg["render"]["esp_range"])
@@ -266,27 +271,26 @@ def render_mep(cfg: dict, name: str, solvent: str,
         lo_v, hi_v = -float(vrange), float(vrange)
     stops, colors = ESP_PALETTES[cfg["render"]["esp_palette"]]
     vals = [f"{lo_v + (s + 1.0) * 0.5 * (hi_v - lo_v):.6f}" for s in stops]
-    cols = ", ".join(f'"{c}"' for c in colors)
+    cols = ", ".join(repr(c) for c in colors)
     iso = float(cfg["render"]["density_isovalue"])
     transp = float(cfg["render"]["surface_transparency"])
 
     s = _preamble(cfg)
     if xyz.exists():
         s += _load_molecule(cfg, xyz)
-        s += ['cmd.set("stick_radius", 0.07)', 'cmd.set("sphere_scale", 0.12)']
+        s += ["cmd.set('stick_radius', 0.07)", "cmd.set('sphere_scale', 0.12)"]
     s += [
-        f'cmd.load("{dens.name}", "dens")',
-        f'cmd.load("{esp.name}", "esppot")',
-        f'cmd.isosurface("surf", "dens", {iso})',
-        f'cmd.ramp_new("espramp", "esppot", [{", ".join(vals)}], [{cols}])',
-        'cmd.set("surface_color", "espramp", "surf")',
-        f'cmd.set("transparency", {transp}, "surf")',
-        'cmd.disable("espramp")',
+        f"cmd.load({dens.name!r}, 'dens')",
+        f"cmd.load({esp.name!r}, 'esppot')",
+        f"cmd.isosurface('surf', 'dens', {iso})",
+        f"cmd.ramp_new('espramp', 'esppot', [{', '.join(vals)}], [{cols}])",
+        "cmd.set('surface_color', 'espramp', 'surf')",
+        f"cmd.set('transparency', {transp}, 'surf')",
+        "cmd.disable('espramp')",
     ]
     s += _orient(cfg, "mol" if xyz.exists() else "surf", view_rotation) + _png(cfg, out)
     script = work / f"render_mep_{name}.pml"
-    script.write_text("\n".join(s) + "\n")
-    return out if _run_pymol(cfg, script, out, f"{name} electrostatic potential") else None
+    return _render_cached(cfg, script, "\n".join(s) + "\n", out, f"{name} electrostatic potential")
 
 
 def render_mlp(cfg: dict, name: str, pdb: Path, lo: float, hi: float,
@@ -294,8 +298,6 @@ def render_mlp(cfg: dict, name: str, pdb: Path, lo: float, hi: float,
     """Molecular surface coloured by per-atom lipophilicity held in the B-factor column."""
     work = Path(pdb).parent
     out = work / f"render_mlp_{name}.png"
-    if out.exists() and cfg["execution"]["resume"]:
-        return out
     colors = MLP_PALETTES[cfg["figures"]["mlp_palette"]]
     ramp = "_".join(colors)
     transp = float(cfg["figures"]["mlp_transparency"])
@@ -306,28 +308,27 @@ def render_mlp(cfg: dict, name: str, pdb: Path, lo: float, hi: float,
     # representation of an object, so a single object would ramp the sticks as well and
     # lose the element colours that make the panel readable.
     s = _preamble(cfg) + [
-        f'cmd.load("{name_pdb}", "surf")',
-        'cmd.hide("everything", "surf")',
-        'cmd.show("surface", "surf")',
-        f'cmd.spectrum("b", "{ramp}", "surf", minimum={lo:.4f}, maximum={hi:.4f})',
-        f'cmd.set("transparency", {transp}, "surf")',
+        f"cmd.load({name_pdb!r}, 'surf')",
+        "cmd.hide('everything', 'surf')",
+        "cmd.show('surface', 'surf')",
+        f"cmd.spectrum('b', {ramp!r}, 'surf', minimum={lo:.4f}, maximum={hi:.4f})",
+        f"cmd.set('transparency', {transp}, 'surf')",
     ]
     if show_struct:
         s += [
-            f'cmd.load("{name_pdb}", "mol")',
-            'cmd.hide("everything", "mol")',
-            'cmd.show("sticks", "mol")',
-            'cmd.set("stick_radius", 0.07, "mol")',
-            'cmd.color("grey25", "mol and elem C")',
-            'cmd.color("grey60", "mol and elem H")',
-            'cmd.color("tv_blue", "mol and elem N")',
-            'cmd.color("firebrick", "mol and elem O")',
-            'cmd.color("green", "mol and elem Cl")',
+            f"cmd.load({name_pdb!r}, 'mol')",
+            "cmd.hide('everything', 'mol')",
+            "cmd.show('sticks', 'mol')",
+            "cmd.set('stick_radius', 0.07, 'mol')",
+            "cmd.color('grey25', 'mol and elem C')",
+            "cmd.color('grey60', 'mol and elem H')",
+            "cmd.color('tv_blue', 'mol and elem N')",
+            "cmd.color('firebrick', 'mol and elem O')",
+            "cmd.color('green', 'mol and elem Cl')",
         ]
     s += _orient(cfg, "surf", view_rotation) + _png(cfg, out)
     script = work / f"render_mlp_{name}.pml"
-    script.write_text("\n".join(s) + "\n")
-    return out if _run_pymol(cfg, script, out, f"{name} lipophilicity surface") else None
+    return _render_cached(cfg, script, "\n".join(s) + "\n", out, f"{name} lipophilicity surface")
 
 
 def write_sp_geometry(cfg: dict, name: str, solvent: str) -> Path | None:

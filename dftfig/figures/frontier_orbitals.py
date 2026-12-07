@@ -158,7 +158,8 @@ def build(ctx: FigureContext) -> list:
             # A few tens of wavenumbers on a methyl or hydroxyl rotor is a flat coordinate,
             # not a reaction saddle. Calling it "NOT A MINIMUM" in red overstates it.
             lo = e.get("lowest_freq")
-            txt = ("flat mode " + (f"{float(lo):.0f} cm$^{{-1}}$" if lo else "")
+            has_lo = lo is not None and not pd.isna(lo)
+            txt = ("flat mode " + (f"{float(lo):.0f} cm$^{{-1}}$" if has_lo else "")
                    + " - free internal rotation")
             cell_caption(fig, ax, txt, size=7, color="#C77800")
         elif suspect:
@@ -224,9 +225,12 @@ def build(ctx: FigureContext) -> list:
     cax.imshow(grad, aspect="auto", cmap=ctx.esp_colormap(),
                extent=(vrange[0], vrange[1], 0, 1))
     cax.set_yticks([])
-    ticks = np.linspace(vrange[0], vrange[1], 5)
-    cax.set_xticks(ticks)
-    cax.set_xticklabels([f"{t:+.3f}" for t in ticks])
+    if per_panel_range:
+        cax.set_xticks([])
+    else:
+        ticks = np.linspace(vrange[0], vrange[1], 5)
+        cax.set_xticks(ticks)
+        cax.set_xticklabels([f"{t:+.3f}" for t in ticks])
     cax.set_xlabel(cbar_label, fontsize=7, labelpad=1)
     for s in ("top", "right", "left"):
         cax.spines[s].set_visible(False)

@@ -62,7 +62,7 @@ def write_pdb_with_bfactors(name: str, symbols: list[str], coords, values,
         counts[sym] = counts.get(sym, 0) + 1
         aname = f"{sym}{counts[sym]}"[:4]
         lines.append(
-            f"HETATM{i:5d} {aname:<4s}LIG A   1    "
+            f"HETATM{i:5d} {aname:<4s} LIG A   1    "
             f"{x:8.3f}{y:8.3f}{z:8.3f}  1.00{v:6.2f}          {sym:>2s}"
         )
     lines.append("END")

@@ -46,12 +46,31 @@ def common_core(mols: dict) -> dict[str, tuple[int, ...]]:
     from rdkit import Chem
     from rdkit.Chem import rdFMCS
 
+    from .molecules import heavy_atom_mol
+
     names = list(mols)
     if len(names) < 2:
         return {}
+    # Match on heavy atoms first so floppy hydrogens do not distort a scaffold alignment;
+    # fall back to all atoms only when the heavy-atom core has fewer than MIN_CORE_ATOMS
+    # (e.g. tiny single-heavy-atom methyl compounds).
+    heavy_mols = {}
+    heavy_to_orig = {}
+    for name in names:
+        m = mols[name]
+        heavy_mols[name] = heavy_atom_mol(m)
+        heavy_to_orig[name] = [a.GetIdx() for a in m.GetAtoms() if a.GetAtomicNum() > 1]
+
+    use_heavy = True
     try:
-        res = rdFMCS.FindMCS([mols[n] for n in names], timeout=20,
+        res = rdFMCS.FindMCS([heavy_mols[n] for n in names], timeout=20,
                              ringMatchesRingOnly=True, completeRingsOnly=True)
+        if not res.canceled and res.numAtoms < MIN_CORE_ATOMS:
+            res_all = rdFMCS.FindMCS([mols[n] for n in names], timeout=20,
+                                     ringMatchesRingOnly=True, completeRingsOnly=True)
+            if not res_all.canceled and res_all.numAtoms >= MIN_CORE_ATOMS:
+                res = res_all
+                use_heavy = False
     except Exception as exc:                     # pragma: no cover - RDKit internals
         warn(f"maximum common substructure search failed ({exc})")
         return {}
@@ -63,12 +82,16 @@ def common_core(mols: dict) -> dict[str, tuple[int, ...]]:
     patt = Chem.MolFromSmarts(res.smartsString)
     cores = {}
     for name in names:
-        match = mols[name].GetSubstructMatch(patt)
+        target = heavy_mols[name] if use_heavy else mols[name]
+        match = target.GetSubstructMatch(patt)
         if not match:
             warn(f"{name}: does not contain the common core - falling back to its own "
                  "principal axes")
             return {}
-        cores[name] = tuple(match)
+        if use_heavy and len(heavy_to_orig[name]) == heavy_mols[name].GetNumAtoms():
+            cores[name] = tuple(heavy_to_orig[name][i] for i in match)
+        else:
+            cores[name] = tuple(match)
     if res.numAtoms < MIN_CORE_ATOMS:
         warn(f"the common core is only {res.numAtoms} atom(s), too few to define an "
              "orientation - falling back to per-molecule principal axes")

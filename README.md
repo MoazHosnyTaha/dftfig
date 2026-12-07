@@ -34,7 +34,7 @@ cd dftfig
 open-source PyMOL build:
 
 ```bash
-conda env create -f environment.yml   # Python 3.11, RDKit, PyMOL, matplotlib, cclib
+conda env create -f environment.yml   # Python 3.11, RDKit, PyMOL, matplotlib, MORFEUS
 conda activate dftfig
 pip install -e .                      # puts the `dft` command on your PATH
 ```
@@ -223,12 +223,15 @@ dft report         write runs/report.docx (or --format md): methods paragraph, t
 
 Figures are plugins. Drop a `.py` file into `./dft_figures` declaring `NAME`, `TITLE`,
 `REQUIRES` and `build(ctx)`, and it appears in `figures.which` — no install, no edit to
-dftfig. The four built-ins are the reference implementations;
+dftfig. The seven built-ins are the reference implementations;
 [examples/fukui_bars](examples/fukui_bars/) is a complete one in 59 lines.
 
 ## Known limits
 
-Closed-shell organics. No ECPs or transition metals, no excited states. The default pKa model is
+Closed-shell organics. No ECPs or transition metals; TDDFT (`uvvis.enabled`) computes vertical
+singlet excitations without vibronic structure, and GIAO NMR (`nmr.enabled`) averages
+topologically equivalent nuclei without spin-spin coupling (exchangeable OH/NH/SH shifts are
+flagged because implicit solvation does not model explicit hydrogen bonding). The default pKa model is
 SMARTS class averages (about ±1 log unit, validated against 17 reference compounds in
 `tests/test_pka.py`, with one documented failure); `figures.pka_source: pkasso` uses a trained
 model instead (optional install, see docs/methods.md for the licence note). Permeability, clearance and protein

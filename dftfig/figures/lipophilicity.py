@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.gridspec import GridSpec
 
-from ..figstyle import cell_caption, pad_to_common_aspect, show_image
+from ..figstyle import cell_caption, pad_to_common_aspect, panel_label, show_image
 from ..figureapi import REQ_RENDERING, FigureContext
 from ..theme import warn
 
@@ -47,7 +47,6 @@ def build(ctx: FigureContext) -> list:
     gs = GridSpec(2, ncol, figure=fig, height_ratios=[1.0, 0.075], hspace=0.30,
                   wspace=0.03, left=0.03, right=0.985, top=0.86, bottom=0.14)
 
-    letters = "ABCDEFGH"
     for j, n in enumerate(names):
         ax = fig.add_subplot(gs[0, j])
         tpsa = ctx.property(n, "TPSA", np.nan)
@@ -62,7 +61,7 @@ def build(ctx: FigureContext) -> list:
         # neighbours shrink to their image aspect - and anything anchored to the axes then
         # sits at a different height from the rest of the row.
         show_image(ax, images.get(n))
-        cell_caption(fig, ax, f"{letters[j]}  {ctx.label(n)}", size=9, color="#2A2A2A", dy=0.965,
+        cell_caption(fig, ax, f"{panel_label(j)}  {ctx.label(n)}", size=9, color="#2A2A2A", dy=0.965,
                      va="bottom")
         cell_caption(fig, ax, "    ".join(sub), size=7.5)
 

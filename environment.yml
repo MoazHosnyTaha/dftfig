@@ -12,7 +12,6 @@ dependencies:
   - pyyaml
   - pillow
   - rich
-  - cclib
   - pip
   - pip:
       # Steric descriptors (SASA, dispersion, buried volume, pyramidalization).

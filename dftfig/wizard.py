@@ -343,8 +343,7 @@ def _settle(cfg: dict) -> None:
             # A missing folder the config itself names is worth offering to create.
             missing = re.search(r"(molecules\.sdf_dir|molecules\.xyz_dir) = (\S+) does not exist",
                                 msg)
-            if missing and M.confirm(f"create {missing.group(2)} now?",
-                                       default=True, console=console):
+            if missing and M.confirm(f"create {missing.group(2)} now?", default=True):
                 Path(missing.group(2)).expanduser().mkdir(parents=True, exist_ok=True)
                 console.print(f"  [ok]created {missing.group(2)}[/ok] "
                               f"[muted]- put one .sdf per compound in it[/muted]")
