@@ -72,6 +72,8 @@ dft run opt sp    # selected stages only, no questions
 dft figures       # rebuild the figures without redoing DFT
 dft status        # what is done, what is missing, what is not a minimum
 dft verify        # re-check every file against runs/manifest.json
+dft qvf           # runs/qvf/<molecule>_<solvent>.qvf: structure, bonds, modes + IR intensities,
+                  # HOMO/LUMO/density/ESP grids, Hirshfeld charges and Fukui indices, provenance
 dft report        # runs/report.docx: Methods paragraph written from the manifest, tables, figures, warnings
                   # (--format md for Markdown; Word needs: pip install "dftfig[report]")
 dft validate      # check settings against this machine's cores and RAM

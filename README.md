@@ -201,6 +201,7 @@ dft status         what is done, missing, or not a minimum
 dft validate       check settings against this machine
 dft params [KEY]   the parameter reference
 dft verify         confirm the results match the manifest
+dft qvf            one .qvf archive per molecule for vibe-view (needs the QVF writer, see docs/usage.md)
 dft report         write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
 ```
 

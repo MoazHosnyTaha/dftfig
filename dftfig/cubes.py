@@ -69,7 +69,9 @@ def read_cube(path: str | Path) -> Cube:
         g = lines[6 + i].split()
         az.append(int(g[0])); aq.append(float(g[1]))
         axyz.append([float(x) for x in g[2:5]])
-    body = " ".join(lines[6 + abs(natoms):]).split()
+    # a negative atom count marks an orbital cube: one extra line (orbital count and index)
+    skip = 1 if natoms < 0 else 0
+    body = " ".join(lines[6 + abs(natoms) + skip:]).split()
     data = np.array(body, dtype=float).reshape(shape)
     return Cube(c1, c2, origin, tuple(shape), np.array(axes),
                 np.array(az), np.array(aq), np.array(axyz), data)

@@ -10,6 +10,7 @@ so anything you can click you can also script:
     dft status           what is done and what is missing
     dft verify           re-check every file against runs/manifest.json
     dft report           Word report with a Methods paragraph written from the run
+    dft qvf              one .qvf archive per molecule (structure, modes, orbitals, charges)
     dft params [KEY]     the parameter reference
     dft figures          rebuild the figures only
     dft init             scaffold config.yaml, molecules/ and data/ in this folder
@@ -466,6 +467,8 @@ def main(argv=None) -> int:
             return 130
     if cmd == "report":
         return _report(cfg_path, rest)
+    if cmd == "qvf":
+        return _qvf(cfg_path, rest)
     if cmd in STAGES or cmd in ("status", "validate", "verify"):
         # status, validate and verify only read what is already on disk, so a missing
         # config is their answer rather than a reason to open the wizard. `verify`
@@ -506,6 +509,29 @@ def _report(cfg_path: Path, rest: list) -> int:
         bad(str(exc))
         return 2
     return report.run(cfg, out, fmt)
+
+
+def _qvf(cfg_path: Path, rest: list) -> int:
+    """`dft qvf [MOLECULE] [-o DIR]`: one .qvf archive per finished molecule and solvent."""
+    from . import config as C
+    from . import qvf_export
+
+    out, mol = None, None
+    it = iter(rest)
+    for a in it:
+        if a in ("-o", "--output"):
+            out = next(it, None)
+        elif not a.startswith("-"):
+            mol = a
+    if not Path(cfg_path).exists():
+        bad(f"no config file at {cfg_path}; run `dft init` first")
+        return 2
+    try:
+        cfg = C.load(str(cfg_path))
+    except C.ConfigError as exc:
+        bad(str(exc))
+        return 2
+    return qvf_export.run(cfg, mol, out)
 
 
 # ----------------------------------------------------------------------- guided run
