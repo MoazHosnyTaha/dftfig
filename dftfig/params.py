@@ -709,6 +709,41 @@ G_PROPERTY = Group(
     ],
 )
 
+# -------------------------------------------------------------------------------- uvvis
+G_UVVIS = Group(
+    "uvvis", "UV-Vis spectra (TDDFT)", "Vertical excitation energies and oscillator strengths.",
+    [
+        Param(
+            "uvvis.enabled", "Run a TDDFT calculation for UV-Vis", "bool", False,
+            help="One extra single point per molecule and solvent at the optimized geometry, at the "
+                 "property-step functional and basis set, writing the vertical excitations.",
+            guidance="Adds uvvis_transitions.csv and, with figures.which including uv_spectrum, the "
+                     "spectrum. Use a functional suited to excitations: range-separated hybrids such "
+                     "as wB97X-D4 are the usual choice for drug-sized organic molecules, and a plain "
+                     "B3LYP underestimates charge-transfer excitations. With the CPCM model ORCA "
+                     "applies its linear-response (non-equilibrium) treatment; for SMD the solvent "
+                     "enters through the ground-state reaction field only.",
+            cost="Roughly 2-5 times a property single point at 20 roots.",
+        ),
+        Param(
+            "uvvis.nroots", "Excited states to compute", "int", 20,
+            help="Number of singlet excited states.",
+            guidance="20 reaches about 200 nm for most drug-like molecules with one or two aromatic "
+                     "rings; increase it for larger chromophores or when the last computed state is "
+                     "still below the wavelength you care about (the figure warns when it is).",
+            minimum=1, maximum=200,
+        ),
+        Param(
+            "uvvis.tda", "Tamm-Dancoff approximation", "bool", True,
+            help="Solves the CIS-like TDA equations instead of full linear-response TDDFT.",
+            guidance="ORCA's default. TDA is cheaper and more robust near triplet instabilities; the "
+                     "excitation energies differ from full TDDFT by a few hundredths of an eV for "
+                     "typical singlet excitations.",
+            advanced=True,
+        ),
+    ],
+)
+
 # ------------------------------------------------------------------------------ ensemble
 G_ENSEMBLE = Group(
     "ensemble", "Conformer ensemble", "Boltzmann-weighted descriptors over several DFT conformers.",
@@ -1185,6 +1220,10 @@ G_FIGURES = Group(
                        "Harmonic IR spectrum of every molecule, broadened with Lorentzians, read "
                        "from the frequency job the optimization already ran. Also writes "
                        "ir_peaks.csv. Not drawn unless you select it.", ()),
+                Choice("uv_spectrum", "UV-Vis spectra",
+                       "Spectrum from the TDDFT excitations (needs uvvis.enabled), Gaussian-broadened, "
+                       "with the oscillator strengths as sticks. Also writes uv_spectra.csv. Not drawn "
+                       "unless you select it.", ()),
             ],
         ),
         Param(
@@ -1302,6 +1341,19 @@ G_FIGURES = Group(
             help="Lower and upper limit of the plotted IR range, comma separated.",
             guidance="Bands below 400 cm-1 are soft modes that the harmonic model and the "
                      "implicit solvent describe poorly.",
+        ),
+        Param(
+            "figures.uv_fwhm_ev", "UV-Vis band width (eV)", "float", 0.35,
+            help="Full width at half maximum of the Gaussian drawn for each excitation.",
+            guidance="Only the drawing depends on it. 0.3-0.4 eV resembles a solution spectrum of a "
+                     "rigid chromophore; the stick heights (oscillator strengths) do not change.",
+            minimum=0.02, maximum=2.0,
+        ),
+        Param(
+            "figures.uv_range_nm", "UV-Vis wavelength range (nm)", "str", "190,450",
+            help="Lower and upper wavelength of the plotted spectrum, comma separated.",
+            guidance="Below about 190 nm water absorbs and TDDFT with a finite number of roots is "
+                     "incomplete anyway.",
         ),
         Param(
             "figures.mlp_transparency", "Lipophilicity surface transparency", "float", 0.35,
@@ -1563,7 +1615,7 @@ G_EXECUTION = Group(
 )
 
 GROUPS = [G_MOLECULES, G_CONFORMERS, G_THEORY, G_SOLVATION, G_PROPERTY,
-          G_FUKUI, G_ENSEMBLE, G_CUBES, G_RENDER, G_FIGURES, G_EXECUTION]
+          G_FUKUI, G_UVVIS, G_ENSEMBLE, G_CUBES, G_RENDER, G_FIGURES, G_EXECUTION]
 
 ALL_PARAMS = {p.key: p for g in GROUPS for p in g.params}
 

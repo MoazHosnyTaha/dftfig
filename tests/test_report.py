@@ -184,3 +184,16 @@ def test_ensemble_results_appear_in_the_methods_and_as_a_table(run):
 def test_no_ensemble_paragraph_without_ensemble_results(run):
     cfg, _ = run
     assert "GOAT" not in _text(cfg)[2]
+
+
+def test_uvvis_results_appear_in_the_methods_and_as_a_table(run):
+    cfg, work = run
+    pd.DataFrame([{"molecule": "CAFF", "medium": "water", "n_states": 20, "lowest_nm": 290.0,
+                   "lowest_fosc": 0.001, "first_bright_nm": 262.0, "first_bright_fosc": 0.21,
+                   "strongest_nm": 262.0, "strongest_fosc": 0.21, "last_state_nm": 171.0}]).to_csv(
+        work / "uvvis_summary.csv", index=False)
+    blocks, _, text = _text(cfg)
+    assert "time-dependent density functional theory at wB97X-D4/def2-TZVP" in text
+    assert "Tamm-Dancoff approximation [" in text and "vibronic" in text
+    table = next(b for b in blocks if b[0] == "table" and b[1][-1].startswith("Last computed"))
+    assert table[2][0][2] == "262 (0.210)"

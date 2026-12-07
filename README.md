@@ -148,6 +148,7 @@ does, how to choose it and what it costs. Enter keeps the value shown.
 | `speciation` | every ionizable centre annotated, and net charge across pH 0–14 |
 | `lipophilicity` | per-atom Crippen logP painted on the molecular surface |
 | `mpo_metabolism` | logD against TPSA with the CNS MPO score, plus sites of metabolism from the radical Fukui index |
+| `uv_spectrum` | UV-Vis spectra from the TDDFT excitations of `uvvis.enabled` (off by default); also writes `uv_spectra.csv` |
 | `ir_spectrum` | harmonic IR spectra from the frequency job already run (off by default; add it to `figures.which`); also writes `ir_peaks.csv` and `ir_spectra.csv` |
 
 Plus two descriptor tables and a manifest:
@@ -214,7 +215,7 @@ dft report         write runs/report.docx (or --format md): methods paragraph, t
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 113 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 118 parameters |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending

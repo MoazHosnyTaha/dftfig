@@ -487,6 +487,32 @@ Whether to average Fukui indices over near-degenerate frontier orbitals.
 |---|---|---|---|
 | `none` | None | Straight finite differences of the atomic populations. | `paper` `recommended` |
 
+## UV-Vis spectra (TDDFT)  (`uvvis`)
+*Vertical excitation energies and oscillator strengths.*
+
+### `uvvis.enabled`
+**Run a TDDFT calculation for UV-Vis** · type `bool` · default `False`
+
+One extra single point per molecule and solvent at the optimized geometry, at the property-step functional and basis set, writing the vertical excitations.
+
+**How to choose.** Adds uvvis_transitions.csv and, with figures.which including uv_spectrum, the spectrum. Use a functional suited to excitations: range-separated hybrids such as wB97X-D4 are the usual choice for drug-sized organic molecules, and a plain B3LYP underestimates charge-transfer excitations. With the CPCM model ORCA applies its linear-response (non-equilibrium) treatment; for SMD the solvent enters through the ground-state reaction field only.
+
+**Cost.** Roughly 2-5 times a property single point at 20 roots.
+
+### `uvvis.nroots`
+**Excited states to compute** · type `int` · default `20` · range `1–200`
+
+Number of singlet excited states.
+
+**How to choose.** 20 reaches about 200 nm for most drug-like molecules with one or two aromatic rings; increase it for larger chromophores or when the last computed state is still below the wavelength you care about (the figure warns when it is).
+
+### `uvvis.tda`  *(advanced)*
+**Tamm-Dancoff approximation** · type `bool` · default `True`
+
+Solves the CIS-like TDA equations instead of full linear-response TDDFT.
+
+**How to choose.** ORCA's default. TDA is cheaper and more robust near triplet instabilities; the excitation energies differ from full TDDFT by a few hundredths of an eV for typical singlet excitations.
+
 ## Conformer ensemble  (`ensemble`)
 *Boltzmann-weighted descriptors over several DFT conformers.*
 
@@ -819,6 +845,7 @@ Selects which figures are assembled. The four below are built in; any plugin dis
 | `lipophilicity` | Lipophilicity surfaces | Per-atom Crippen lipophilicity painted on the molecular surface, with TPSA and clogP. Requires optimized geometries and rendering. | `recommended` |
 | `mpo_metabolism` | CNS MPO space and metabolism maps | logD against TPSA with the CNS MPO score, plus site-of-metabolism maps weighted by the radical Fukui index. | `recommended` |
 | `ir_spectrum` | Infrared spectra | Harmonic IR spectrum of every molecule, broadened with Lorentzians, read from the frequency job the optimization already ran. Also writes ir_peaks.csv. Not drawn unless you select it. |  |
+| `uv_spectrum` | UV-Vis spectra | Spectrum from the TDDFT excitations (needs uvvis.enabled), Gaussian-broadened, with the oscillator strengths as sticks. Also writes uv_spectra.csv. Not drawn unless you select it. |  |
 
 ### `figures.plugin_dir`  *(advanced)*
 **Where your own figures live** · type `path` · default `dft_figures`
@@ -930,6 +957,20 @@ Multiplies every harmonic wavenumber before drawing and in ir_peaks.csv.
 Lower and upper limit of the plotted IR range, comma separated.
 
 **How to choose.** Bands below 400 cm-1 are soft modes that the harmonic model and the implicit solvent describe poorly.
+
+### `figures.uv_fwhm_ev`
+**UV-Vis band width (eV)** · type `float` · default `0.35` · range `0.02–2.0`
+
+Full width at half maximum of the Gaussian drawn for each excitation.
+
+**How to choose.** Only the drawing depends on it. 0.3-0.4 eV resembles a solution spectrum of a rigid chromophore; the stick heights (oscillator strengths) do not change.
+
+### `figures.uv_range_nm`
+**UV-Vis wavelength range (nm)** · type `str` · default `190,450`
+
+Lower and upper wavelength of the plotted spectrum, comma separated.
+
+**How to choose.** Below about 190 nm water absorbs and TDDFT with a finite number of roots is incomplete anyway.
 
 ### `figures.mlp_transparency`
 **Lipophilicity surface transparency** · type `float` · default `0.35` · range `0.0–1.0`

@@ -29,7 +29,7 @@ POPULATION_KEY = {
 
 
 #: Stages that describe the property single point rather than the optimization.
-PROPERTY_STAGES = ("sp", "cat", "ani")
+PROPERTY_STAGES = ("sp", "cat", "ani", "uv")
 
 
 def stage_functional(cfg: dict, stage: str) -> str:
@@ -113,6 +113,10 @@ def _blocks(cfg: dict, stage: str, solvent: str, spec=None) -> list[str]:
     if stage in ("sp", "cat", "ani"):
         pop = POPULATION_KEY[cfg["property"]["population"]]
         out.append(f"%output\n  Print[{pop}] 1\n  Print[P_Mulliken] 1\n  Print[P_Loewdin] 1\nend")
+
+    if stage == "uv":
+        u = cfg["uvvis"]
+        out.append(f"%tddft\n  nroots {int(u['nroots'])}\n  tda {'true' if u['tda'] else 'false'}\nend")
 
     if stage == "sp" and cfg["cubes"]["enabled"] and spec is not None:
         block = _plots_block(cfg, spec)
@@ -215,4 +219,5 @@ def stage_label(stage: str) -> str:
     return {"opt": "geometry optimization + frequencies",
             "sp": "property single point",
             "cat": "cation single point (N-1)",
-            "ani": "anion single point (N+1)"}[stage]
+            "ani": "anion single point (N+1)",
+            "uv": "TDDFT excited states (UV-Vis)"}[stage]

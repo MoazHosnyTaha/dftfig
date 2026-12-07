@@ -208,6 +208,29 @@ def geometry(src) -> tuple[list[str], list[tuple[float, float, float]]]:
     return syms, xyz
 
 
+def tddft_transitions(src) -> list:
+    """Electric-dipole absorption table of a TDDFT job: one dict per excited state.
+
+    Keys: state, energy_eV, energy_cm, wavelength_nm, fosc, d2_au.  Only the first table
+    (the electric-dipole one) is read, not the velocity-gauge table that follows it.
+    """
+    txt = _text(src)
+    key = "ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS"
+    if key not in txt:
+        return []
+    block = txt.split(key, 1)[1].split("ABSORPTION SPECTRUM VIA TRANSITION VELOCITY", 1)[0]
+    rows = []
+    rx = re.compile(r"->\s+(\d+)-\S+\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+"
+                    r"(-?\d+\.\d+)\s+(-?\d+\.\d+)")
+    for line in block.splitlines():
+        m = rx.search(line)
+        if m:
+            rows.append({"state": int(m.group(1)), "energy_eV": float(m.group(2)),
+                         "energy_cm": float(m.group(3)), "wavelength_nm": float(m.group(4)),
+                         "fosc": float(m.group(5)), "d2_au": float(m.group(6))})
+    return rows
+
+
 def dipole(src) -> float | None:
     hits = re.findall(r"Magnitude \(Debye\)\s*:\s*(-?\d+\.\d+)", _text(src))
     return float(hits[-1]) if hits else None

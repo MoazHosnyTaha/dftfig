@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from .citations import CITATIONS
+from .orca_io import stage_functional as orca_io_stage_functional
 
 FIGURE_TITLES = {
     "frontier_orbitals": "Optimized geometry, frontier orbitals and electrostatic potential",
@@ -89,6 +90,7 @@ def gather(cfg: dict) -> dict:
         "properties": _read_csv(fig_dir / "properties_resolved.csv"),
         "saddles": _read_csv(work / "saddle_history.csv"),
         "ens_summary": _read_csv(work / "ensemble_summary.csv"),
+        "uv_summary": _read_csv(work / "uvvis_summary.csv"),
         "ens_conformers": _read_csv(work / "ensemble_conformers.csv"),
         "figures": figures,
     }
@@ -242,6 +244,16 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
     if libs.get("morfeus"):
         paras[-1] += (f" Steric and shape descriptors were calculated from the optimized geometries "
                       f"with MORFEUS {libs['morfeus']} {cite('morfeus')}.")
+    if data.get("uv_summary") is not None:
+        u = c.get("uvvis") or cfg.get("uvvis", {})
+        fn = orca_io_stage_functional(c, "uv")
+        paras.append(
+            f"Vertical excitation energies and oscillator strengths were calculated by time-dependent "
+            f"density functional theory at {fn}/{pr['basis_sp']} on the optimized geometries in "
+            f"{_join(so['solvents'])}, with {u.get('nroots', '')} singlet states"
+            + (f" in the Tamm-Dancoff approximation {cite('tda1999')}" if u.get("tda", True) else "")
+            + f" in ORCA {orca_v}. These are vertical transitions: they carry no vibronic structure, "
+            f"and the spectrum is a sum of Gaussians placed on them.")
     if data.get("ens_summary") is not None:
         en = c.get("ensemble") or cfg.get("ensemble", {})
         temp = th.get("temperature", "")
@@ -329,6 +341,19 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
     blocks.append(("table", ["Molecule"] + [h for _, h in cols], rows,
                    "Electronic descriptors from the property step"
                    + (f" in {med}." if med and (desc.get("medium") == med).any() else ".")))
+
+    uvs = data.get("uv_summary")
+    if uvs is not None and len(uvs):
+        def nm(r, a, b):
+            return "" if pd.isna(r[a]) else f"{r[a]:.0f} ({r[b]:.3f})"
+        urows = [[r["molecule"], str(int(r["n_states"])), nm(r, "first_bright_nm", "first_bright_fosc"),
+                  nm(r, "strongest_nm", "strongest_fosc"), f"{r['last_state_nm']:.0f}"]
+                 for _, r in uvs.iterrows()]
+        blocks.append(("table", ["Molecule", "States", "First bright band, nm (f)",
+                                 "Strongest band, nm (f)", "Last computed state (nm)"], urows,
+                       "TDDFT vertical excitations. A bright band is one with oscillator strength "
+                       "f of at least 0.01. The spectrum is complete only down to the wavelength of "
+                       "the last computed state."))
 
     ens = data.get("ens_summary")
     if ens is not None and len(ens):

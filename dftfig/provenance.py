@@ -46,13 +46,16 @@ MANIFEST_NAME = "manifest.json"
 #: own folder, its own configuration file and its own manifest (`ensemble/`); switching it on
 #: must not change the hash of the single-structure results next to it.
 #:
+#: `uvvis` is excluded for the same reason: the TDDFT job is an extra single point whose
+#: files sit beside the others, and enabling it leaves every other result unchanged.
+#:
 #: One honest caveat, stated here rather than buried: `figures.reference_solvent`
 #: selects WHICH medium the Fukui table and the figures are built from. It does not
 #: change any number in descriptors.csv - that table has a row per molecule x medium
 #: regardless - but two runs with the same config_sha can have produced Fukui CSVs for
 #: different media. The medium is in the file name and in the `medium` column, so it is
 #: never ambiguous in practice.
-HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble")
+HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble", "uvvis")
 
 #: Individual keys excluded for the same reason: they decide where the work happens and
 #: how fast, not what comes out.

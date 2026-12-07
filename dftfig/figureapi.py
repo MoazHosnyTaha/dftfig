@@ -67,7 +67,7 @@ ENTRY_POINT_GROUP = "dftfig.figures"
 #: built-ins would vanish from a checkout while continuing to work from a wheel, which is
 #: exactly the kind of difference that only shows up in somebody else's CI.
 BUILTIN_MODULES = ("frontier_orbitals", "speciation", "lipophilicity",
-                   "mpo_metabolism", "ir_spectrum")
+                   "mpo_metabolism", "ir_spectrum", "uv_spectrum")
 
 # The built-ins were once named after the figure numbers of the paper this
 # pipeline was first written to reproduce. Those numbers mean nothing to anyone
@@ -290,6 +290,16 @@ class FigureContext:
                               f"{', '.join(sorted(CUBE_KINDS))}")
         path = self.run_dir(name, medium or self.reference_solvent) / CUBE_KINDS[kind]
         return path if path.exists() else None
+
+    def uvvis_transitions(self, name: str, medium: str | None = None):
+        """TDDFT excitations of one compound (state, energy_eV, wavelength_nm, fosc ...), or None."""
+        medium = medium or self.reference_solvent
+        path = Path(self.config["execution"]["work_dir"]) / "uvvis_transitions.csv"
+        if not path.exists():
+            return None
+        df = pd.read_csv(path)
+        df = df[(df["molecule"] == name) & (df["medium"] == medium)]
+        return None if df.empty else df.reset_index(drop=True)
 
     def hessian_file(self, name: str, medium: str | None = None) -> Path | None:
         """The ORCA ``.hess`` of the final optimization (frequencies, modes, IR); None if absent."""

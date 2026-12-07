@@ -487,3 +487,16 @@ Cost is about `ensemble.max_dft` times the optimization and property steps, plus
 `n_dft`: when GOAT found more conformers in the window than went to DFT, the weights describe the
 DFT set only and the stage says so. xTB ranking is approximate; the DFT free energies re-rank it
 but are only as good as the implicit solvent and the harmonic thermal correction.
+
+
+## UV-Vis spectra
+
+Set `uvvis.enabled: true` to add one TDDFT single point per molecule and solvent at the optimized
+geometry (`dft run uvvis`), at the property-step functional and basis set. Use a functional that suits
+excitations, such as a range-separated hybrid (wB97X-D4); a plain B3LYP underestimates charge-transfer
+states. The vertical excitations land in `runs/uvvis_transitions.csv`, and `runs/uvvis_summary.csv` lists
+the first bright band, the strongest band and the last computed state for each molecule. Add
+`uv_spectrum` to `figures.which` for the spectra. A spectrum is complete only down to the wavelength of
+the last computed state; the figure shades what lies below it, and the cure is a larger `uvvis.nroots`.
+These are vertical transitions with a Gaussian placed on each, so there is no vibronic structure, and
+TDDFT band positions typically differ from experiment by a few tenths of an eV.

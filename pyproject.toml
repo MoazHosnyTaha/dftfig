@@ -77,6 +77,7 @@ speciation = "dftfig.figures.speciation"
 lipophilicity = "dftfig.figures.lipophilicity"
 mpo_metabolism = "dftfig.figures.mpo_metabolism"
 ir_spectrum = "dftfig.figures.ir_spectrum"
+uv_spectrum = "dftfig.figures.uv_spectrum"
 
 # One source of truth for the version: dftfig/__init__.py. Declaring it in both this
 # file and the package is how they drifted to 1.1.0 and 1.4.0 simultaneously.

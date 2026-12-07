@@ -7,8 +7,8 @@
 
     python -m dftfig verify -c config.yaml   re-check runs/manifest.json against disk
 
-Stages, in order: build, opt, sp, fukui, cubes, descriptors, ensemble, figures.
-(`ensemble` does nothing unless ensemble.enabled is true.)
+Stages, in order: build, opt, sp, fukui, uvvis, cubes, descriptors, ensemble, figures.
+(`uvvis` and `ensemble` do nothing unless uvvis.enabled / ensemble.enabled is true.)
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from . import descriptors as descmod
 from . import geom, orca_io, properties, runner
 from .theme import bad, banner, console, note, ok, step, warn
 
-STAGES = ["build", "opt", "sp", "fukui", "cubes", "descriptors", "ensemble", "figures"]
+STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensemble", "figures"]
 
 
 def _mols(cfg, announce: bool = True):
@@ -286,6 +286,33 @@ def stage_fukui(cfg, specs):
     return res
 
 
+def stage_uvvis(cfg, specs):
+    if not cfg["uvvis"]["enabled"]:
+        warn("uvvis.enabled is false - skipping the TDDFT excited-state calculation")
+        return []
+    from . import uvvis
+    banner("uvvis", orca_io.stage_label("uv") + f"  [{_level(cfg, 'sp')}, {cfg['uvvis']['nroots']} roots]")
+    jobs = []
+    for name, spec in specs.items():
+        for solvent in cfg["solvation"]["solvents"]:
+            d = Path(cfg["execution"]["work_dir"]) / name / solvent
+            optxyz = d / f"{name}_{solvent}_opt.xyz"
+            if not optxyz.exists():
+                warn(f"{name}/{solvent}: optimized geometry {optxyz.name} missing - run the opt stage first")
+                continue
+            inp = orca_io.write_input(cfg, spec, solvent, "uv", geom_xyz=optxyz.name)
+            jobs.append((inp, f"{name} / {solvent} / TDDFT excited states"))
+    res = runner.run_many(cfg, jobs)
+    runner.write_manifest(cfg, res, "uv")
+    _summarize(res, "TDDFT excited states")
+    df = uvvis.collect(cfg)
+    if not df.empty:
+        summ = uvvis.summary(df)
+        summ.to_csv(Path(cfg["execution"]["work_dir"]) / "uvvis_summary.csv", index=False, float_format="%.4f")
+        ok(f"{len(df)} excitations -> uvvis_transitions.csv, uvvis_summary.csv")
+    return res
+
+
 def stage_cubes(cfg):
     if not cfg["cubes"]["enabled"]:
         warn("cubes.enabled is false - skipping volumetric data")
@@ -502,6 +529,8 @@ def main(argv=None):
             stage_sp(cfg, specs)
         elif s == "fukui":
             stage_fukui(cfg, specs)
+        elif s == "uvvis":
+            stage_uvvis(cfg, specs)
         elif s == "cubes":
             stage_cubes(cfg)
         elif s == "descriptors":
