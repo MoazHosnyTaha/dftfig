@@ -228,7 +228,7 @@ def _doctor() -> int:
         "conda install -c conda-forge pymol-open-source")
 
     missing = []
-    for mod in ("rdkit", "numpy", "scipy", "pandas", "matplotlib", "yaml", "PIL", "rich"):
+    for mod in ("rdkit", "numpy", "pandas", "matplotlib", "yaml", "PIL", "rich"):
         try:
             __import__(mod)
         except ImportError:

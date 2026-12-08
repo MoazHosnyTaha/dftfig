@@ -697,12 +697,11 @@ Whether to retain the .cube files once the figures have been produced.
 
 The program that turns cube files into images.
 
-**How to choose.** PyMOL is scripted headlessly, needs no clicking, and produces consistent camera angles across panels - which is what makes a multi-molecule figure readable. VMD is an alternative if you prefer its isosurface shading. 'none' skips rendering and leaves you the cubes to open in Avogadro or GaussView yourself.
+**How to choose.** PyMOL is scripted headlessly, needs no clicking, and produces consistent camera angles across panels - which is what makes a multi-molecule figure readable. 'none' skips rendering and leaves you the cubes to open in Avogadro or GaussView yourself.
 
 | value | name | what it means | preset |
 |---|---|---|---|
 | `pymol` | PyMOL | Scripted via generated .pml files and ray-traced offscreen. Best control over colour ramps and camera. | `paper` `recommended` `fast` |
-| `vmd` | VMD | Scripted via generated .tcl files with Tachyon rendering. Nicer default isosurface shading; fiddlier colour ramps. |  |
 | `none` | None - cubes only | Stop after cube generation. Open the .cube files in Avogadro or GaussView and render by hand. |  |
 
 ### `render.width`
@@ -865,13 +864,6 @@ Whether hydrogen atoms appear in the 3D panels.
 Full path to the PyMOL binary. Empty means search PATH, then the directory of the Python interpreter running the pipeline.
 
 **How to choose.** Only set this if you have several PyMOL installations and need a specific one - for example a licensed Incentive PyMOL rather than the open-source build.
-
-### `render.vmd_path`  *(advanced)*
-**VMD executable** · type `path` · default ``
-
-Full path to the VMD binary. Only used when render.engine = 'vmd'.
-
-**How to choose.** Empty means search PATH.
 
 ### `render.label_atoms`
 **Atom-number labels** · type `str` · default ``

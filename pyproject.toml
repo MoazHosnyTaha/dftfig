@@ -38,7 +38,6 @@ classifiers = [
 # program the user installs themselves; see THIRD_PARTY.md.
 dependencies = [
     "numpy>=1.23",
-    "scipy>=1.9",
     "pandas>=1.5",
     "matplotlib>=3.6",
     "pyyaml>=6.0",

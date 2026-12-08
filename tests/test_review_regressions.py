@@ -18,7 +18,9 @@ from dftfig import (
     figstyle,
     labels,
     mlp,
+    molecules,
     orca_io,
+    params,
     pka,
     pka_pkasso,
     properties,
@@ -253,3 +255,62 @@ def test_dft_wrapper_handles_unset_conda_prefix():
     proc = subprocess.run(["bash", str(Path(__file__).parents[1] / "dft"), "--version"],
                           env=env, capture_output=True, text=True)
     assert "CONDA_PREFIX: unbound variable" not in proc.stderr
+
+
+def test_vmd_removed_from_params():
+    assert "render.vmd_path" not in params.ALL_PARAMS
+    engine_choices = [c.value for c in params.ALL_PARAMS["render.engine"].choices]
+    assert "vmd" not in engine_choices
+    assert engine_choices == ["pymol", "none"]
+
+
+def test_provenance_text_skips_empty_library_versions():
+    data = {
+        "manifest": {
+            "dftfig_version": "0.1.0",
+            "config_sha": "abc123",
+            "orca_version": "6.1.0",
+            "generated_utc": "2026-01-01T00:00:00Z",
+            "libraries": {
+                "rdkit": "2025.03.3",
+                "morfeus": "",
+                "pymol": None,
+                "scipy": "   ",
+                "pandas": "2.2.0",
+            },
+        },
+        "verify": None,
+    }
+    text = report.provenance_text(data)
+    assert "rdkit 2025.03.3" in text
+    assert "pandas 2.2.0" in text
+    assert "morfeus" not in text
+    assert "pymol" not in text
+    assert "scipy" not in text
+
+
+def test_molecules_count_multi_record_files(tmp_path):
+    struct_dir = tmp_path / "structures"
+    struct_dir.mkdir()
+    (struct_dir / "batch.smi").write_text(
+        "# comment line\nCCO ETOH\n\nCN MEAM\n",
+        encoding="utf-8",
+    )
+    (struct_dir / "table.csv").write_text(
+        "name,smiles\nA,CCO\nB,CCC\n",
+        encoding="utf-8",
+    )
+    (struct_dir / "pair.sdf").write_text(
+        "mol1\n\n\n  0  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n$$$$\n"
+        "mol2\n\n\n  0  0  0  0  0  0  0  0  0  0999 V2000\nM  END\n$$$$\n",
+        encoding="utf-8",
+    )
+
+    cfg = params.defaults()
+    cfg["molecules"]["sdf_dir"] = str(struct_dir)
+    cfg["molecules"]["structure_source"] = "auto"
+    assert molecules.count(cfg) == 6
+
+    cfg["molecules"]["structure_source"] = "sdf"
+    cfg["molecules"]["sdf_pattern"] = "*.sdf"
+    assert molecules.count(cfg) == 2

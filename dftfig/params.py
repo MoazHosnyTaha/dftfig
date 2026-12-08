@@ -1004,16 +1004,12 @@ G_RENDER = Group(
             "render.engine", "Rendering engine", "choice", "pymol",
             help="The program that turns cube files into images.",
             guidance="PyMOL is scripted headlessly, needs no clicking, and produces consistent camera "
-                     "angles across panels - which is what makes a multi-molecule figure readable. VMD is "
-                     "an alternative if you prefer its isosurface shading. 'none' skips rendering and "
-                     "leaves you the cubes to open in Avogadro or GaussView yourself.",
+                     "angles across panels - which is what makes a multi-molecule figure readable. 'none' "
+                     "skips rendering and leaves you the cubes to open in Avogadro or GaussView yourself.",
             choices=[
                 Choice("pymol", "PyMOL",
                        "Scripted via generated .pml files and ray-traced offscreen. Best control over "
                        "colour ramps and camera.", (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
-                Choice("vmd", "VMD",
-                       "Scripted via generated .tcl files with Tachyon rendering. Nicer default "
-                       "isosurface shading; fiddlier colour ramps."),
                 Choice("none", "None - cubes only",
                        "Stop after cube generation. Open the .cube files in Avogadro or GaussView and "
                        "render by hand."),
@@ -1225,12 +1221,6 @@ G_RENDER = Group(
                  "the Python interpreter running the pipeline.",
             guidance="Only set this if you have several PyMOL installations and need a specific one - "
                      "for example a licensed Incentive PyMOL rather than the open-source build.",
-            advanced=True,
-        ),
-        Param(
-            "render.vmd_path", "VMD executable", "path", "",
-            help="Full path to the VMD binary. Only used when render.engine = 'vmd'.",
-            guidance="Empty means search PATH.",
             advanced=True,
         ),
         Param(

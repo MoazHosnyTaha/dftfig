@@ -216,7 +216,7 @@ dft report         write runs/report.docx (or --format md): methods paragraph, t
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 126 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 125 parameters |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending

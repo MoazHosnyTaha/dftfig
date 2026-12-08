@@ -47,9 +47,9 @@ def test_relevant_gates_disabled_processes_and_exposes_when_enabled():
     assert wizard._relevant("solvation.solvents", cfg) is False
     cfg["render"]["engine"] = "none"
     assert wizard._relevant("render.width", cfg) is False
-    cfg["render"]["engine"] = "vmd"
     assert wizard._relevant("render.pymol_path", cfg) is False
-    assert wizard._relevant("render.vmd_path", cfg) is True
+    cfg["render"]["engine"] = "pymol"
+    assert wizard._relevant("render.pymol_path", cfg) is True
 
 
 def test_interview_enable_all_and_pick_single_and_jump_review(monkeypatch, make_cfg):

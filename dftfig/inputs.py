@@ -40,6 +40,36 @@ def find_files(folder) -> list[Path]:
                   if p.is_file() and p.suffix.lower() in SUPPORTED and not p.name.startswith("."))
 
 
+def count_records(path: Path) -> int:
+    """Count structure records in one file without full RDKit sanitization."""
+    ext = path.suffix.lower()
+    try:
+        if ext in (".smi", ".smiles"):
+            lines = [ln.strip() for ln in path.read_text(encoding="utf-8", errors="replace").splitlines()]
+            return sum(1 for ln in lines if ln and not ln.startswith("#"))
+        if ext == ".csv":
+            with path.open(newline="", encoding="utf-8", errors="replace") as fh:
+                rows = [r for r in csv.reader(fh) if r and any(c.strip() for c in r)]
+            if not rows:
+                return 0
+            head = [c.strip().lower() for c in rows[0]]
+            smi_col = next((i for i, c in enumerate(head)
+                            if c in ("smiles", "smi", "canonical_smiles")), None)
+            if smi_col is not None:
+                body = rows[1:]
+            else:
+                body = rows
+                smi_col = 1 if len(rows[0]) > 1 else 0
+            return sum(1 for r in body if smi_col < len(r) and r[smi_col].strip())
+        if ext in (".sdf", ".sd"):
+            n = sum(1 for ln in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                    if ln.strip() == "$$$$")
+            return n if n > 0 else 1
+    except OSError:
+        return 1
+    return 1
+
+
 def _spec_from_mol(name, mol, path, cfg, source, note=""):
     from . import molecules as M
 

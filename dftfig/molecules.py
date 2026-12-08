@@ -367,10 +367,12 @@ def count(cfg: dict) -> int:
     elif source == "auto":
         from . import inputs
         d = Path(cfg["molecules"]["sdf_dir"]).expanduser()
-        n = len(inputs.find_files(d)) if d.exists() else 0
+        n = sum(inputs.count_records(p) for p in inputs.find_files(d)) if d.exists() else 0
     elif source == "sdf":
+        from . import inputs
         d = Path(cfg["molecules"]["sdf_dir"]).expanduser()
-        n = len(sorted(d.glob(cfg["molecules"]["sdf_pattern"]))) if d.exists() else 0
+        n = (sum(inputs.count_records(p) for p in sorted(d.glob(cfg["molecules"]["sdf_pattern"])))
+             if d.exists() else 0)
     else:
         n = len(cfg["molecules"]["definitions"])
     return min(n, limit) if limit else n

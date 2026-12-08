@@ -59,7 +59,7 @@ def main() -> None:
             n += 1
     out = Path(__file__).resolve().parent.parent / "docs" / "parameter_reference.md"
     out.parent.mkdir(exist_ok=True)
-    out.write_text("\n".join(lines).rstrip() + "\n")
+    out.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     print(f"{n} parameters -> {out}")
 
 

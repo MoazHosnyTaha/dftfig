@@ -328,7 +328,7 @@ def provenance_text(data: dict) -> str:
          + (f" (commit {commit}{', with uncommitted changes' if dirty else ''})" if commit else "")
          + f", configuration hash {man.get('config_sha', '')}, ORCA {man.get('orca_version', '')}, "
          f"generated {man.get('generated_utc', '')}.")
-    libs = man.get("libraries") or {}
+    libs = {k: v for k, v in (man.get("libraries") or {}).items() if v and str(v).strip()}
     if libs:
         s += " Library versions: " + ", ".join(f"{k} {v}" for k, v in libs.items()) + "."
     v = data["verify"]

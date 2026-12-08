@@ -107,7 +107,7 @@ STEP_PURPOSE = {
         "figure comes from.",
     "3D rendering":
         "How those grids are turned into images - isovalues, colours, transparency, "
-        "camera orientation, and PyMOL/VMD backend options.",
+        "camera orientation, and PyMOL backend options.",
     "Figure assembly":
         "Which figures are built, DPI and formats, pKa/logD/SoM sources, and spectral "
         "and panel layout settings.",
@@ -164,7 +164,6 @@ def _relevant(key: str, cfg: dict) -> bool:
         "cubes.esp_nprocs":            lambda: bool(g("cubes.enabled")) and bool(g("cubes.esp")),
         "cubes.keep_cubes":            lambda: bool(g("cubes.enabled")),
         "render.pymol_path":           lambda: g("render.engine") == "pymol",
-        "render.vmd_path":             lambda: g("render.engine") == "vmd",
         "render.esp_range":            lambda: g("render.engine") != "none"
                                                and g("render.esp_scale") == "fixed",
         "figures.pka_model":           lambda: g("figures.pka_source") == "pkasso",
