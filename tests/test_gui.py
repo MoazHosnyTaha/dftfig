@@ -1,0 +1,185 @@
+"""Tests for the dftfig PySide6 desktop GUI and theme subsystem."""
+from __future__ import annotations
+
+import builtins
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from dftfig import cli, params as P
+from dftfig.gui import main as gui_main
+from dftfig.gui import themes
+
+
+def test_themes_dark_and_light_qss_build_cleanly():
+    dark_qss = themes.build_qss("dark")
+    light_qss = themes.build_qss("light")
+    assert "#12161F" in dark_qss
+    assert "#F4F6F9" in light_qss
+    assert dark_qss != light_qss
+    assert themes.get_palette("unknown")["name"] == "dark"
+
+
+def test_cli_gui_help_works_without_importing_qt(capsys):
+    rc = cli.main(["gui", "--help"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "desktop GUI" in out
+
+
+def test_gui_missing_pyside6_returns_friendly_error(monkeypatch, capsys):
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "PySide6" or name.startswith("PySide6."):
+            raise ImportError("No module named 'PySide6'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    rc = gui_main([])
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert "PySide6" in out
+    assert "dftfig[gui]" in out
+
+
+# ------------------------------------------------------------------ PySide6 offscreen tests
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+def _qapp():
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        app = QtWidgets.QApplication(sys.argv[:1])
+    return app
+
+
+def test_main_window_pages_and_theme_toggle(tmp_path):
+    _qapp()
+    from dftfig.gui.main_window import DftfigMainWindow
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    win = DftfigMainWindow(project_dir=proj, theme_name="dark")
+    try:
+        assert win.theme_name == "dark"
+        for i in range(6):
+            win.switch_page(i)
+            assert win._stack.currentIndex() == i
+
+        win.toggle_theme()
+        assert win.theme_name == "light"
+        win.toggle_theme()
+        assert win.theme_name == "dark"
+
+        win.save_config()
+        assert (proj / "config.yaml").is_file()
+    finally:
+        win.close()
+
+
+def test_param_editor_has_all_125_params_and_live_gating():
+    _qapp()
+    from dftfig.gui.param_editor import ParamEditorWidget
+
+    cfg = P.defaults()
+    editor = ParamEditorWidget(cfg)
+    assert len(editor._cards) == len(P.ALL_PARAMS) == 125
+
+    # Test updating all 8 parameter kinds cleanly
+    editor._cards["theory.functional"].set_value("wB97X-D4")
+    editor._on_param_edited("theory.functional", "wB97X-D4")
+    editor._cards["uvvis.enabled"].set_value(True)
+    editor._on_param_edited("uvvis.enabled", True)
+    editor._cards["uvvis.nroots"].set_value(25)
+    editor._on_param_edited("uvvis.nroots", 25)
+    editor._cards["conformers.prune_rms"].set_value(0.25)
+    editor._on_param_edited("conformers.prune_rms", 0.25)
+    editor._cards["molecules.only"].set_value("ETOH")
+    editor._on_param_edited("molecules.only", "ETOH")
+    editor._cards["molecules.sdf_dir"].set_value("ligands")
+    editor._on_param_edited("molecules.sdf_dir", "ligands")
+    editor._cards["solvation.solvents"].set_value(["water", "gas"])
+    editor._on_param_edited("solvation.solvents", ["water", "gas"])
+    editor._cards["molecules.definitions"].set_value({"ETOH": "CCO"})
+    editor._on_param_edited("molecules.definitions", {"ETOH": "CCO"})
+
+    out = editor.config()
+    assert out["theory"]["functional"] == "wB97X-D4"
+    assert out["uvvis"]["enabled"] is True
+    assert out["uvvis"]["nroots"] == 25
+    assert out["conformers"]["prune_rms"] == 0.25
+    assert out["molecules"]["only"] == "ETOH"
+    assert out["molecules"]["sdf_dir"] == "ligands"
+    assert out["solvation"]["solvents"] == ["water", "gas"]
+    assert out["molecules"]["definitions"] == {"ETOH": "CCO"}
+
+    # Gating check: uvvis.nroots becomes relevant when uvvis.enabled is True
+    assert editor._cards["uvvis.nroots"]._relevant is True
+    editor._on_param_edited("uvvis.enabled", False)
+    assert editor._cards["uvvis.nroots"]._relevant is False
+
+    # Search filter check
+    editor._search.setText("render.density_isovalue")
+    assert editor._cards["render.density_isovalue"].matches("render.density_isovalue") is True
+    assert editor._cards["theory.functional"].matches("render.density_isovalue") is False
+
+
+def test_molecules_page_loads_and_adds_smiles(tmp_path):
+    _qapp()
+    from dftfig.gui.views import MoleculesPage
+
+    proj = tmp_path / "mol_proj"
+    (proj / "molecules").mkdir(parents=True)
+    (proj / "molecules" / "initial.smi").write_text("CCO ETOH\n", encoding="utf-8")
+
+    cfg = P.defaults()
+    cfg["molecules"]["structure_source"] = "auto"
+    cfg["molecules"]["sdf_dir"] = "molecules"
+
+    page = MoleculesPage()
+    page.set_context(cfg, proj, "dark")
+    assert "ETOH" in page._cards
+
+    ok_flag, _ = page.add_smiles_compound("MEAM", "CN")
+    assert ok_flag is True
+    assert "MEAM" in page._cards
+
+    # Invalid SMILES must be rejected cleanly
+    bad_flag, msg = page.add_smiles_compound("BAD", "not_a_smiles!!!")
+    assert bad_flag is False
+    assert "SMILES" in msg
+
+
+def test_results_page_gallery_table_and_report(tmp_path):
+    _qapp()
+    from PIL import Image
+
+    from dftfig import demo
+    from dftfig.gui.views import ResultsPage
+
+    dest = demo.unpack(tmp_path / "demo_proj")
+    work = dest / "runs"
+    (work / "figures").mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (320, 200), (30, 80, 120)).save(work / "figures" / "frontier_orbitals.png")
+    (work / "descriptors.csv").write_text(
+        "molecule,solvent,homo_ev,warnings\nPHEN,water,-5.91,\nANIL,water,-5.42,sample\n",
+        encoding="utf-8",
+    )
+
+    from dftfig import config as C
+    cfg = C.load(str(dest / "config.yaml"))
+    page = ResultsPage()
+    page.set_context(cfg, Path(dest))
+
+    assert len(page._fig_paths) == 1
+    assert page._table.rowCount() == 2
+    page._filter_table("ANIL")
+    assert page._table.rowCount() == 1
+
+    # Verify manifest (missing/unlisted details OK, must not raise)
+    page._run_verify()
+    assert "manifest.json" in page._verify_box.text() or "Verified" in page._verify_box.text()

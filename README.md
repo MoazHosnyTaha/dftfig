@@ -47,6 +47,13 @@ and everything else — but not PyMOL, whose open-source build is not on PyPI. W
 the 3D panels of `frontier_orbitals` and `lipophilicity` are skipped with a message rather
 than failing; add it later with `conda install -c conda-forge pymol-open-source`.
 
+To include the desktop graphical interface (`dft gui` / `dftfig-gui`), install the optional
+`gui` extra:
+
+```bash
+pip install "dftfig[gui]"    # or: pip install -e ".[gui]"
+```
+
 **3. Install ORCA.** It is not bundled and is not a Python dependency. ORCA is free for
 academic use: register and download 6.x from the
 [ORCA forum](https://orcaforum.kofo.mpg.de), then unpack it anywhere you like. dftfig
@@ -197,6 +204,8 @@ permeability, and the most labile position from the radical Fukui index.
 
 ```
 dft run            walk the settings, then run everything
+dft gui            open the PySide6 desktop GUI (Dark & Light themes, optional [gui] extra)
+dftfig-gui         direct desktop GUI launcher
 dft run opt sp     named stages only, no questions
 dft doctor         what this machine provides
 dft install-pkasso  optional trained pKa model, in a private environment

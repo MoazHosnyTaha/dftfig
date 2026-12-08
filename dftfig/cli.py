@@ -4,6 +4,7 @@ Running `dft` with no arguments opens a menu. Every menu entry maps to a subcomm
 so anything you can click you can also script:
 
     dft                  interactive menu
+    dft gui              open the desktop GUI (`pip install "dftfig[gui]"`)
     dft wizard           build or edit config.yaml
     dft run              run every stage
     dft run opt sp       run selected stages
@@ -72,6 +73,8 @@ MENU = [
      "Build figures from a bundled finished calculation - needs no ORCA and no waiting"),
     ("9", "Verify results", "verify",
      "Check every input, output, cube and figure against the run manifest"),
+    ("g", "Desktop GUI", "gui",
+     "Open the graphical interface for molecules, settings, runs and figures"),
     ("q", "Quit", "quit", ""),
 ]
 
@@ -394,6 +397,10 @@ def interactive(cfg_path: Path) -> int:
             _open_results(cfg_path)
         elif action == "init":
             _init(cfg_path)
+        elif action == "gui":
+            from .gui import main as gui_main
+            args = ["-c", str(cfg_path)] if cfg_path.exists() else []
+            gui_main(args)
 
         console.print()
         from . import menu as M
@@ -405,15 +412,18 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
 
     cfg_path = _config_path()
+    cfg_explicit = False
     if "-c" in argv:
         i = argv.index("-c")
         if i + 1 < len(argv):
             cfg_path = _config_path(argv[i + 1])
+            cfg_explicit = True
             del argv[i:i + 2]
     elif "--config" in argv:
         i = argv.index("--config")
         if i + 1 < len(argv):
             cfg_path = _config_path(argv[i + 1])
+            cfg_explicit = True
             del argv[i:i + 2]
 
     if not argv:
@@ -434,6 +444,13 @@ def main(argv=None) -> int:
     if cmd in ("-V", "--version", "version"):
         console.print(f"dft {__version__}")
         return 0
+    if cmd == "gui":
+        from .gui import main as gui_main
+        gui_args = list(rest)
+        if ("--help" not in gui_args and "-h" not in gui_args
+                and (cfg_explicit or cfg_path.exists())):
+            gui_args = ["-c", str(cfg_path)] + gui_args
+        return gui_main(gui_args)
     if cmd == "doctor":
         return _doctor()
     if cmd == "install-pkasso":
