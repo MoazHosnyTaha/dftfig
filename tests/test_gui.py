@@ -183,3 +183,51 @@ def test_results_page_gallery_table_and_report(tmp_path):
     # Verify manifest (missing/unlisted details OK, must not raise)
     page._run_verify()
     assert "manifest.json" in page._verify_box.text() or "Verified" in page._verify_box.text()
+
+
+def test_str_params_with_curated_choices_presets_and_custom_orca_keywords():
+    _qapp()
+    from dftfig import config as C
+    from dftfig import wizard as W
+    from dftfig.gui.param_editor import ParamEditorWidget
+
+    cfg = P.defaults()
+    editor = ParamEditorWidget(cfg)
+
+    for key in ("nmr.functional", "nmr.basis", "theory.aux_basis"):
+        card = editor._cards[key]
+        assert hasattr(card, "_combo") and card._combo.isEditable()
+
+    assert W._recommendation(P.ALL_PARAMS["nmr.functional"]) == "Same as property step"
+    assert W._recommendation(P.ALL_PARAMS["nmr.basis"]) == "Same as property step"
+    assert W._recommendation(P.ALL_PARAMS["theory.aux_basis"]) == "def2/J"
+
+    # Curated presets available in dropdowns
+    nmr_funcs = [editor._cards["nmr.functional"]._combo.itemData(i)
+                 for i in range(editor._cards["nmr.functional"]._combo.count())]
+    nmr_bases = [editor._cards["nmr.basis"]._combo.itemData(i)
+                 for i in range(editor._cards["nmr.basis"]._combo.count())]
+    aux_bases = [editor._cards["theory.aux_basis"]._combo.itemData(i)
+                 for i in range(editor._cards["theory.aux_basis"]._combo.count())]
+    assert {"", "PBE0", "B3LYP", "r2SCAN-3c"} <= set(nmr_funcs)
+    assert {"", "pcSseg-2", "def2-TZVP", "6-311+G(2d,p)"} <= set(nmr_bases)
+    assert {"def2/J", "def2/JK", "AutoAux"} <= set(aux_bases)
+
+    # Selecting a curated option works
+    card_f = editor._cards["nmr.functional"]
+    card_f._combo.setCurrentIndex(card_f._combo.findData("PBE0"))
+    card_b = editor._cards["nmr.basis"]
+    card_b._combo.setCurrentIndex(card_b._combo.findData("pcSseg-2"))
+    assert editor.config()["nmr"]["functional"] == "PBE0"
+    assert editor.config()["nmr"]["basis"] == "pcSseg-2"
+
+    # Typing a custom unlisted ORCA keyword works and passes config.validate
+    card_f._combo.setCurrentIndex(-1)
+    card_f._combo.setEditText("mPW1PW91")
+    card_f._on_str_choice_changed()
+    assert editor.config()["nmr"]["functional"] == "mPW1PW91"
+
+    out = editor.config()
+    out["molecules"]["structure_source"] = "smiles"
+    out["molecules"]["definitions"] = {"ETOH": "CCO"}
+    C.validate(out)

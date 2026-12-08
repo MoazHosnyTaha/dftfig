@@ -235,8 +235,11 @@ def _choices(p: P.Param) -> list:
 
 def _recommendation(p: P.Param) -> str:
     """Short, clear recommendation string for every parameter kind."""
-    if p.kind in ("choice", "multichoice"):
-        rec = [str(c.value) for c in _choices(p) if P.TAG_RECOMMENDED in c.tags]
+    if p.choices:
+        rec = [
+            (c.label if str(c.value) == "" else str(c.value))
+            for c in _choices(p) if P.TAG_RECOMMENDED in c.tags
+        ]
         if rec:
             return ", ".join(rec)
     val = p.default
@@ -364,6 +367,21 @@ def _ask(p: P.Param, current):
             out[name.strip()] = smi.strip()
         return out or current
     # str / path
+    if p.kind == "str" and _choices(p):
+        opts = [
+            M.Option(c.value, f"{'(auto)' if c.value == '' else c.value}   -   {c.label}",
+                     c.detail, _marks(c.tags))
+            for c in _choices(p)
+        ]
+        opts.append(M.Option("__custom__", "Custom value...",
+                             "Enter any ORCA keyword manually."))
+        default = next((i for i, c in enumerate(_choices(p)) if c.value == current), 0)
+        picked = M.select(p.label, opts, default=default, allow_quit=False)
+        if picked is None:
+            return str(current)
+        if picked == "__custom__":
+            return Prompt.ask(f"  [brand]{p.label}[/brand]", default=str(current), console=console)
+        return picked
     return Prompt.ask(f"  [brand]{p.label}[/brand]", default=str(current), console=console)
 
 

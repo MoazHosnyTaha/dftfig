@@ -27,7 +27,9 @@ class ParamCard(QtWidgets.QFrame):
         self.param = param
         self._updating = False
         self._relevant = True
-        self._choice_list = W._choices(param) if param.kind in ("choice", "multichoice") else []
+        self._choice_list = (W._choices(param)
+                             if (param.kind in ("choice", "multichoice") or param.choices)
+                             else [])
 
         self.setProperty("card", True)
         lay = QtWidgets.QVBoxLayout(self)
@@ -168,6 +170,28 @@ class ParamCard(QtWidgets.QFrame):
             lay.addLayout(row)
             self.set_value(value)
 
+        elif p.kind == "str" and self._choice_list:
+            self._combo = QtWidgets.QComboBox()
+            self._combo.setEditable(True)
+            self._combo.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
+            self._combo.setMinimumWidth(260)
+            for idx, c in enumerate(self._choice_list):
+                tag_txt = _tag_badges(c.tags)
+                disp = f"(auto) — {c.label}" if c.value == "" else f"{c.value} — {c.label}"
+                text = disp + (f"  {tag_txt}" if tag_txt else "")
+                self._combo.addItem(text, c.value)
+                self._combo.setItemData(idx, f"{c.label}: {c.detail}", QtCore.Qt.ItemDataRole.ToolTipRole)
+            self._combo.lineEdit().setPlaceholderText("Select preset or type any ORCA keyword...")
+            self._choice_detail = QtWidgets.QLabel()
+            self._choice_detail.setProperty("role", "muted")
+            self._choice_detail.setStyleSheet("font-size: 11px;")
+            self._choice_detail.setWordWrap(True)
+            self._combo.currentIndexChanged.connect(self._on_str_choice_changed)
+            self._combo.lineEdit().editingFinished.connect(self._on_str_choice_changed)
+            lay.addWidget(self._combo)
+            lay.addWidget(self._choice_detail)
+            self.set_value(value)
+
         elif p.kind == "str":
             self._edit = QtWidgets.QLineEdit()
             self._edit.setPlaceholderText("(blank)")
@@ -236,6 +260,16 @@ class ParamCard(QtWidgets.QFrame):
                 self._spin.setValue(int(value or 0))
             elif k == "float":
                 self._dspin.setValue(float(value if value is not None else 0.0))
+            elif k == "str" and self._choice_list:
+                sval = "" if value is None else str(value)
+                idx = self._combo.findData(sval)
+                if idx >= 0:
+                    self._combo.setCurrentIndex(idx)
+                else:
+                    self._combo.setCurrentIndex(-1)
+                    self._combo.setEditText(sval)
+                self._combo.lineEdit().setCursorPosition(0)
+                self._refresh_choice_detail(sval)
             elif k in ("str", "path"):
                 self._edit.setText("" if value is None else str(value))
                 self._edit.setCursorPosition(0)
@@ -257,20 +291,37 @@ class ParamCard(QtWidgets.QFrame):
         finally:
             self._updating = False
 
-    def _refresh_choice_detail(self) -> None:
-        val = self._combo.currentData()
+    def _refresh_choice_detail(self, val=None) -> None:
+        if val is None:
+            val = self._resolve_str_choice() if (self.param.kind == "str" and self._choice_list) else self._combo.currentData()
         detail = ""
         for c in self._choice_list:
             if c.value == val:
                 detail = c.detail
                 break
+        if not detail and self.param.kind == "str" and self._choice_list and val:
+            detail = f"Custom ORCA value: {val}"
         self._choice_detail.setText(detail)
         self._choice_detail.setVisible(bool(detail))
+
+    def _resolve_str_choice(self) -> str:
+        txt = self._combo.currentText()
+        idx = self._combo.findText(txt)
+        if idx >= 0:
+            return str(self._combo.itemData(idx) or "")
+        s = txt.strip()
+        return "" if s.startswith("(auto)") else s
 
     def _on_choice_changed(self) -> None:
         self._refresh_choice_detail()
         if not self._updating:
             self.valueChanged.emit(self.param.key, self._combo.currentData())
+
+    def _on_str_choice_changed(self) -> None:
+        val = self._resolve_str_choice()
+        self._refresh_choice_detail(val)
+        if not self._updating:
+            self.valueChanged.emit(self.param.key, val)
 
     def _on_bool_changed(self, on: bool) -> None:
         self._chk.setText("Enabled (on)" if on else "Disabled (off)")

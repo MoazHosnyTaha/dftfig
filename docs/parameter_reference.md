@@ -241,6 +241,13 @@ The fitting basis used by RIJCOSX/RIJK. Ignored when ri_approx = none.
 
 **How to choose.** def2/J works with every Karlsruhe and Pople basis for main-group elements and is the right answer in almost all cases. Use def2/JK if you selected RIJK.
 
+| value | name | what it means | preset |
+|---|---|---|---|
+| `def2/J` | def2/J | Standard Coulomb fitting basis for RIJCOSX; works with Karlsruhe and Pople bases. | `recommended` `fast` |
+| `def2/JK` | def2/JK | Coulomb + exchange fitting basis; required when theory.ri_approx = 'RIJK'. |  |
+| `AutoAux` | AutoAux | ORCA automatic auxiliary basis generator — fallback for heavy elements or exotic basis sets. |  |
+| `SARC/J` | SARC/J | Relativistic Coulomb fitting basis for heavy elements (lanthanides, actinides, 5d metals). |  |
+
 ### `theory.scf_conv`
 **SCF convergence** · type `choice` · default `TightSCF`
 
@@ -544,12 +551,35 @@ Empty reuses the property-step functional.
 
 **How to choose.** Shieldings are sensitive to the functional and to the basis set; the usual choices are hybrids such as PBE0 or B3LYP with a triple-zeta basis, and basis sets designed for shieldings (pcSseg-2) do better than a general def2-TZVP. Check a benchmark for your class of molecules.
 
+| value | name | what it means | preset |
+|---|---|---|---|
+| `` | Same as property step | Reuse property.functional_sp (or theory.functional). | `recommended` |
+| `PBE0` | PBE0 | Standard hybrid for 1H/13C GIAO chemical shifts with low MAE on organic drugs. |  |
+| `PBE0 D3BJ` | PBE0-D3(BJ) | PBE0 with D3(BJ) dispersion; matches PBE0-D3BJ optimization/property pipelines. |  |
+| `B3LYP` | B3LYP | Classic hybrid functional widely benchmarked for organic GIAO NMR shifts. |  |
+| `B3LYP D3BJ` | B3LYP-D3(BJ) | B3LYP with D3(BJ) dispersion. |  |
+| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. |  |
+| `revTPSS` | revTPSS | Meta-GGA; fast and accurate for 1H/13C shielding with pcSseg-2. |  |
+| `M062X` | M06-2X | Meta-hybrid functional (pair with DefGrid3). |  |
+| `r2SCAN-3c` | r2SCAN-3c | Fast composite method (carries its own basis; ignores nmr.basis). | `fast` |
+
 ### `nmr.basis`  *(advanced)*
 **Basis set for the shieldings** · type `str` · default ``
 
 Empty reuses property.basis_sp.
 
 **How to choose.** See nmr.functional.
+
+| value | name | what it means | preset |
+|---|---|---|---|
+| `` | Same as property step | Reuse property.basis_sp. | `recommended` |
+| `pcSseg-2` | pcSseg-2 (NMR triple-zeta) | Jensen's polarization-consistent basis designed specifically for NMR shieldings; gold standard for organic 1H/13C. |  |
+| `pcSseg-1` | pcSseg-1 (NMR double-zeta) | Fast Jensen NMR shielding basis for screening. | `fast` |
+| `pcSseg-3` | pcSseg-3 (NMR quadruple-zeta) | Benchmark-grade NMR shielding basis; high cost. |  |
+| `def2-TZVP` | def2-TZVP | General triple-zeta Karlsruhe basis. |  |
+| `def2-TZVPP` | def2-TZVPP | Triple-zeta with extra polarization on hydrogens — helpful for 1H chemical shifts. |  |
+| `def2-SVP` | def2-SVP | Double-zeta Karlsruhe basis (fast). |  |
+| `6-311+G(2d,p)` | 6-311+G(2d,p) | Classic Pople triple-zeta NMR basis (standard in DP4/DP4+ benchmarks). |  |
 
 ### `nmr.reference_smiles`  *(advanced)*
 **Reference compound** · type `str` · default `C[Si](C)(C)C`
