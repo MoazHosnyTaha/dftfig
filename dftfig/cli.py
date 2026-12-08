@@ -312,16 +312,10 @@ def _init(cfg_path: Path) -> int:
     else:
         from . import params as P
         cfg = P.defaults()
-        cfg["molecules"]["structure_source"] = "sdf"
+        cfg["molecules"]["structure_source"] = "auto"
         cfg["molecules"]["sdf_dir"] = "molecules"
-        cfg["theory"]["functional"] = "B3LYP"
-        cfg["theory"]["basis_opt"] = "6-31+G(d,p)"
-        cfg["property"]["basis_sp"] = "def2-TZVP"
-        # One medium is what the figures are built from; five is five times the compute
-        # for supplementary panels. Add them back with:
-        #   solvation.solvents: [water, methanol, chloroform, dmso, gas]
+        # Start with water alone; add additional media under solvation.solvents if needed.
         cfg["solvation"]["solvents"] = ["water"]
-        cfg["property"]["koopmans_mode"] = "both"
         C.save(cfg, cfg_path)
         made.append(str(cfg_path))
 

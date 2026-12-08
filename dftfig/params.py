@@ -18,9 +18,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # Tags mark choices that belong to a named preset.
-TAG_PAPER = "paper"            # reproduces the chlocarbazomycin manuscript
-TAG_RECOMMENDED = "best"       # what I would actually run
-TAG_FAST = "fast"              # for testing that the plumbing works
+TAG_RECOMMENDED = "best"       # recommended general-purpose setting
+TAG_FAST = "fast"              # for quick screening or plumbing tests
 
 
 @dataclass
@@ -33,26 +32,25 @@ class Choice:
 
 #: Shared by theory.functional and property.functional_sp.
 FUNCTIONALS = [
-                Choice("B3LYP", "B3LYP",
-                       "The functional used in the manuscript. Reliable ground-state geometries for "
-                       "organics; underestimates barriers; no dispersion of its own.", (TAG_PAPER,)),
-                Choice("B3LYP D3BJ", "B3LYP-D3BJ",
-                       "B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Essentially free, "
-                       "and strictly better than bare B3LYP for anything involving stacking or "
-                       "intramolecular contacts.", ()),
-                Choice("PBE0 D3BJ", "PBE0-D3BJ",
-                       "Parameter-free hybrid, 25% exact exchange. Often better orbital energies and gaps "
-                       "than B3LYP."),
                 Choice("wB97X-D4", "wB97X-D4",
-                       "Range-separated hybrid with D4 dispersion. The most reliable general-purpose "
-                       "choice today for geometries, gaps and non-covalent interaction energies.",
+                       "Range-separated hybrid with D4 dispersion. Reliable general-purpose choice "
+                       "today for geometries, gaps, and non-covalent interaction energies.",
                        (TAG_RECOMMENDED,)),
+                Choice("B3LYP", "B3LYP",
+                       "Classic hybrid functional. Reliable ground-state geometries for organics; "
+                       "has no dispersion of its own (pair with D3BJ or D4)."),
+                Choice("B3LYP D3BJ", "B3LYP-D3BJ",
+                       "B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Strictly better "
+                       "than bare B3LYP for conformational energetics and intramolecular contacts."),
+                Choice("PBE0 D3BJ", "PBE0-D3BJ",
+                       "Parameter-free hybrid (25% exact exchange) with D3(BJ) dispersion. Often gives "
+                       "cleaner orbital energies and gaps than B3LYP."),
                 Choice("M062X", "M06-2X",
-                       "Heavily parameterized meta-hybrid, good for main-group thermochemistry and "
-                       "non-covalent complexes. Needs a dense integration grid (DefGrid3)."),
+                       "Meta-hybrid, strong for main-group thermochemistry and non-covalent complexes. "
+                       "Pair with a dense integration grid (DefGrid3)."),
                 Choice("r2SCAN-3c", "r2SCAN-3c",
                        "Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion "
-                       "baked in. Very fast and surprisingly accurate - ignores the basis_opt setting.",
+                       "baked in. Fast and accurate for geometries - ignores the basis_opt setting.",
                        (TAG_FAST,)),
 ]
 
@@ -82,15 +80,6 @@ class Group:
 
 
 # ----------------------------------------------------------------------------- molecules
-#: The chlocarbazomycins, reconstructed from Figure 1 of Mol. Divers. 2026, 30:5593.
-#: Loaded only by the `paper` preset or `dft init --demo` - not a default.
-REFERENCE_SET = {
-    "CCB1": "COc1ccc2[nH]c3ccccc3c2c1Cl",
-    "CCB2": "COc1ccc2[nH]c3ccc(O)cc3c2c1Cl",
-    "CCB3": "COc1ccc2[nH]c3c(O)cccc3c2c1Cl",
-    "CCB4": "COn1c2ccccc2c2c1ccc(OC)c2Cl",
-}
-
 G_MOLECULES = Group(
     "molecules", "Molecules",
     "What to calculate. One SDF per compound is the normal route; SMILES also works.",
@@ -118,7 +107,7 @@ G_MOLECULES = Group(
                        "are used directly when present."),
                 Choice("smiles", "SMILES typed in the config",
                        "Name-to-SMILES entries under molecules.definitions. A conformer is "
-                       "generated for each.", (TAG_PAPER,)),
+                       "generated for each."),
                 Choice("xyz", "Existing .xyz geometries",
                        "Reads <name>.xyz from molecules.xyz_dir and skips the conformer search. "
                        "Still requires molecules.definitions for the chemistry perception."),
@@ -190,8 +179,7 @@ G_MOLECULES = Group(
                        "Sum of formal charges in the SMILES or SDF. Different compounds in one "
                        "run may carry different charges.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("fixed", "Force molecules.charge on all of them",
-                       "Every compound runs at the same charge. Correct only for a uniform set.",
-                       (TAG_PAPER,)),
+                       "Every compound runs at the same charge. Correct only for a uniform set."),
             ],
         ),
         Param(
@@ -215,7 +203,7 @@ G_MOLECULES = Group(
                 Choice("auto", "Lowest spin state for the electron count",
                        "Singlet if even, doublet if odd.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("fixed", "Force molecules.multiplicity",
-                       "For triplets and other deliberately high-spin states.", (TAG_PAPER,)),
+                       "For triplets and other deliberately high-spin states."),
             ],
         ),
         Param(
@@ -232,10 +220,9 @@ G_MOLECULES = Group(
             help="Name-to-SMILES map, used when structure_source is 'smiles' or 'xyz'. Ignored "
                  "for 'sdf'.",
             guidance="Empty by default - this pipeline has no built-in compounds. Add your own "
-                     "as NAME: SMILES, or switch to SDF input. Panel order in every figure "
-                     "follows the order given here. Keep names short: they become directory "
-                     "names and figure labels. For the chlocarbazomycin reference set from the "
-                     "manuscript, use the `paper` preset or run `dft init --demo`.",
+                     "as NAME: SMILES, or switch to SDF/auto folder input. Panel order in every figure "
+                     "follows the order given here. Keep names short: they become directory names and "
+                     "figure labels (or run `dft demo` to preview figures without ORCA).",
         ),
         Param(
             "molecules.use_sdf_geometry", "Use 3D coordinates from the file", "bool", True,
@@ -267,11 +254,10 @@ G_CONFORMERS = Group(
             "conformers.n_confs", "Conformers to generate", "int", 50, unit="structures",
             help="How many trial 3D structures RDKit embeds before force-field ranking. The lowest-energy "
                  "survivor is what DFT then optimizes.",
-            guidance="For rigid fused-ring systems like carbazoles only the methoxy rotation and the "
-                     "hydroxyl orientation matter, so 20-50 is plenty. Push to 300+ for molecules with "
-                     "more than about 5 rotatable bonds, otherwise you risk starting DFT from a geometry "
-                     "that is not the global minimum - a far more expensive mistake than the conformer "
-                     "search itself.",
+            guidance="For rigid fused-ring systems only a few substituent torsions matter, so 20-50 "
+                     "conformers is plenty. Push to 300+ for flexible molecules with more than about "
+                     "5 rotatable bonds, otherwise you risk starting DFT from a local minimum - a far "
+                     "more expensive mistake than the conformer search itself.",
             cost="Seconds. Never the bottleneck.",
             minimum=1,
         ),
@@ -284,8 +270,8 @@ G_CONFORMERS = Group(
             choices=[
                 Choice("MMFF94s", "MMFF94s",
                        "Static variant of MMFF94 with planarized sp2 nitrogens. Best general choice for "
-                       "aromatic heterocycles - it will keep the carbazole NH planar instead of pyramidalizing it.",
-                       (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                       "aromatic heterocycles.",
+                       (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("MMFF94", "MMFF94",
                        "Original Merck force field. Slightly different nitrogen out-of-plane treatment."),
                 Choice("UFF", "UFF",
@@ -325,62 +311,60 @@ G_THEORY = Group(
     "The functional, basis set and convergence settings for the OPT+FREQ step.",
     [
         Param(
-            "theory.functional", "Exchange-correlation functional", "choice", "B3LYP",
+            "theory.functional", "Exchange-correlation functional", "choice", "wB97X-D4",
             help="The DFT approximation. Controls accuracy of geometries, orbital energies and every "
                  "descriptor derived from them.",
-            guidance="B3LYP reproduces the manuscript. Be aware that bare B3LYP has NO London dispersion, "
-                     "which matters because the paper's structural argument is about pi-stacking - see "
-                     "theory.dispersion below. If you are starting fresh rather than reproducing, "
-                     "wB97X-D4 or r2SCAN-3c are better value for the same money.",
+            guidance="wB97X-D4 is the recommended all-around choice for organic geometries, gaps, and "
+                     "non-covalent contacts. r2SCAN-3c is a fast composite option for larger sets, and "
+                     "PBE0-D3BJ or B3LYP-D3BJ are strong classical hybrids (pair bare B3LYP with D3BJ/D4 "
+                     "since it lacks dispersion of its own).",
             cost="Hybrids (B3LYP, PBE0, M06-2X) need exact exchange and are ~3-5x a pure GGA. "
                  "Range-separated hybrids (wB97X) add another ~30%.",
             choices=FUNCTIONALS,
         ),
         Param(
-            "theory.basis_opt", "Basis set (optimization)", "choice", "6-31+G(d,p)",
+            "theory.basis_opt", "Basis set (optimization)", "choice", "def2-SVP",
             help="The atomic-orbital basis used for the geometry optimization and frequencies.",
-            guidance="6-31+G(d,p) is the manuscript's choice: split-valence double-zeta, polarization on "
-                     "all atoms, diffuse functions on heavy atoms. The diffuse set is what makes it slow, "
-                     "and it is what you need for anions and for LUMO energies to mean anything. "
-                     "def2-SVP is faster and usually gives indistinguishable geometries.",
+            guidance="def2-SVP is fast, balanced, and pairs cleanly with def2/J for geometries and "
+                     "frequencies (with electronic properties promoted to triple-zeta in property.basis_sp). "
+                     "Choose ma-def2-SVP or 6-31+G(d,p) when diffuse functions are needed during "
+                     "optimization (e.g. anionic or very polar systems), or def2-TZVP for high accuracy.",
             cost="Scales steeply: def2-SVP ~ 1x, 6-31+G(d,p) ~ 2-3x, def2-TZVP ~ 6-10x for the same molecule.",
             choices=[
-                Choice("6-31+G(d,p)", "6-31+G(d,p)",
-                       "The manuscript's basis. Diffuse functions on heavy atoms (+), polarization on "
-                       "heavy atoms and hydrogens (d,p).", (TAG_PAPER,)),
-                Choice("6-31G(d)", "6-31G(d)",
-                       "No diffuse functions, no hydrogen polarization. Noticeably cheaper; fine for "
-                       "geometries, poor for LUMO energies and anions."),
                 Choice("def2-SVP", "def2-SVP",
-                       "Karlsruhe double-zeta. Modern, well-balanced, pairs with the def2/J auxiliary "
-                       "basis for RIJCOSX. Good geometry-only choice.", (TAG_FAST,)),
-                Choice("def2-TZVP", "def2-TZVP",
-                       "Triple-zeta. Use when orbital energies or energetics - not just geometry - are "
-                       "the deliverable.", (TAG_RECOMMENDED,)),
+                       "Karlsruhe double-zeta. Modern, well-balanced, pairs cleanly with def2/J for "
+                       "RIJCOSX optimizations before a triple-zeta property step.",
+                       (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("ma-def2-SVP", "ma-def2-SVP",
-                       "Minimally augmented def2-SVP: diffuse functions at a fraction of the cost of a "
-                       "full aug- set. A good substitute for 6-31+G(d,p)."),
+                       "Minimally augmented def2-SVP: adds diffuse functions cleanly at lower cost "
+                       "than full aug- sets."),
+                Choice("def2-TZVP", "def2-TZVP",
+                       "Triple-zeta. Use when full optimization and thermochemistry require triple-zeta "
+                       "accuracy directly."),
+                Choice("6-31+G(d,p)", "6-31+G(d,p)",
+                       "Classic Pople split-valence double-zeta with diffuse (+) on heavy atoms and "
+                       "polarization (d,p) on all atoms."),
+                Choice("6-31G(d)", "6-31G(d)",
+                       "Legacy Pople basis without diffuse functions or hydrogen polarization."),
             ],
         ),
         Param(
             "theory.dispersion", "Dispersion correction", "choice", "none",
             help="An additive London-dispersion term. Density functionals without it systematically miss "
                  "attraction between non-bonded fragments.",
-            guidance="Set to 'none' to reproduce the manuscript exactly. Set to D3BJ or D4 for any new "
-                     "work: it costs essentially nothing and the paper's own pi-stacking narrative needs "
-                     "it. Leave at 'none' if the functional already includes dispersion by construction "
-                     "(wB97X-D4, r2SCAN-3c) - adding it twice is a real error.",
+            guidance="Keep at 'none' when your functional already includes dispersion by construction "
+                     "(wB97X-D4, B3LYP D3BJ, PBE0 D3BJ, r2SCAN-3c) - adding it twice is an error. "
+                     "Use D3BJ (recommended) or D4 when selecting a bare functional such as B3LYP.",
             cost="Negligible - a pairwise atom-atom sum, microseconds.",
             choices=[
-                Choice("none", "None",
-                       "No dispersion. What the manuscript did. Acceptable for covalent geometries of a "
-                       "single rigid molecule; not acceptable for stacking or conformer energetics.", (TAG_PAPER,)),
+                Choice("none", "None (or built into functional)",
+                       "Use when the chosen functional already carries dispersion (-D4, -D3BJ, -3c), "
+                       "or for bare functionals without dispersion."),
                 Choice("D3BJ", "D3(BJ)",
-                       "Grimme's D3 with Becke-Johnson damping. The standard pairing for B3LYP and PBE0.",
+                       "Grimme's D3 with Becke-Johnson damping. The standard pairing for bare B3LYP or PBE0.",
                        (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("D4", "D4",
-                       "Newer, charge-dependent dispersion. Slightly better, slightly slower, needs "
-                       "parameters for your functional."),
+                       "Newer, charge-dependent dispersion. Slightly more accurate and slightly slower."),
             ],
         ),
         Param(
@@ -388,9 +372,8 @@ G_THEORY = Group(
             help="How the Coulomb (J) and exchange (K) integrals are evaluated. RI = resolution of the "
                  "identity, an auxiliary-basis expansion; COSX = chain-of-spheres numerical exchange.",
             guidance="RIJCOSX makes hybrid DFT 5-20x faster with errors of ~0.1 kcal/mol on relative "
-                     "energies and under 0.001 eV on orbital energies - invisible at the precision anyone "
-                     "reports. Set to 'none' only if you want integrals handled exactly as Gaussian 09 "
-                     "would have, for a strict numerical comparison with the manuscript.",
+                     "energies and under 0.001 eV on orbital energies - negligible at publication precision. "
+                     "Set to 'none' only for exact conventional four-index integrals.",
             cost="RIJCOSX typically cuts hybrid-DFT SCF time by 5-20x. 'none' is the slow, exact path.",
             choices=[
                 Choice("RIJCOSX", "RIJCOSX",
@@ -398,8 +381,7 @@ G_THEORY = Group(
                        "for hybrid DFT in ORCA. Requires an auxiliary basis (see theory.aux_basis).",
                        (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("none", "None (exact, conventional)",
-                       "Four-index integrals computed exactly, as Gaussian 09 does by default. Slow, but "
-                       "removes any approximation when comparing numbers against the published values.", (TAG_PAPER,)),
+                       "Four-index integrals computed without density fitting. Very slow."),
                 Choice("RIJK", "RIJK",
                        "RI for both J and K. More accurate than COSX for exchange but needs a /JK "
                        "auxiliary basis and more memory."),
@@ -433,7 +415,7 @@ G_THEORY = Group(
             choices=[
                 Choice("TightSCF", "TightSCF",
                        "Energy change < 1e-8 Eh. Required for clean analytic frequencies.",
-                       (TAG_PAPER, TAG_RECOMMENDED)),
+                       (TAG_RECOMMENDED,)),
                 Choice("NormalSCF", "NormalSCF", "Energy change < 1e-6 Eh. Fine for a quick geometry.", (TAG_FAST,)),
                 Choice("VeryTightSCF", "VeryTightSCF",
                        "Energy change < 1e-9 Eh. For numerical gradients/Hessians and flat surfaces."),
@@ -448,7 +430,7 @@ G_THEORY = Group(
             cost="DefGrid3 is roughly 2-3x DefGrid2 in the XC build step.",
             choices=[
                 Choice("DefGrid2", "DefGrid2", "ORCA 6 default. Fine for B3LYP, PBE0, wB97X.",
-                       (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                       (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("DefGrid1", "DefGrid1", "Coarse. Pre-screening only - do not report frequencies from it."),
                 Choice("DefGrid3", "DefGrid3", "Dense. Required for M06-2X; cures spurious tiny imaginary modes."),
             ],
@@ -460,7 +442,7 @@ G_THEORY = Group(
                      "worth it when you are about to compute frequencies on a very flat system and want "
                      "to avoid residual imaginary modes.",
             choices=[
-                Choice("Opt", "Opt (normal)", "Gradient < 3e-4 Eh/bohr. Standard.", (TAG_PAPER, TAG_RECOMMENDED)),
+                Choice("Opt", "Opt (normal)", "Gradient < 3e-4 Eh/bohr. Standard.", (TAG_RECOMMENDED,)),
                 Choice("LooseOpt", "LooseOpt", "Quick and dirty; do not follow with a frequency job.", (TAG_FAST,)),
                 Choice("TightOpt", "TightOpt", "Gradient < 1e-4 Eh/bohr. Flat surfaces and pre-frequency polish."),
             ],
@@ -469,9 +451,9 @@ G_THEORY = Group(
             "theory.run_freq", "Run frequency calculation", "bool", True,
             help="Computes the Hessian after optimization. This is the ONLY way to prove your structure "
                  "is a genuine minimum rather than a saddle point.",
-            guidance="Keep this on. The pipeline parses the frequencies and flags any structure with "
-                     "imaginary modes instead of silently carrying it forward - which is exactly the check "
-                     "the manuscript says it performed but never reports. Turn off only for a plumbing test.",
+            guidance="Keep this on. The pipeline parses the frequencies and flags or fixes any structure "
+                     "with imaginary modes instead of silently carrying a saddle point forward into orbital "
+                     "and reactivity figures. Turn off only for a fast plumbing test.",
             cost="Analytic Hessian for a hybrid functional roughly doubles to triples the total job time.",
         ),
         Param(
@@ -526,8 +508,8 @@ G_THEORY = Group(
         Param(
             "theory.temperature", "Thermochemistry temperature", "float", 298.15, unit="K",
             help="Temperature for the ideal-gas/rigid-rotor/harmonic-oscillator free-energy corrections.",
-            guidance="298.15 K for standard-state reporting. Use 310.15 K if you want the thermochemistry "
-                     "to match the 310 K the manuscript used for its MD simulations.",
+            guidance="298.15 K for standard-state thermochemistry reporting; set 310.15 K for physiological "
+                     "temperature comparisons.",
             advanced=True,
         ),
     ],
@@ -538,24 +520,20 @@ G_SOLVATION = Group(
     "solvation", "Implicit solvation", "The continuum-solvent treatment, applied to every stage.",
     [
         Param(
-            "solvation.model", "Solvation model", "choice", "CPCM",
+            "solvation.model", "Solvation model", "choice", "SMD",
             help="The implicit-solvent model. The solute sits in a cavity inside a polarizable continuum "
                  "with the dielectric constant of the chosen solvent.",
-            guidance="IMPORTANT: ORCA does not implement Gaussian's IEF-PCM. CPCM (conductor-like PCM) is "
-                     "the closest equivalent and the two agree to well under 0.1 kcal/mol in high-dielectric "
-                     "solvents such as water (eps 78) and DMSO (eps 47). They diverge more in low-dielectric "
-                     "media - chloroform (eps 4.7) is where you would see the difference. SMD adds a "
-                     "non-electrostatic cavitation/dispersion/repulsion term and is the better model for "
-                     "solvation free energies, though it changes orbital energies slightly relative to the "
-                     "published CPCM/IEF-PCM numbers.",
+            guidance="SMD adds empirical cavitation/dispersion/repulsion terms on top of CPCM electrostatics "
+                     "and is recommended for solution thermochemistry, pKa/solvation reasoning, and "
+                     "drug-like molecules. CPCM is pure electrostatics and slightly faster for quick tests.",
             choices=[
-                Choice("CPCM", "CPCM",
-                       "Conductor-like PCM. ORCA's closest analogue to the manuscript's IEF-PCM; "
-                       "electrostatics only.", (TAG_PAPER, TAG_FAST)),
                 Choice("SMD", "SMD",
                        "Truhlar's solvation model: CPCM electrostatics plus an empirical non-electrostatic "
-                       "term. Best choice for solvation free energies and for logP-type reasoning.",
+                       "term. Best choice for solution-phase energies and drug-like compounds.",
                        (TAG_RECOMMENDED,)),
+                Choice("CPCM", "CPCM",
+                       "Conductor-like PCM (electrostatics only). Fast continuum electrostatics model.",
+                       (TAG_FAST,)),
                 Choice("none", "Gas phase only",
                        "No continuum. Use when you want bare vertical ionization energies and electron "
                        "affinities, which is the only context where Koopmans-type descriptors are "
@@ -565,18 +543,17 @@ G_SOLVATION = Group(
         Param(
             "solvation.solvents", "Solvent list", "multichoice", ["water"],
             help="One full set of calculations is run per entry. 'gas' adds a vacuum reference.",
-            guidance="The manuscript reports vacuum plus water, methanol, chloroform and DMSO. Each "
-                     "solvent multiplies the total cost by one, so start with water alone to validate "
-                     "the workflow, then add the rest. Figures 2, 12, 13 and 14 are all built from the "
-                     "solvent named in figures.reference_solvent.",
+            guidance="Start with water alone to keep runtime practical, then add organic or aprotic media "
+                     "(DMSO, methanol, chloroform, acetonitrile) if solvent-dependence panels are needed. "
+                     "Figures are built from the solvent named in figures.reference_solvent.",
             cost="Linear: 4 solvents = 4x the DFT wall time.",
             choices=[
-                Choice("water", "Water (eps 78.4)", "The manuscript's reference medium for the frontier_orbitals figure.",
-                       (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
-                Choice("methanol", "Methanol (eps 32.6)", "Polar protic.", (TAG_PAPER,)),
-                Choice("chloroform", "Chloroform (eps 4.7)", "Low dielectric; where CPCM and IEF-PCM differ most.", (TAG_PAPER,)),
-                Choice("dmso", "DMSO (eps 46.7)", "Polar aprotic.", (TAG_PAPER,)),
-                Choice("gas", "Gas phase", "No continuum. The only rigorous reference for ionization energies.", (TAG_PAPER,)),
+                Choice("water", "Water (eps 78.4)", "Aqueous medium (recommended default for medicinal chemistry).",
+                       (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("methanol", "Methanol (eps 32.6)", "Polar protic."),
+                Choice("chloroform", "Chloroform (eps 4.7)", "Low dielectric apolar solvent."),
+                Choice("dmso", "DMSO (eps 46.7)", "Polar aprotic."),
+                Choice("gas", "Gas phase", "No continuum. Useful vacuum reference for vertical ionization energies."),
                 Choice("acetonitrile", "Acetonitrile (eps 36.6)", "Polar aprotic alternative."),
                 Choice("toluene", "Toluene (eps 2.4)", "Apolar aromatic."),
                 Choice("thf", "THF (eps 7.3)", "Ethereal, low dielectric."),
@@ -594,10 +571,9 @@ G_PROPERTY = Group(
             "property.enabled", "Run property single point", "bool", True,
             help="Performs a single-point calculation at a larger basis on the optimized geometry, and "
                  "takes the orbital energies, populations and cubes from it.",
-            guidance="Keep on. This is the step the manuscript implies but never describes: its Methods "
-                     "give 6-31+G(d,p) while the MEP section quotes 6-311++G(d,p), with no single point "
-                     "in between. Making it explicit is what lets you label every figure with the level "
-                     "of theory that actually produced it.",
+            guidance="Keep on. Separating geometry optimization (double-zeta) from the property single "
+                     "point (triple-zeta) gives accurate orbitals, populations, and cubes at low cost, "
+                     "and documents the exact opt // property level of theory on every figure.",
             cost="One SCF, no gradient - typically 5-15% of the optimization cost.",
         ),
         Param(
@@ -660,15 +636,13 @@ G_PROPERTY = Group(
             "property.population", "Population analysis", "choice", "Hirshfeld",
             help="The scheme that partitions the total electron density into per-atom charges. These "
                  "charges are what the condensed Fukui functions are built from.",
-            guidance="Hirshfeld is the manuscript's choice and the right one: it is basis-set stable, "
-                     "always yields positive atomic populations, and is the standard for condensed Fukui "
-                     "indices. Note that Gaussian 09 - the code the paper cites - has no native Hirshfeld "
-                     "analysis, so those numbers must have come from an external tool that is never named. "
-                     "ORCA computes it directly.",
+            guidance="Hirshfeld is recommended: it is basis-set stable, always yields positive atomic "
+                     "populations, and is the standard partitioning scheme for condensed Fukui reactivity "
+                     "indices. ORCA computes it natively.",
             choices=[
                 Choice("Hirshfeld", "Hirshfeld",
                        "Stockholder partitioning against promolecular atomic densities. Basis-set robust; "
-                       "the standard for condensed Fukui functions.", (TAG_PAPER, TAG_RECOMMENDED)),
+                       "the standard for condensed Fukui functions.", (TAG_RECOMMENDED,)),
                 Choice("Loewdin", "Loewdin",
                        "Symmetrically orthogonalized Mulliken. More stable than Mulliken, still "
                        "basis-dependent."),
@@ -683,20 +657,19 @@ G_PROPERTY = Group(
             "property.koopmans_mode", "Descriptor derivation", "choice", "both",
             help="How ionization energy and electron affinity are obtained for the global reactivity "
                  "descriptors.",
-            guidance="'koopmans' takes IE = -e(HOMO) and EA = -e(LUMO), which is what the manuscript did. "
-                     "Be aware this is a Hartree-Fock theorem: in Kohn-Sham DFT the HOMO equals the exact "
-                     "IE only for the exact functional, and B3LYP typically underestimates IE by 1-3 eV "
-                     "(the paper's 5.5 eV for a carbazole should be compared with ~7.6 eV experimental). "
-                     "'delta_scf' instead computes real energy differences from the N+1 and N-1 "
-                     "calculations - physically meaningful, and free if you are already running Fukui. "
-                     "'both' reports the two side by side, which is the honest option.",
+            guidance="'koopmans' takes IE = -e(HOMO) and EA = -e(LUMO). Be aware this is a Hartree-Fock "
+                     "theorem: in Kohn-Sham DFT, HOMO/LUMO eigenvalues typically deviate from vertical "
+                     "ionization energies and electron affinities by 1-3 eV depending on the functional "
+                     "and solvation. 'delta_scf' computes real energy differences from the N+1 and N-1 "
+                     "calculations (already computed when fukui.enabled is true). 'both' reports both "
+                     "side by side for transparency.",
             cost="delta_scf needs two extra single points per molecule - already paid for if fukui.enabled.",
             choices=[
                 Choice("both", "Both (recommended)",
                        "Report Koopmans and delta-SCF values together so the approximation is visible.",
                        (TAG_RECOMMENDED,)),
                 Choice("koopmans", "Koopmans only",
-                       "IE = -e(HOMO), EA = -e(LUMO). Reproduces the manuscript's Table S1 approach.", (TAG_PAPER, TAG_FAST)),
+                       "IE = -e(HOMO), EA = -e(LUMO).", (TAG_FAST,)),
                 Choice("delta_scf", "Delta-SCF only",
                        "IE = E(cation) - E(neutral), EA = E(neutral) - E(anion), all at the neutral "
                        "geometry. Vertical, and physically defensible."),
@@ -958,7 +931,7 @@ G_FUKUI = Group(
             choices=[
                 Choice("frozen", "Frozen (vertical)",
                        "Single points at the optimized neutral geometry. Correct for Fukui functions and "
-                       "vertical IE/EA.", (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                       "vertical IE/EA.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("relaxed", "Relaxed (adiabatic)",
                        "Re-optimize each ion. Gives adiabatic IE/EA; much more expensive and not what "
                        "Fukui indices are defined from."),
@@ -972,7 +945,7 @@ G_FUKUI = Group(
                      "finite-difference route used here is already the robust answer.",
             advanced=True,
             choices=[
-                Choice("none", "None", "Straight finite differences of the atomic populations.", (TAG_PAPER, TAG_RECOMMENDED)),
+                Choice("none", "None", "Straight finite differences of the atomic populations.", (TAG_RECOMMENDED,)),
             ],
         ),
     ],
@@ -1009,7 +982,7 @@ G_CUBES = Group(
                      "mislead - check the orbital energies in descriptors.csv first.",
             choices=[
                 Choice("homo_lumo", "HOMO and LUMO", "The two frontier orbitals. What frontier_orbitals panel B shows.",
-                       (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                       (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("homo_lumo_pm1", "HOMO-1 ... LUMO+1", "Four orbitals - use when frontier orbitals are near-degenerate."),
                 Choice("homo_lumo_pm2", "HOMO-2 ... LUMO+2", "Six orbitals. Rarely needed for a figure."),
             ],
@@ -1063,7 +1036,7 @@ G_RENDER = Group(
             choices=[
                 Choice("pymol", "PyMOL",
                        "Scripted via generated .pml files and ray-traced offscreen. Best control over "
-                       "colour ramps and camera.", (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                       "colour ramps and camera.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("none", "None - cubes only",
                        "Stop after cube generation. Open the .cube files in Avogadro or GaussView and "
                        "render by hand."),
@@ -1079,16 +1052,15 @@ G_RENDER = Group(
         Param(
             "render.height", "Image height", "int", 1200, unit="px",
             help="Pixel height of each rendered 3D panel.",
-            guidance="Keep the aspect ratio close to the shape of your molecules. Carbazoles are wide and "
-                     "flat, so 4:3 or 16:9 wastes less space than a square.",
+            guidance="Keep the aspect ratio close to the shape of your molecules (4:3 works well for most "
+                     "planar and elongated organic molecules).",
             minimum=200,
         ),
         Param(
             "render.ray_trace", "Ray-trace images", "bool", True,
             help="Use PyMOL's ray tracer rather than the OpenGL preview for the final image.",
-            guidance="On for anything going into a manuscript - it gives proper shadows, smooth surfaces "
-                     "and anti-aliased edges. Off while you are iterating on camera angles, where it just "
-                     "costs you time.",
+            guidance="On for publication figures - it gives proper shadows, smooth surfaces "
+                     "and anti-aliased edges. Off while testing camera angles or layouts.",
             cost="Seconds to a minute per panel depending on pixel count and surface complexity.",
         ),
         Param(
@@ -1097,9 +1069,8 @@ G_RENDER = Group(
                  "surfaces are rendered, in two different colours.",
             guidance="0.02 is the near-universal convention in the literature and what most published "
                      "HOMO/LUMO figures use; 0.05 gives tighter, smaller lobes and 0.01 gives diffuse, "
-                     "sprawling ones that can obscure the molecular skeleton. Whatever you pick, use the "
-                     "SAME value for every molecule in the figure or the comparison is meaningless - and "
-                     "state it in the caption, which the manuscript does not.",
+                     "sprawling ones that can obscure the molecular skeleton. Always use the SAME value "
+                     "for every molecule in a comparison and report it in the figure caption.",
             minimum=0.001,
         ),
         Param(
@@ -1142,8 +1113,7 @@ G_RENDER = Group(
                        "Comparable across panels and safe for mixed charges.",
                        (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("fixed", "Exactly render.esp_range",
-                       "Reproducible and comparable, but saturates for charged species.",
-                       (TAG_PAPER,)),
+                       "Reproducible and comparable, but saturates for charged species."),
                 Choice("per_panel", "Each molecule scaled to its own range",
                        "Maximum detail per molecule; panels are NOT comparable."),
             ],
@@ -1157,19 +1127,20 @@ G_RENDER = Group(
                      "pipeline writes the per-panel range into the figure so the reader is not misled.",
         ),
         Param(
-            "render.esp_palette", "MEP colour palette", "choice", "paper",
+            "render.esp_palette", "MEP colour palette", "choice", "rwb",
             help="The colour ramp used for the electrostatic potential surface.",
-            guidance="'paper' reproduces the manuscript's blue-green-yellow-orange-red sequence. "
-                     "'rwb' (red-white-blue) is the cleaner scientific choice because white marks the "
-                     "zero of the potential unambiguously, and it survives greyscale printing. Rainbow "
-                     "ramps are not perceptually uniform and exaggerate mid-range differences.",
+            guidance="'rwb' (red-white-blue) is the recommended diverging scientific palette because white "
+                     "marks zero potential unambiguously and remains readable in greyscale. 'spectral' "
+                     "gives a classic blue-green-yellow-orange-red map. Rainbow ramps are not perceptually "
+                     "uniform and can exaggerate mid-range gradients.",
             choices=[
-                Choice("paper", "Blue-green-yellow-orange-red",
-                       "The manuscript's ramp. Red = negative potential (electron-rich), blue = positive.",
-                       (TAG_PAPER,)),
                 Choice("rwb", "Red-white-blue",
-                       "Diverging, perceptually sane, zero is unmistakable. The better default.", (TAG_RECOMMENDED,)),
-                Choice("rainbow", "Rainbow (PyMOL default)", "Included for continuity with older figures. Not recommended."),
+                       "Diverging, perceptually balanced, zero is unmistakable. Recommended default.",
+                       (TAG_RECOMMENDED,)),
+                Choice("spectral", "Blue-green-yellow-orange-red",
+                       "Five-stop spectral ramp: red = negative potential (electron-rich), blue = positive."),
+                Choice("rainbow", "Rainbow (PyMOL default)",
+                       "Legacy rainbow ramp. Generally not recommended for quantitative figures."),
             ],
         ),
         Param(
@@ -1184,7 +1155,7 @@ G_RENDER = Group(
             guidance="'transparent' is the most flexible for figure assembly - it composites onto any "
                      "page colour. 'white' is safest if the journal flattens alpha channels.",
             choices=[
-                Choice("white", "White", "Opaque white. Safe everywhere.", (TAG_PAPER, TAG_FAST)),
+                Choice("white", "White", "Opaque white. Safe everywhere.", (TAG_FAST,)),
                 Choice("transparent", "Transparent", "Alpha channel preserved; best for assembly.", (TAG_RECOMMENDED,)),
                 Choice("black", "Black", "For slides and posters."),
             ],
@@ -1204,7 +1175,7 @@ G_RENDER = Group(
             choices=[
                 Choice("principal_plane", "Principal plane (inertia tensor)",
                        "Molecular plane parallel to the screen. Best for planar aromatics.",
-                       (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                       (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("first_molecule", "Align to first molecule",
                        "Least-squares fit of every molecule onto the first by maximum common substructure. "
                        "Best for a congeneric series."),
@@ -1266,8 +1237,8 @@ G_RENDER = Group(
         Param(
             "render.show_hydrogens", "Show hydrogens", "bool", True,
             help="Whether hydrogen atoms appear in the 3D panels.",
-            guidance="Keep them: the MEP panels of this manuscript specifically discuss the positive "
-                     "potential over particular hydrogens, and hiding them would make that unreadable.",
+            guidance="Keep hydrogens visible when hydrogen-bond donors or positive MEP patches over NH/OH "
+                     "groups matter for the interpretation.",
         ),
         Param(
             "render.pymol_path", "PyMOL executable", "path", "",
@@ -1280,10 +1251,8 @@ G_RENDER = Group(
         Param(
             "render.label_atoms", "Atom-number labels", "str", "",
             help="Comma-separated 1-based atom indices to label in the geometry panel, e.g. '3,4,9'.",
-            guidance="Use this to fix the manuscript's worst reproducibility problem - it quotes "
-                     "dihedrals over atoms C10, C12 and N11, which do not exist in carbazole numbering, "
-                     "and uses three mutually incompatible schemes across sections. Labelling the atoms "
-                     "you actually discuss removes all ambiguity. Leave empty for no labels.",
+            guidance="Highlight the exact RDKit/ORCA atom indices discussed in your text so geometries, "
+                     "Fukui indices, and figures share one unambiguous numbering scheme. Leave empty for no labels.",
         ),
     ],
 )
@@ -1361,10 +1330,10 @@ G_FIGURES = Group(
         Param(
             "figures.reference_solvent", "Solvent shown in the figures", "choice", "water",
             help="Which solvent's results are used for the figure panels when several were calculated.",
-            guidance="The manuscript shows water in the frontier_orbitals figure and relegates the other solvents to the "
-                     "supplement. Must be one of the solvents you actually calculated.",
+            guidance="Reference solvent shown in the multi-panel figures (additional solvents are still "
+                     "computed and recorded in descriptors.csv). Must be included in solvation.solvents.",
             choices=[
-                Choice("water", "Water", "The manuscript's choice for the frontier_orbitals figure.", (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                Choice("water", "Water", "Default aqueous medium for multi-panel figures.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("gas", "Gas phase", "The only medium in which Koopmans descriptors are physically interpretable."),
                 Choice("methanol", "Methanol", ""),
                 Choice("chloroform", "Chloroform", ""),
@@ -1385,7 +1354,7 @@ G_FIGURES = Group(
             guidance="PNG for looking at and for submission systems that demand raster; PDF for vector "
                      "text and lines that stay sharp at any zoom. TIFF only if a journal insists.",
             choices=[
-                Choice("png", "PNG", "Raster, universally accepted.", (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                Choice("png", "PNG", "Raster, universally accepted.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("pdf", "PDF", "Vector plot elements, embedded raster renders.", (TAG_RECOMMENDED,)),
                 Choice("svg", "SVG", "Editable vector - open in Inkscape to tweak labels by hand."),
                 Choice("tiff", "TIFF", "Large files; some journals require it."),
@@ -1394,10 +1363,9 @@ G_FIGURES = Group(
         Param(
             "figures.panel_label_style", "Panel letter style", "choice", "upper",
             help="How panel letters are drawn in the assembled figures.",
-            guidance="Match your target journal. Molecular Diversity uses bare capitals (A, B, C), which "
-                     "is the default here.",
+            guidance="Match your target journal's house style (e.g., A B C or (A) (B) (C)).",
             choices=[
-                Choice("upper", "A B C", "Bare capitals, as in the manuscript.", (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                Choice("upper", "A B C", "Bare capitals.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("lower", "a b c", "Lower case."),
                 Choice("paren_upper", "(A) (B) (C)", "Parenthesized capitals."),
                 Choice("none", "No letters", "For a single-panel figure."),
@@ -1416,18 +1384,15 @@ G_FIGURES = Group(
                      "if you are arguing about oral absorption.",
         ),
         Param(
-            "figures.mlp_palette", "Lipophilicity palette", "choice", "paper",
+            "figures.mlp_palette", "Lipophilicity palette", "choice", "conventional",
             help="Colour ramp for the molecular lipophilicity potential surface in the lipophilicity figure.",
-            guidance="'paper' matches the manuscript's caption exactly - red for the least lipophilic "
-                     "fragments through to blue for the most lipophilic. Note this is the OPPOSITE of the "
-                     "convention most medicinal chemists expect (blue usually means polar), so whichever "
-                     "you choose, the caption has to say so. 'conventional' uses blue = hydrophilic, "
-                     "orange = lipophilic.",
+            guidance="'conventional' uses blue = polar/hydrophilic to orange = lipophilic, matching medicinal "
+                     "chemistry conventions. 'rwb' reverses polarity to red = polar and blue = lipophilic.",
             choices=[
-                Choice("paper", "Red (polar) to blue (lipophilic)",
-                       "The manuscript's stated ramp.", (TAG_PAPER,)),
                 Choice("conventional", "Blue (polar) to orange (lipophilic)",
-                       "The more widely used convention in medicinal chemistry.", (TAG_RECOMMENDED,)),
+                       "Standard convention in medicinal chemistry (recommended).", (TAG_RECOMMENDED,)),
+                Choice("rwb", "Red (polar) to blue (lipophilic)",
+                       "Alternative diverging ramp (red = polar, blue = lipophilic)."),
             ],
         ),
         Param(
@@ -1497,23 +1462,19 @@ G_FIGURES = Group(
         Param(
             "figures.mpo_variant", "CNS MPO implementation", "choice", "wager2010",
             help="Which published set of desirability functions is used to score CNS drug-likeness.",
-            guidance="wager2010 is the original six-parameter CNS MPO (clogP, clogD, MW, TPSA, HBD, "
-                     "most-basic pKa), each mapped to a 0-1 desirability and summed to a 0-6 score. Note "
-                     "that the manuscript's Methods state the HBD threshold as <=1, whereas Wager's "
-                     "published desirability function for HBD is centred on <=0.5 - the pipeline uses the "
-                     "published function and will therefore differ slightly from the paper's Table 3.",
+            guidance="wager2010 is the standard six-parameter CNS MPO (clogP, clogD, MW, TPSA, HBD, "
+                     "most-basic pKa; Wager et al., ACS Chem. Neurosci. 2010), each mapped to a 0-1 "
+                     "desirability and summed to a 0-6 score (HBD threshold centered at <= 0.5 per Wager 2010).",
             choices=[
                 Choice("wager2010", "Wager et al. 2010 (6 parameters)",
-                       "The original and still standard CNS MPO.", (TAG_PAPER, TAG_RECOMMENDED, TAG_FAST)),
+                       "The original and still standard CNS MPO.", (TAG_RECOMMENDED, TAG_FAST)),
             ],
         ),
         Param(
             "figures.mpo_binary_verdict", "Show accept/reject verdict", "bool", False,
             help="Whether to print a pass/fail label alongside the CNS MPO score.",
-            guidance="Leave OFF. CNS MPO is a continuous desirability score and its authors explicitly "
-                     "propose MPO >= 4 as an enrichment criterion, not a filter. The manuscript's Table 3 "
-                     "binarizes it into 'Accepted'/'Rejected', which puts a score of 3.76 on the wrong "
-                     "side of a boundary the method does not have. Turn it on only if a co-author insists.",
+            guidance="Leave OFF. CNS MPO is a continuous desirability score where >= 4.0 serves as an "
+                     "enrichment guideline rather than a rigid binary filter.",
         ),
         Param(
             "figures.properties_csv", "Physicochemical properties file", "path",
@@ -1548,7 +1509,7 @@ G_FIGURES = Group(
                        "Microstate-based macroscopic pKa from a trained model; optional install.",
                        ()),
                 Choice("csv", "Only what the properties CSV gives",
-                       "Nothing is inferred. Panels without a value say so.", (TAG_PAPER,)),
+                       "Nothing is inferred. Panels without a value say so."),
                 Choice("none", "No ionization model",
                        "Every compound is drawn at its formal charge."),
             ],
@@ -1609,7 +1570,7 @@ not an independent validation. Ignored unless pka_source is 'pkasso'.",
                        "Self-contained; labelled on the figure as derived.",
                        (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("csv", "Only what the properties CSV gives",
-                       "For measured logD or an external ADMET prediction.", (TAG_PAPER,)),
+                       "For measured logD or an external ADMET prediction."),
                 Choice("none", "No logD", "the mpo_metabolism figure panel A falls back to clogP."),
             ],
         ),
@@ -1631,7 +1592,7 @@ not an independent validation. Ignored unless pka_source is 'pkasso'.",
                        "Self-contained and reproducible; a reactivity proxy, blind to binding mode.",
                        (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("csv", "CSV export from XenoSite / ADMETlab",
-                       "A trained site-of-metabolism model. What the manuscript used.", (TAG_PAPER,)),
+                       "External trained site-of-metabolism probabilities."),
                 Choice("both", "CSV where available, Fukui otherwise",
                        "Prefer the trained model, fall back to the DFT proxy."),
             ],
@@ -1767,20 +1728,6 @@ def preset(tag: str) -> dict:
             tagged = [c.value for c in p.choices if tag in c.tags]
             if tagged:
                 cfg[section][name] = tagged
-    if tag == TAG_PAPER:
-        # The manuscript reports vacuum plus four solvents and no dispersion, and its four
-        # compounds are neutral - so a single fixed charge is correct there.
-        cfg["theory"]["run_freq"] = True
-        cfg["render"]["esp_autoscale"] = False
-        cfg["render"]["esp_scale"] = "fixed"
-        cfg["figures"]["pka_source"] = "csv"
-        cfg["figures"]["logd_source"] = "csv"
-        cfg["molecules"]["definitions"] = dict(REFERENCE_SET)
-        cfg["molecules"]["structure_source"] = "smiles"
-        cfg["molecules"]["charge_mode"] = "fixed"
-        cfg["molecules"]["charge"] = 0
-        cfg["molecules"]["multiplicity_mode"] = "fixed"
-        cfg["molecules"]["multiplicity"] = 1
     # A preset is assembled choice by choice, so two independently "recommended" values
     # can contradict each other - wB97X-D4 carries its own dispersion, yet D3BJ is the
     # recommended dispersion for functionals that do not. Resolve that here rather than

@@ -1,6 +1,6 @@
 """Molecular lipophilicity potential and physicochemical properties.
 
-The MLP of Eq. 5 in the manuscript, MLP = sum_i F_i f(d_ik), is a distance-weighted sum
+The molecular lipophilicity potential MLP = sum_i F_i f(d_ik) is a distance-weighted sum
 of per-fragment lipophilicity contributions. Here the contributions F_i are RDKit's
 Crippen atomic logP increments and the distance weighting is performed by the renderer:
 each atom's contribution is written into the B-factor column of a PDB and PyMOL

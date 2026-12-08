@@ -357,9 +357,9 @@ def test_load_fills_missing_keys_from_the_registry(tmp_path, monkeypatch):
     path.write_text("molecules:\n  structure_source: smiles\n"
                     "  definitions:\n    ANIL: Nc1ccccc1\n")
     cfg = C.load(path)
-    assert cfg["theory"]["functional"] == "B3LYP"
+    assert cfg["theory"]["functional"] == "wB97X-D4"
     assert cfg["molecules"]["definitions"] == {"ANIL": "Nc1ccccc1"}
 
 
 def test_get_reads_a_dotted_key(make_cfg):
-    assert C.get(make_cfg(), "theory.functional") == "B3LYP"
+    assert C.get(make_cfg(), "theory.functional") == "wB97X-D4"

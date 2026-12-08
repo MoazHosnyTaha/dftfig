@@ -168,19 +168,6 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
     """Read the properties CSV and fill structure-derived columns from RDKit."""
     path = Path(cfg["figures"]["properties_csv"])
     names = list(rdkit_props) if rdkit_props else list(cfg["molecules"]["definitions"])
-    if not path.exists() and cfg["figures"].get("pka_source", "predict") == "csv":
-        # The packaged template holds the manuscript's published values for CCB1-4. Fall
-        # back to it ONLY when the config has asked for CSV-sourced values and the file is
-        # missing - never when the pipeline is predicting, where silently substituting
-        # someone else's numbers for a name match would be indefensible.
-        packaged = Path(__file__).parent / "templates" / "properties.csv"
-        if packaged.exists():
-            template = pd.read_csv(packaged, comment="#")
-            if set(names) & set(template["molecule"]):
-                warn(f"{path} not found - using the properties template shipped with dftfig "
-                     f"(the manuscript's published values for the reference compounds). "
-                     f"Run `dft init` to copy an editable copy into this directory.")
-                path = packaged
     if path.exists():
         # comment="#": the skeleton `dft init` writes carries an explanatory
         # header, and users annotate their own files the same way.

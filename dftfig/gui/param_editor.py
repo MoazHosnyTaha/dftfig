@@ -12,7 +12,7 @@ from .. import wizard as W
 
 
 def _tag_badges(tags: tuple) -> str:
-    names = {P.TAG_PAPER: "paper", P.TAG_RECOMMENDED: "suggested", P.TAG_FAST: "fast"}
+    names = {P.TAG_RECOMMENDED: "recommended", P.TAG_FAST: "fast"}
     parts = [f"[{names[t]}]" for t in tags if t in names]
     return " ".join(parts)
 
@@ -55,7 +55,7 @@ class ParamCard(QtWidgets.QFrame):
 
         if param.advanced:
             adv = QtWidgets.QLabel("Advanced")
-            adv.setProperty("badge", "paper")
+            adv.setProperty("badge", "violet")
             row1.addWidget(adv)
 
         self._inactive_pill = QtWidgets.QLabel("Inactive (gated off)")

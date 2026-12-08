@@ -69,11 +69,8 @@ ENTRY_POINT_GROUP = "dftfig.figures"
 BUILTIN_MODULES = ("frontier_orbitals", "speciation", "lipophilicity",
                    "mpo_metabolism", "ir_spectrum", "uv_spectrum", "nmr_spectrum")
 
-# The built-ins were once named after the figure numbers of the paper this
-# pipeline was first written to reproduce. Those numbers mean nothing to anyone
-# else, so the names now describe the content. A config written against the old
-# names still works: the alias is resolved here and migrated by config.repair,
-# which tells the user what it changed.
+# Legacy figure names (fig2, fig12, fig13, fig14) are preserved here and migrated
+# automatically by config.repair so older config files continue to work cleanly.
 LEGACY_NAMES = {"fig2": "frontier_orbitals", "fig12": "speciation",
                 "fig13": "lipophilicity", "fig14": "mpo_metabolism"}
 

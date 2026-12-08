@@ -10,9 +10,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from dftfig.params import GROUPS, TAG_FAST, TAG_PAPER, TAG_RECOMMENDED  # noqa: E402
+from dftfig.params import GROUPS, TAG_FAST, TAG_RECOMMENDED  # noqa: E402
 
-TAG_NAME = {TAG_PAPER: "paper", TAG_RECOMMENDED: "recommended", TAG_FAST: "fast"}
+TAG_NAME = {TAG_RECOMMENDED: "recommended", TAG_FAST: "fast"}
 
 
 def fmt_param(p) -> list[str]:
@@ -47,8 +47,7 @@ def main() -> None:
         "# dftfig \u2014 complete parameter reference",
         "Generated from the registry in `dftfig/params.py` by `tools/gen_param_docs.py`. "
         "`dft params` shows exactly this information, one parameter at a time, in colour.",
-        "`paper` = reproduces the chlocarbazomycin manuscript \u00b7 "
-        "`recommended` = what I would run for new work \u00b7 `fast` = plumbing test",
+        "`recommended` = recommended default for general work \u00b7 `fast` = quick screening / plumbing test",
         "", "---", "",
     ]
     n = 0

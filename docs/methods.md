@@ -10,30 +10,30 @@ The science behind the numbers: which choices matter, what is derived rather tha
 
 A short orientation; `python -m dftfig params --key …` has the full text for each.
 
-**`theory.functional` + `theory.dispersion`.** The manuscript used bare B3LYP, which has no London
-dispersion — while arguing throughout that the compounds work by π-stacking. If you are
-reproducing, keep `dispersion: none`; if you are doing new work, use `D3BJ`. It costs nothing.
-Do not set `dispersion` when the functional already contains it (ωB97X-D4, r2SCAN-3c) — validation
-will stop you.
+**`theory.functional` + `theory.dispersion`.** Bare hybrid functionals such as `B3LYP` have no London
+dispersion and can distort folding, stacking, or intramolecular contacts. The default `wB97X-D4`
+(and `B3LYP D3BJ` or `PBE0 D3BJ`) already includes dispersion; `config.validate()` stops you if
+you add `theory.dispersion` on top of a functional that already carries `-D3BJ`, `-D4`, or `-3c`.
 
-**`solvation.model`.** ORCA has **no IEF-PCM**. CPCM is the closest equivalent and agrees with it
-to well under 0.1 kcal/mol in water and DMSO; the two diverge more in chloroform (ε = 4.7). SMD
-adds the non-electrostatic term and is the better model, at the price of no longer matching the
-published numbers exactly.
+**`solvation.model`.** ORCA implements `CPCM` (conductor-like PCM electrostatics) and `SMD`
+(CPCM electrostatics plus non-electrostatic cavitation/dispersion/repulsion terms). `SMD` is
+recommended for solution-phase energies and logP/pKa reasoning; `CPCM` is a fast electrostatics-only
+alternative that agrees closely with IEF-PCM in high-dielectric media such as water or DMSO.
 
 **`property.koopmans_mode`.** Koopmans' theorem is a Hartree–Fock result. In Kohn–Sham DFT the
-HOMO equals the exact ionization energy only for the exact functional, and B3LYP undershoots by
-1–3 eV — the manuscript's IE of ~5.5 eV for a carbazole should be read against ~7.6 eV measured.
-`both` reports Koopmans and ΔSCF side by side; the ΔSCF values are free if `fukui.enabled`.
+HOMO equals the exact ionization energy only for the exact functional, and standard GGA/hybrid
+HOMOs commonly differ from vertical IEs by 1–3 eV. `both` reports Koopmans and ΔSCF side by side;
+the ΔSCF values are free if `fukui.enabled`.
 
 **`render.esp_range` and `render.esp_autoscale`.** The most abused setting in published MEP
 figures. Auto-scaling each panel to its own range — what most GUIs do by default — means the same
 colour encodes a different potential in each panel, and the figure is not a comparison. The
-default fixes one range across all molecules and prints it on the colour bar.
+default (`auto_shared`) measures the surfaces and fixes one shared range across all molecules,
+printing it on the colour bar.
 
 **`render.orbital_isovalue` / `render.density_isovalue`.** 0.02 a.u. for orbitals and 0.0004 a.u.
-for the density surface are the literature conventions. Whatever you choose, the pipeline stamps
-them on the figure, because the manuscript states neither.
+for the density surface are standard literature conventions. Every figure stamps the chosen
+isovalues automatically in the footer.
 
 **`execution.maxcore_mb`.** Memory **per MPI process**, not in total. Real usage is
 `maxcore_mb × nprocs × max_parallel_jobs`. This is the most common cause of ORCA crashes.
@@ -93,9 +93,8 @@ adenine 5.0 (4.2), metformin 12.4 (12.4), lidocaine 7.8 (7.9), glycine 2.2/10.6 
 
 It gets four things deliberately right that a naive SMARTS list gets wrong:
 
-1. a carbazole, pyrrole or indole N–H is **not** ionizable between pH 0 and 14, so the
-   chlocarbazomycins come back with no basic centre at all — the manuscript's basic pKa of
-   4.87–5.51 for those compounds has no chemical basis
+1. a carbazole, pyrrole or indole N–H is weakly acidic (`pKa` 17–20) rather than basic (`pKa` ~ −6),
+   so it does **not** ionize as a base between pH 0 and 14
 2. an amino group on a pyridine or pyrimidine does not protonate on the exocyclic nitrogen;
    the ring nitrogen does, and only once per fused ring system
 3. a tetrazole's three remaining nitrogens are not basic azole nitrogens
@@ -291,20 +290,9 @@ pKa, logD, permeability and clearance are not quantum-chemical observables. They
 | `Papp_MDCK`, `Papp_Caco2` | `mpo_metabolism` panel A bubble area | ADMETlab / Deep-PK |
 | `CLint_u`, `PPB`, `logBB`, `HIA`, `Pgp_substrate` | carried into `properties_resolved.csv` | ADMETlab / Deep-PK |
 
-The shipped file is pre-filled with the manuscript's published values so the figures reproduce out
-of the box. Two cautions about those numbers, both documented in `computational_review.md`:
-
-* The **basic pKa values (2.99–5.51)** are not chemically credible for a carbazole. The
-  pyrrole-type N9 is an extremely weak base (conjugate-acid pKa around −6); its N–H is in fact
-  weakly *acidic*. A basic pKa near 5 would imply appreciable cationic character at physiological
-  pH, which drives both the `speciation` charge curve and one of the six CNS MPO terms. Treat them as
-  placeholders and replace them.
-* The paper's **`logBB` and `BBB` rows contradict each other** by two orders of magnitude
-  (logBB = −1.56 ⇒ C_brain/C_blood = 0.028, against a tabulated "BBB" of 6.91). Only `logBB` is
-  carried through here.
-
 Missing values are handled, not faked: a panel that needs a number it does not have says so on the
-figure rather than quietly dropping a molecule.
+figure rather than quietly dropping a molecule. Keep all values in `data/properties.csv` consistent
+across units (`logBB` vs linear brain/blood ratios) if supplying external ADMET columns.
 
 ---
 
@@ -312,16 +300,14 @@ figure rather than quietly dropping a molecule.
 ## What the pipeline checks for you
 
 * **Every optimized structure is tested for imaginary frequencies, and a saddle point is
-  fixed rather than merely reported.** The manuscript states frequencies were computed but
-  never reports the result — which is the one thing that calculation was needed for. See
-  section 9b.
+  fixed automatically.** A frequency job proves whether an optimized structure is a genuine local
+  minimum (see section on escaping a saddle point below).
 * **One atom-numbering scheme throughout.** Fukui indices, metabolism maps and optional atom
-  labels all key off the RDKit atom order of the SMILES you supplied, which is also the ORCA input
-  order. The manuscript uses three incompatible schemes across sections and quotes dihedrals over
-  atoms (C10, C12, N11) that do not exist in carbazole numbering.
+  labels all key off the RDKit atom order of the supplied structure, which matches the ORCA input
+  atom order cleanly across every table and figure.
 * **Isovalues and colour ranges are stamped on every figure** and held fixed across panels.
-* **The level of theory is stamped on `frontier_orbitals`**, including the two-step `opt // property` protocol
-  that the manuscript implies but never describes.
+* **The level of theory is stamped on `frontier_orbitals`**, including explicit two-step
+  `opt // property` protocols when property single points use a larger basis.
 * **Both IE/EA derivations are reported** so the Koopmans approximation is visible rather than
   silent.
 * **A positive LUMO energy is flagged.** With a diffuse basis (`6-311++G(d,p)`, `aug-cc-pVTZ`) the
@@ -487,7 +473,7 @@ because a stale manifest is worse than none):
   "config_sha": "20cc2d7027f8",
   "config": { "...the whole resolved configuration..." },
   "files": [
-    {"path": "CCB1/water/CCB1_water_sp.out", "bytes": 1840221, "sha256": "9f86d0…"},
+    {"path": "CMPD1/water/CMPD1_water_sp.out", "bytes": 1840221, "sha256": "9f86d0…"},
     {"path": "figures/frontier_orbitals.png",          "bytes":  612004, "sha256": "e3b0c4…"}
   ]
 }

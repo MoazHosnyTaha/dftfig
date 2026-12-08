@@ -1,6 +1,6 @@
 # dftfig — complete parameter reference
 Generated from the registry in `dftfig/params.py` by `tools/gen_param_docs.py`. `dft params` shows exactly this information, one parameter at a time, in colour.
-`paper` = reproduces the chlocarbazomycin manuscript · `recommended` = what I would run for new work · `fast` = plumbing test
+`recommended` = recommended default for general work · `fast` = quick screening / plumbing test
 
 ---
 
@@ -18,7 +18,7 @@ The input format for your compounds.
 |---|---|---|---|
 | `auto` | Any ligand file in a folder | Reads .sdf, .sd, .mol, .mol2, .pdb, .xyz, .smi, .smiles and .csv from molecules.sdf_dir. Charge is taken from the formal charges. | `recommended` `fast` |
 | `sdf` | SDF files only | Reads every file matching molecules.sdf_pattern in molecules.sdf_dir. Charge is taken from the formal charges in the file, and 3D coordinates are used directly when present. |  |
-| `smiles` | SMILES typed in the config | Name-to-SMILES entries under molecules.definitions. A conformer is generated for each. | `paper` |
+| `smiles` | SMILES typed in the config | Name-to-SMILES entries under molecules.definitions. A conformer is generated for each. |  |
 | `xyz` | Existing .xyz geometries | Reads <name>.xyz from molecules.xyz_dir and skips the conformer search. Still requires molecules.definitions for the chemistry perception. |  |
 
 ### `molecules.sdf_dir`
@@ -71,7 +71,7 @@ How each compound's net charge is decided.
 | value | name | what it means | preset |
 |---|---|---|---|
 | `auto` | Detect per compound | Sum of formal charges in the SMILES or SDF. Different compounds in one run may carry different charges. | `recommended` `fast` |
-| `fixed` | Force molecules.charge on all of them | Every compound runs at the same charge. Correct only for a uniform set. | `paper` |
+| `fixed` | Force molecules.charge on all of them | Every compound runs at the same charge. Correct only for a uniform set. |  |
 
 ### `molecules.charge`
 **Fixed charge** · type `int` · default `0`
@@ -90,7 +90,7 @@ How each compound's spin multiplicity is decided.
 | value | name | what it means | preset |
 |---|---|---|---|
 | `auto` | Lowest spin state for the electron count | Singlet if even, doublet if odd. | `recommended` `fast` |
-| `fixed` | Force molecules.multiplicity | For triplets and other deliberately high-spin states. | `paper` |
+| `fixed` | Force molecules.multiplicity | For triplets and other deliberately high-spin states. |  |
 
 ### `molecules.multiplicity`
 **Fixed multiplicity** · type `int` · default `1` · range `1–`
@@ -104,7 +104,7 @@ How each compound's spin multiplicity is decided.
 
 Name-to-SMILES map, used when structure_source is 'smiles' or 'xyz'. Ignored for 'sdf'.
 
-**How to choose.** Empty by default - this pipeline has no built-in compounds. Add your own as NAME: SMILES, or switch to SDF input. Panel order in every figure follows the order given here. Keep names short: they become directory names and figure labels. For the chlocarbazomycin reference set from the manuscript, use the `paper` preset or run `dft init --demo`.
+**How to choose.** Empty by default - this pipeline has no built-in compounds. Add your own as NAME: SMILES, or switch to SDF/auto folder input. Panel order in every figure follows the order given here. Keep names short: they become directory names and figure labels (or run `dft demo` to preview figures without ORCA).
 
 ### `molecules.use_sdf_geometry`
 **Use 3D coordinates from the file** · type `bool` · default `True`
@@ -128,7 +128,7 @@ Only read when structure_source = 'xyz'. Expects one <molecule-name>.xyz per ent
 
 How many trial 3D structures RDKit embeds before force-field ranking. The lowest-energy survivor is what DFT then optimizes.
 
-**How to choose.** For rigid fused-ring systems like carbazoles only the methoxy rotation and the hydroxyl orientation matter, so 20-50 is plenty. Push to 300+ for molecules with more than about 5 rotatable bonds, otherwise you risk starting DFT from a geometry that is not the global minimum - a far more expensive mistake than the conformer search itself.
+**How to choose.** For rigid fused-ring systems only a few substituent torsions matter, so 20-50 conformers is plenty. Push to 300+ for flexible molecules with more than about 5 rotatable bonds, otherwise you risk starting DFT from a local minimum - a far more expensive mistake than the conformer search itself.
 
 **Cost.** Seconds. Never the bottleneck.
 
@@ -141,7 +141,7 @@ The classical force field used to relax and rank the embedded conformers.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `MMFF94s` | MMFF94s | Static variant of MMFF94 with planarized sp2 nitrogens. Best general choice for aromatic heterocycles - it will keep the carbazole NH planar instead of pyramidalizing it. | `paper` `recommended` `fast` |
+| `MMFF94s` | MMFF94s | Static variant of MMFF94 with planarized sp2 nitrogens. Best general choice for aromatic heterocycles. | `recommended` `fast` |
 | `MMFF94` | MMFF94 | Original Merck force field. Slightly different nitrogen out-of-plane treatment. |  |
 | `UFF` | UFF | Universal Force Field. Covers the whole periodic table but with poor accuracy for organics. Fallback only. |  |
 
@@ -170,68 +170,68 @@ Maximum optimization steps per conformer at the force-field level.
 *The functional, basis set and convergence settings for the OPT+FREQ step.*
 
 ### `theory.functional`
-**Exchange-correlation functional** · type `choice` · default `B3LYP`
+**Exchange-correlation functional** · type `choice` · default `wB97X-D4`
 
 The DFT approximation. Controls accuracy of geometries, orbital energies and every descriptor derived from them.
 
-**How to choose.** B3LYP reproduces the manuscript. Be aware that bare B3LYP has NO London dispersion, which matters because the paper's structural argument is about pi-stacking - see theory.dispersion below. If you are starting fresh rather than reproducing, wB97X-D4 or r2SCAN-3c are better value for the same money.
+**How to choose.** wB97X-D4 is the recommended all-around choice for organic geometries, gaps, and non-covalent contacts. r2SCAN-3c is a fast composite option for larger sets, and PBE0-D3BJ or B3LYP-D3BJ are strong classical hybrids (pair bare B3LYP with D3BJ/D4 since it lacks dispersion of its own).
 
 **Cost.** Hybrids (B3LYP, PBE0, M06-2X) need exact exchange and are ~3-5x a pure GGA. Range-separated hybrids (wB97X) add another ~30%.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `B3LYP` | B3LYP | The functional used in the manuscript. Reliable ground-state geometries for organics; underestimates barriers; no dispersion of its own. | `paper` |
-| `B3LYP D3BJ` | B3LYP-D3BJ | B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Essentially free, and strictly better than bare B3LYP for anything involving stacking or intramolecular contacts. |  |
-| `PBE0 D3BJ` | PBE0-D3BJ | Parameter-free hybrid, 25% exact exchange. Often better orbital energies and gaps than B3LYP. |  |
-| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. The most reliable general-purpose choice today for geometries, gaps and non-covalent interaction energies. | `recommended` |
-| `M062X` | M06-2X | Heavily parameterized meta-hybrid, good for main-group thermochemistry and non-covalent complexes. Needs a dense integration grid (DefGrid3). |  |
-| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion baked in. Very fast and surprisingly accurate - ignores the basis_opt setting. | `fast` |
+| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. Reliable general-purpose choice today for geometries, gaps, and non-covalent interaction energies. | `recommended` |
+| `B3LYP` | B3LYP | Classic hybrid functional. Reliable ground-state geometries for organics; has no dispersion of its own (pair with D3BJ or D4). |  |
+| `B3LYP D3BJ` | B3LYP-D3BJ | B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Strictly better than bare B3LYP for conformational energetics and intramolecular contacts. |  |
+| `PBE0 D3BJ` | PBE0-D3BJ | Parameter-free hybrid (25% exact exchange) with D3(BJ) dispersion. Often gives cleaner orbital energies and gaps than B3LYP. |  |
+| `M062X` | M06-2X | Meta-hybrid, strong for main-group thermochemistry and non-covalent complexes. Pair with a dense integration grid (DefGrid3). |  |
+| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion baked in. Fast and accurate for geometries - ignores the basis_opt setting. | `fast` |
 
 ### `theory.basis_opt`
-**Basis set (optimization)** · type `choice` · default `6-31+G(d,p)`
+**Basis set (optimization)** · type `choice` · default `def2-SVP`
 
 The atomic-orbital basis used for the geometry optimization and frequencies.
 
-**How to choose.** 6-31+G(d,p) is the manuscript's choice: split-valence double-zeta, polarization on all atoms, diffuse functions on heavy atoms. The diffuse set is what makes it slow, and it is what you need for anions and for LUMO energies to mean anything. def2-SVP is faster and usually gives indistinguishable geometries.
+**How to choose.** def2-SVP is fast, balanced, and pairs cleanly with def2/J for geometries and frequencies (with electronic properties promoted to triple-zeta in property.basis_sp). Choose ma-def2-SVP or 6-31+G(d,p) when diffuse functions are needed during optimization (e.g. anionic or very polar systems), or def2-TZVP for high accuracy.
 
 **Cost.** Scales steeply: def2-SVP ~ 1x, 6-31+G(d,p) ~ 2-3x, def2-TZVP ~ 6-10x for the same molecule.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `6-31+G(d,p)` | 6-31+G(d,p) | The manuscript's basis. Diffuse functions on heavy atoms (+), polarization on heavy atoms and hydrogens (d,p). | `paper` |
-| `6-31G(d)` | 6-31G(d) | No diffuse functions, no hydrogen polarization. Noticeably cheaper; fine for geometries, poor for LUMO energies and anions. |  |
-| `def2-SVP` | def2-SVP | Karlsruhe double-zeta. Modern, well-balanced, pairs with the def2/J auxiliary basis for RIJCOSX. Good geometry-only choice. | `fast` |
-| `def2-TZVP` | def2-TZVP | Triple-zeta. Use when orbital energies or energetics - not just geometry - are the deliverable. | `recommended` |
-| `ma-def2-SVP` | ma-def2-SVP | Minimally augmented def2-SVP: diffuse functions at a fraction of the cost of a full aug- set. A good substitute for 6-31+G(d,p). |  |
+| `def2-SVP` | def2-SVP | Karlsruhe double-zeta. Modern, well-balanced, pairs cleanly with def2/J for RIJCOSX optimizations before a triple-zeta property step. | `recommended` `fast` |
+| `ma-def2-SVP` | ma-def2-SVP | Minimally augmented def2-SVP: adds diffuse functions cleanly at lower cost than full aug- sets. |  |
+| `def2-TZVP` | def2-TZVP | Triple-zeta. Use when full optimization and thermochemistry require triple-zeta accuracy directly. |  |
+| `6-31+G(d,p)` | 6-31+G(d,p) | Classic Pople split-valence double-zeta with diffuse (+) on heavy atoms and polarization (d,p) on all atoms. |  |
+| `6-31G(d)` | 6-31G(d) | Legacy Pople basis without diffuse functions or hydrogen polarization. |  |
 
 ### `theory.dispersion`
 **Dispersion correction** · type `choice` · default `none`
 
 An additive London-dispersion term. Density functionals without it systematically miss attraction between non-bonded fragments.
 
-**How to choose.** Set to 'none' to reproduce the manuscript exactly. Set to D3BJ or D4 for any new work: it costs essentially nothing and the paper's own pi-stacking narrative needs it. Leave at 'none' if the functional already includes dispersion by construction (wB97X-D4, r2SCAN-3c) - adding it twice is a real error.
+**How to choose.** Keep at 'none' when your functional already includes dispersion by construction (wB97X-D4, B3LYP D3BJ, PBE0 D3BJ, r2SCAN-3c) - adding it twice is an error. Use D3BJ (recommended) or D4 when selecting a bare functional such as B3LYP.
 
 **Cost.** Negligible - a pairwise atom-atom sum, microseconds.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `none` | None | No dispersion. What the manuscript did. Acceptable for covalent geometries of a single rigid molecule; not acceptable for stacking or conformer energetics. | `paper` |
-| `D3BJ` | D3(BJ) | Grimme's D3 with Becke-Johnson damping. The standard pairing for B3LYP and PBE0. | `recommended` `fast` |
-| `D4` | D4 | Newer, charge-dependent dispersion. Slightly better, slightly slower, needs parameters for your functional. |  |
+| `none` | None (or built into functional) | Use when the chosen functional already carries dispersion (-D4, -D3BJ, -3c), or for bare functionals without dispersion. |  |
+| `D3BJ` | D3(BJ) | Grimme's D3 with Becke-Johnson damping. The standard pairing for bare B3LYP or PBE0. | `recommended` `fast` |
+| `D4` | D4 | Newer, charge-dependent dispersion. Slightly more accurate and slightly slower. |  |
 
 ### `theory.ri_approx`
 **Integral approximation** · type `choice` · default `RIJCOSX`
 
 How the Coulomb (J) and exchange (K) integrals are evaluated. RI = resolution of the identity, an auxiliary-basis expansion; COSX = chain-of-spheres numerical exchange.
 
-**How to choose.** RIJCOSX makes hybrid DFT 5-20x faster with errors of ~0.1 kcal/mol on relative energies and under 0.001 eV on orbital energies - invisible at the precision anyone reports. Set to 'none' only if you want integrals handled exactly as Gaussian 09 would have, for a strict numerical comparison with the manuscript.
+**How to choose.** RIJCOSX makes hybrid DFT 5-20x faster with errors of ~0.1 kcal/mol on relative energies and under 0.001 eV on orbital energies - negligible at publication precision. Set to 'none' only for exact conventional four-index integrals.
 
 **Cost.** RIJCOSX typically cuts hybrid-DFT SCF time by 5-20x. 'none' is the slow, exact path.
 
 | value | name | what it means | preset |
 |---|---|---|---|
 | `RIJCOSX` | RIJCOSX | RI for Coulomb, chain-of-spheres for exchange. The standard production setting for hybrid DFT in ORCA. Requires an auxiliary basis (see theory.aux_basis). | `recommended` `fast` |
-| `none` | None (exact, conventional) | Four-index integrals computed exactly, as Gaussian 09 does by default. Slow, but removes any approximation when comparing numbers against the published values. | `paper` |
+| `none` | None (exact, conventional) | Four-index integrals computed without density fitting. Very slow. |  |
 | `RIJK` | RIJK | RI for both J and K. More accurate than COSX for exchange but needs a /JK auxiliary basis and more memory. |  |
 
 ### `theory.aux_basis`  *(advanced)*
@@ -259,7 +259,7 @@ How tightly the self-consistent field is converged at each geometry step.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `TightSCF` | TightSCF | Energy change < 1e-8 Eh. Required for clean analytic frequencies. | `paper` `recommended` |
+| `TightSCF` | TightSCF | Energy change < 1e-8 Eh. Required for clean analytic frequencies. | `recommended` |
 | `NormalSCF` | NormalSCF | Energy change < 1e-6 Eh. Fine for a quick geometry. | `fast` |
 | `VeryTightSCF` | VeryTightSCF | Energy change < 1e-9 Eh. For numerical gradients/Hessians and flat surfaces. |  |
 
@@ -274,7 +274,7 @@ The numerical grid on which the exchange-correlation functional is integrated.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `DefGrid2` | DefGrid2 | ORCA 6 default. Fine for B3LYP, PBE0, wB97X. | `paper` `recommended` `fast` |
+| `DefGrid2` | DefGrid2 | ORCA 6 default. Fine for B3LYP, PBE0, wB97X. | `recommended` `fast` |
 | `DefGrid1` | DefGrid1 | Coarse. Pre-screening only - do not report frequencies from it. |  |
 | `DefGrid3` | DefGrid3 | Dense. Required for M06-2X; cures spurious tiny imaginary modes. |  |
 
@@ -287,7 +287,7 @@ The thresholds on energy change, gradient and displacement that end the optimiza
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `Opt` | Opt (normal) | Gradient < 3e-4 Eh/bohr. Standard. | `paper` `recommended` |
+| `Opt` | Opt (normal) | Gradient < 3e-4 Eh/bohr. Standard. | `recommended` |
 | `LooseOpt` | LooseOpt | Quick and dirty; do not follow with a frequency job. | `fast` |
 | `TightOpt` | TightOpt | Gradient < 1e-4 Eh/bohr. Flat surfaces and pre-frequency polish. |  |
 
@@ -296,7 +296,7 @@ The thresholds on energy change, gradient and displacement that end the optimiza
 
 Computes the Hessian after optimization. This is the ONLY way to prove your structure is a genuine minimum rather than a saddle point.
 
-**How to choose.** Keep this on. The pipeline parses the frequencies and flags any structure with imaginary modes instead of silently carrying it forward - which is exactly the check the manuscript says it performed but never reports. Turn off only for a plumbing test.
+**How to choose.** Keep this on. The pipeline parses the frequencies and flags or fixes any structure with imaginary modes instead of silently carrying a saddle point forward into orbital and reactivity figures. Turn off only for a fast plumbing test.
 
 **Cost.** Analytic Hessian for a hybrid functional roughly doubles to triples the total job time.
 
@@ -335,22 +335,22 @@ Below this magnitude an imaginary mode is treated as a numerical artifact first 
 
 Temperature for the ideal-gas/rigid-rotor/harmonic-oscillator free-energy corrections.
 
-**How to choose.** 298.15 K for standard-state reporting. Use 310.15 K if you want the thermochemistry to match the 310 K the manuscript used for its MD simulations.
+**How to choose.** 298.15 K for standard-state thermochemistry reporting; set 310.15 K for physiological temperature comparisons.
 
 ## Implicit solvation  (`solvation`)
 *The continuum-solvent treatment, applied to every stage.*
 
 ### `solvation.model`
-**Solvation model** · type `choice` · default `CPCM`
+**Solvation model** · type `choice` · default `SMD`
 
 The implicit-solvent model. The solute sits in a cavity inside a polarizable continuum with the dielectric constant of the chosen solvent.
 
-**How to choose.** IMPORTANT: ORCA does not implement Gaussian's IEF-PCM. CPCM (conductor-like PCM) is the closest equivalent and the two agree to well under 0.1 kcal/mol in high-dielectric solvents such as water (eps 78) and DMSO (eps 47). They diverge more in low-dielectric media - chloroform (eps 4.7) is where you would see the difference. SMD adds a non-electrostatic cavitation/dispersion/repulsion term and is the better model for solvation free energies, though it changes orbital energies slightly relative to the published CPCM/IEF-PCM numbers.
+**How to choose.** SMD adds empirical cavitation/dispersion/repulsion terms on top of CPCM electrostatics and is recommended for solution thermochemistry, pKa/solvation reasoning, and drug-like molecules. CPCM is pure electrostatics and slightly faster for quick tests.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `CPCM` | CPCM | Conductor-like PCM. ORCA's closest analogue to the manuscript's IEF-PCM; electrostatics only. | `paper` `fast` |
-| `SMD` | SMD | Truhlar's solvation model: CPCM electrostatics plus an empirical non-electrostatic term. Best choice for solvation free energies and for logP-type reasoning. | `recommended` |
+| `SMD` | SMD | Truhlar's solvation model: CPCM electrostatics plus an empirical non-electrostatic term. Best choice for solution-phase energies and drug-like compounds. | `recommended` |
+| `CPCM` | CPCM | Conductor-like PCM (electrostatics only). Fast continuum electrostatics model. | `fast` |
 | `none` | Gas phase only | No continuum. Use when you want bare vertical ionization energies and electron affinities, which is the only context where Koopmans-type descriptors are physically interpretable. |  |
 
 ### `solvation.solvents`
@@ -358,17 +358,17 @@ The implicit-solvent model. The solute sits in a cavity inside a polarizable con
 
 One full set of calculations is run per entry. 'gas' adds a vacuum reference.
 
-**How to choose.** The manuscript reports vacuum plus water, methanol, chloroform and DMSO. Each solvent multiplies the total cost by one, so start with water alone to validate the workflow, then add the rest. Figures 2, 12, 13 and 14 are all built from the solvent named in figures.reference_solvent.
+**How to choose.** Start with water alone to keep runtime practical, then add organic or aprotic media (DMSO, methanol, chloroform, acetonitrile) if solvent-dependence panels are needed. Figures are built from the solvent named in figures.reference_solvent.
 
 **Cost.** Linear: 4 solvents = 4x the DFT wall time.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `water` | Water (eps 78.4) | The manuscript's reference medium for the frontier_orbitals figure. | `paper` `recommended` `fast` |
-| `methanol` | Methanol (eps 32.6) | Polar protic. | `paper` |
-| `chloroform` | Chloroform (eps 4.7) | Low dielectric; where CPCM and IEF-PCM differ most. | `paper` |
-| `dmso` | DMSO (eps 46.7) | Polar aprotic. | `paper` |
-| `gas` | Gas phase | No continuum. The only rigorous reference for ionization energies. | `paper` |
+| `water` | Water (eps 78.4) | Aqueous medium (recommended default for medicinal chemistry). | `recommended` `fast` |
+| `methanol` | Methanol (eps 32.6) | Polar protic. |  |
+| `chloroform` | Chloroform (eps 4.7) | Low dielectric apolar solvent. |  |
+| `dmso` | DMSO (eps 46.7) | Polar aprotic. |  |
+| `gas` | Gas phase | No continuum. Useful vacuum reference for vertical ionization energies. |  |
 | `acetonitrile` | Acetonitrile (eps 36.6) | Polar aprotic alternative. |  |
 | `toluene` | Toluene (eps 2.4) | Apolar aromatic. |  |
 | `thf` | THF (eps 7.3) | Ethereal, low dielectric. |  |
@@ -381,7 +381,7 @@ One full set of calculations is run per entry. 'gas' adds a vacuum reference.
 
 Performs a single-point calculation at a larger basis on the optimized geometry, and takes the orbital energies, populations and cubes from it.
 
-**How to choose.** Keep on. This is the step the manuscript implies but never describes: its Methods give 6-31+G(d,p) while the MEP section quotes 6-311++G(d,p), with no single point in between. Making it explicit is what lets you label every figure with the level of theory that actually produced it.
+**How to choose.** Keep on. Separating geometry optimization (double-zeta) from the property single point (triple-zeta) gives accurate orbitals, populations, and cubes at low cost, and documents the exact opt // property level of theory on every figure.
 
 **Cost.** One SCF, no gradient - typically 5-15% of the optimization cost.
 
@@ -397,12 +397,12 @@ The functional for the property single point, independent of the one used for th
 | value | name | what it means | preset |
 |---|---|---|---|
 | `` | Same as the optimization | Reuse theory.functional for the property step. | `recommended` |
-| `B3LYP` | B3LYP | The functional used in the manuscript. Reliable ground-state geometries for organics; underestimates barriers; no dispersion of its own. | `paper` |
-| `B3LYP D3BJ` | B3LYP-D3BJ | B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Essentially free, and strictly better than bare B3LYP for anything involving stacking or intramolecular contacts. |  |
-| `PBE0 D3BJ` | PBE0-D3BJ | Parameter-free hybrid, 25% exact exchange. Often better orbital energies and gaps than B3LYP. |  |
-| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. The most reliable general-purpose choice today for geometries, gaps and non-covalent interaction energies. | `recommended` |
-| `M062X` | M06-2X | Heavily parameterized meta-hybrid, good for main-group thermochemistry and non-covalent complexes. Needs a dense integration grid (DefGrid3). |  |
-| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion baked in. Very fast and surprisingly accurate - ignores the basis_opt setting. | `fast` |
+| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. Reliable general-purpose choice today for geometries, gaps, and non-covalent interaction energies. | `recommended` |
+| `B3LYP` | B3LYP | Classic hybrid functional. Reliable ground-state geometries for organics; has no dispersion of its own (pair with D3BJ or D4). |  |
+| `B3LYP D3BJ` | B3LYP-D3BJ | B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Strictly better than bare B3LYP for conformational energetics and intramolecular contacts. |  |
+| `PBE0 D3BJ` | PBE0-D3BJ | Parameter-free hybrid (25% exact exchange) with D3(BJ) dispersion. Often gives cleaner orbital energies and gaps than B3LYP. |  |
+| `M062X` | M06-2X | Meta-hybrid, strong for main-group thermochemistry and non-covalent complexes. Pair with a dense integration grid (DefGrid3). |  |
+| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion baked in. Fast and accurate for geometries - ignores the basis_opt setting. | `fast` |
 
 ### `property.basis_sp`
 **Basis set (property step)** · type `choice` · default `def2-TZVP`
@@ -426,11 +426,11 @@ Basis for the single point that generates orbital energies, populations, cubes a
 
 The scheme that partitions the total electron density into per-atom charges. These charges are what the condensed Fukui functions are built from.
 
-**How to choose.** Hirshfeld is the manuscript's choice and the right one: it is basis-set stable, always yields positive atomic populations, and is the standard for condensed Fukui indices. Note that Gaussian 09 - the code the paper cites - has no native Hirshfeld analysis, so those numbers must have come from an external tool that is never named. ORCA computes it directly.
+**How to choose.** Hirshfeld is recommended: it is basis-set stable, always yields positive atomic populations, and is the standard partitioning scheme for condensed Fukui reactivity indices. ORCA computes it natively.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `Hirshfeld` | Hirshfeld | Stockholder partitioning against promolecular atomic densities. Basis-set robust; the standard for condensed Fukui functions. | `paper` `recommended` |
+| `Hirshfeld` | Hirshfeld | Stockholder partitioning against promolecular atomic densities. Basis-set robust; the standard for condensed Fukui functions. | `recommended` |
 | `Loewdin` | Loewdin | Symmetrically orthogonalized Mulliken. More stable than Mulliken, still basis-dependent. |  |
 | `Mulliken` | Mulliken | The classic. Badly behaved with diffuse functions - can give negative populations. Avoid with any '+' or 'aug-' basis. | `fast` |
 | `Mayer` | Mayer | Gives bond orders and valences in addition to charges. |  |
@@ -440,14 +440,14 @@ The scheme that partitions the total electron density into per-atom charges. The
 
 How ionization energy and electron affinity are obtained for the global reactivity descriptors.
 
-**How to choose.** 'koopmans' takes IE = -e(HOMO) and EA = -e(LUMO), which is what the manuscript did. Be aware this is a Hartree-Fock theorem: in Kohn-Sham DFT the HOMO equals the exact IE only for the exact functional, and B3LYP typically underestimates IE by 1-3 eV (the paper's 5.5 eV for a carbazole should be compared with ~7.6 eV experimental). 'delta_scf' instead computes real energy differences from the N+1 and N-1 calculations - physically meaningful, and free if you are already running Fukui. 'both' reports the two side by side, which is the honest option.
+**How to choose.** 'koopmans' takes IE = -e(HOMO) and EA = -e(LUMO). Be aware this is a Hartree-Fock theorem: in Kohn-Sham DFT, HOMO/LUMO eigenvalues typically deviate from vertical ionization energies and electron affinities by 1-3 eV depending on the functional and solvation. 'delta_scf' computes real energy differences from the N+1 and N-1 calculations (already computed when fukui.enabled is true). 'both' reports both side by side for transparency.
 
 **Cost.** delta_scf needs two extra single points per molecule - already paid for if fukui.enabled.
 
 | value | name | what it means | preset |
 |---|---|---|---|
 | `both` | Both (recommended) | Report Koopmans and delta-SCF values together so the approximation is visible. | `recommended` |
-| `koopmans` | Koopmans only | IE = -e(HOMO), EA = -e(LUMO). Reproduces the manuscript's Table S1 approach. | `paper` `fast` |
+| `koopmans` | Koopmans only | IE = -e(HOMO), EA = -e(LUMO). | `fast` |
 | `delta_scf` | Delta-SCF only | IE = E(cation) - E(neutral), EA = E(neutral) - E(anion), all at the neutral geometry. Vertical, and physically defensible. |  |
 
 ### `property.sterics`
@@ -480,7 +480,7 @@ Whether the cation and anion are computed at the neutral geometry or re-optimize
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `frozen` | Frozen (vertical) | Single points at the optimized neutral geometry. Correct for Fukui functions and vertical IE/EA. | `paper` `recommended` `fast` |
+| `frozen` | Frozen (vertical) | Single points at the optimized neutral geometry. Correct for Fukui functions and vertical IE/EA. | `recommended` `fast` |
 | `relaxed` | Relaxed (adiabatic) | Re-optimize each ion. Gives adiabatic IE/EA; much more expensive and not what Fukui indices are defined from. |  |
 
 ### `fukui.smear_scheme`  *(advanced)*
@@ -492,7 +492,7 @@ Whether to average Fukui indices over near-degenerate frontier orbitals.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `none` | None | Straight finite differences of the atomic populations. | `paper` `recommended` |
+| `none` | None | Straight finite differences of the atomic populations. | `recommended` |
 
 ## UV-Vis spectra (TDDFT)  (`uvvis`)
 *Vertical excitation energies and oscillator strengths.*
@@ -692,7 +692,7 @@ Selects the molecular orbitals written as cubes.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `homo_lumo` | HOMO and LUMO | The two frontier orbitals. What frontier_orbitals panel B shows. | `paper` `recommended` `fast` |
+| `homo_lumo` | HOMO and LUMO | The two frontier orbitals. What frontier_orbitals panel B shows. | `recommended` `fast` |
 | `homo_lumo_pm1` | HOMO-1 ... LUMO+1 | Four orbitals - use when frontier orbitals are near-degenerate. |  |
 | `homo_lumo_pm2` | HOMO-2 ... LUMO+2 | Six orbitals. Rarely needed for a figure. |  |
 
@@ -731,7 +731,7 @@ The program that turns cube files into images.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `pymol` | PyMOL | Scripted via generated .pml files and ray-traced offscreen. Best control over colour ramps and camera. | `paper` `recommended` `fast` |
+| `pymol` | PyMOL | Scripted via generated .pml files and ray-traced offscreen. Best control over colour ramps and camera. | `recommended` `fast` |
 | `none` | None - cubes only | Stop after cube generation. Open the .cube files in Avogadro or GaussView and render by hand. |  |
 
 ### `render.width`
@@ -746,14 +746,14 @@ Pixel width of each rendered 3D panel before assembly into the figure.
 
 Pixel height of each rendered 3D panel.
 
-**How to choose.** Keep the aspect ratio close to the shape of your molecules. Carbazoles are wide and flat, so 4:3 or 16:9 wastes less space than a square.
+**How to choose.** Keep the aspect ratio close to the shape of your molecules (4:3 works well for most planar and elongated organic molecules).
 
 ### `render.ray_trace`
 **Ray-trace images** · type `bool` · default `True`
 
 Use PyMOL's ray tracer rather than the OpenGL preview for the final image.
 
-**How to choose.** On for anything going into a manuscript - it gives proper shadows, smooth surfaces and anti-aliased edges. Off while you are iterating on camera angles, where it just costs you time.
+**How to choose.** On for publication figures - it gives proper shadows, smooth surfaces and anti-aliased edges. Off while testing camera angles or layouts.
 
 **Cost.** Seconds to a minute per panel depending on pixel count and surface complexity.
 
@@ -762,7 +762,7 @@ Use PyMOL's ray tracer rather than the OpenGL preview for the final image.
 
 The contour level at which molecular-orbital lobes are drawn. Both +value and -value surfaces are rendered, in two different colours.
 
-**How to choose.** 0.02 is the near-universal convention in the literature and what most published HOMO/LUMO figures use; 0.05 gives tighter, smaller lobes and 0.01 gives diffuse, sprawling ones that can obscure the molecular skeleton. Whatever you pick, use the SAME value for every molecule in the figure or the comparison is meaningless - and state it in the caption, which the manuscript does not.
+**How to choose.** 0.02 is the near-universal convention in the literature and what most published HOMO/LUMO figures use; 0.05 gives tighter, smaller lobes and 0.01 gives diffuse, sprawling ones that can obscure the molecular skeleton. Always use the SAME value for every molecule in a comparison and report it in the figure caption.
 
 ### `render.density_isovalue`
 **Density isosurface value** — e/bohr^3 · type `float` · default `0.0004` · range `1e-05–`
@@ -788,7 +788,7 @@ How the electrostatic-potential colour range is chosen across the panels.
 | value | name | what it means | preset |
 |---|---|---|---|
 | `auto_shared` | One range covering every panel, measured from the data | Comparable across panels and safe for mixed charges. | `recommended` `fast` |
-| `fixed` | Exactly render.esp_range | Reproducible and comparable, but saturates for charged species. | `paper` |
+| `fixed` | Exactly render.esp_range | Reproducible and comparable, but saturates for charged species. |  |
 | `per_panel` | Each molecule scaled to its own range | Maximum detail per molecule; panels are NOT comparable. |  |
 
 ### `render.esp_autoscale`
@@ -799,17 +799,17 @@ If true, each MEP panel is scaled to its own potential range instead of the fixe
 **How to choose.** Leave this OFF for any comparative figure. It exists only because reviewers sometimes ask to see a single molecule's full dynamic range. If you turn it on, the pipeline writes the per-panel range into the figure so the reader is not misled.
 
 ### `render.esp_palette`
-**MEP colour palette** · type `choice` · default `paper`
+**MEP colour palette** · type `choice` · default `rwb`
 
 The colour ramp used for the electrostatic potential surface.
 
-**How to choose.** 'paper' reproduces the manuscript's blue-green-yellow-orange-red sequence. 'rwb' (red-white-blue) is the cleaner scientific choice because white marks the zero of the potential unambiguously, and it survives greyscale printing. Rainbow ramps are not perceptually uniform and exaggerate mid-range differences.
+**How to choose.** 'rwb' (red-white-blue) is the recommended diverging scientific palette because white marks zero potential unambiguously and remains readable in greyscale. 'spectral' gives a classic blue-green-yellow-orange-red map. Rainbow ramps are not perceptually uniform and can exaggerate mid-range gradients.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `paper` | Blue-green-yellow-orange-red | The manuscript's ramp. Red = negative potential (electron-rich), blue = positive. | `paper` |
-| `rwb` | Red-white-blue | Diverging, perceptually sane, zero is unmistakable. The better default. | `recommended` |
-| `rainbow` | Rainbow (PyMOL default) | Included for continuity with older figures. Not recommended. |  |
+| `rwb` | Red-white-blue | Diverging, perceptually balanced, zero is unmistakable. Recommended default. | `recommended` |
+| `spectral` | Blue-green-yellow-orange-red | Five-stop spectral ramp: red = negative potential (electron-rich), blue = positive. |  |
+| `rainbow` | Rainbow (PyMOL default) | Legacy rainbow ramp. Generally not recommended for quantitative figures. |  |
 
 ### `render.orbital_colors`
 **Orbital lobe colours** · type `str` · default `firebrick,skyblue`
@@ -827,7 +827,7 @@ Background of the rendered panels.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `white` | White | Opaque white. Safe everywhere. | `paper` `fast` |
+| `white` | White | Opaque white. Safe everywhere. | `fast` |
 | `transparent` | Transparent | Alpha channel preserved; best for assembly. | `recommended` |
 | `black` | Black | For slides and posters. |  |
 
@@ -840,7 +840,7 @@ How each molecule is rotated before rendering.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `principal_plane` | Principal plane (inertia tensor) | Molecular plane parallel to the screen. Best for planar aromatics. | `paper` `recommended` `fast` |
+| `principal_plane` | Principal plane (inertia tensor) | Molecular plane parallel to the screen. Best for planar aromatics. | `recommended` `fast` |
 | `first_molecule` | Align to first molecule | Least-squares fit of every molecule onto the first by maximum common substructure. Best for a congeneric series. |  |
 | `none` | As calculated | Whatever orientation ORCA left. Not recommended for figures. |  |
 
@@ -886,7 +886,7 @@ Transparency of the MEP and lipophilicity surfaces, 0 = opaque, 1 = invisible.
 
 Whether hydrogen atoms appear in the 3D panels.
 
-**How to choose.** Keep them: the MEP panels of this manuscript specifically discuss the positive potential over particular hydrogens, and hiding them would make that unreadable.
+**How to choose.** Keep hydrogens visible when hydrogen-bond donors or positive MEP patches over NH/OH groups matter for the interpretation.
 
 ### `render.pymol_path`  *(advanced)*
 **PyMOL executable** · type `path` · default ``
@@ -900,7 +900,7 @@ Full path to the PyMOL binary. Empty means search PATH, then the directory of th
 
 Comma-separated 1-based atom indices to label in the geometry panel, e.g. '3,4,9'.
 
-**How to choose.** Use this to fix the manuscript's worst reproducibility problem - it quotes dihedrals over atoms C10, C12 and N11, which do not exist in carbazole numbering, and uses three mutually incompatible schemes across sections. Labelling the atoms you actually discuss removes all ambiguity. Leave empty for no labels.
+**How to choose.** Highlight the exact RDKit/ORCA atom indices discussed in your text so geometries, Fukui indices, and figures share one unambiguous numbering scheme. Leave empty for no labels.
 
 ## Figure assembly  (`figures`)
 *Which figures to build and how they are typeset.*
@@ -941,11 +941,11 @@ Map a molecule name to the label the figures should show.
 
 Which solvent's results are used for the figure panels when several were calculated.
 
-**How to choose.** The manuscript shows water in the frontier_orbitals figure and relegates the other solvents to the supplement. Must be one of the solvents you actually calculated.
+**How to choose.** Reference solvent shown in the multi-panel figures (additional solvents are still computed and recorded in descriptors.csv). Must be included in solvation.solvents.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `water` | Water | The manuscript's choice for the frontier_orbitals figure. | `paper` `recommended` `fast` |
+| `water` | Water | Default aqueous medium for multi-panel figures. | `recommended` `fast` |
 | `gas` | Gas phase | The only medium in which Koopmans descriptors are physically interpretable. |  |
 | `methanol` | Methanol |  |  |
 | `chloroform` | Chloroform |  |  |
@@ -967,7 +967,7 @@ File formats written for each figure.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `png` | PNG | Raster, universally accepted. | `paper` `recommended` `fast` |
+| `png` | PNG | Raster, universally accepted. | `recommended` `fast` |
 | `pdf` | PDF | Vector plot elements, embedded raster renders. | `recommended` |
 | `svg` | SVG | Editable vector - open in Inkscape to tweak labels by hand. |  |
 | `tiff` | TIFF | Large files; some journals require it. |  |
@@ -977,11 +977,11 @@ File formats written for each figure.
 
 How panel letters are drawn in the assembled figures.
 
-**How to choose.** Match your target journal. Molecular Diversity uses bare capitals (A, B, C), which is the default here.
+**How to choose.** Match your target journal's house style (e.g., A B C or (A) (B) (C)).
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `upper` | A B C | Bare capitals, as in the manuscript. | `paper` `recommended` `fast` |
+| `upper` | A B C | Bare capitals. | `recommended` `fast` |
 | `lower` | a b c | Lower case. |  |
 | `paren_upper` | (A) (B) (C) | Parenthesized capitals. |  |
 | `none` | No letters | For a single-panel figure. |  |
@@ -1001,16 +1001,16 @@ The pH at which the predominant species is annotated in the speciation figureB.
 **How to choose.** 7.4 is blood plasma. Use 6.5 for the small-intestine lumen or 1.5 for gastric fluid if you are arguing about oral absorption.
 
 ### `figures.mlp_palette`
-**Lipophilicity palette** · type `choice` · default `paper`
+**Lipophilicity palette** · type `choice` · default `conventional`
 
 Colour ramp for the molecular lipophilicity potential surface in the lipophilicity figure.
 
-**How to choose.** 'paper' matches the manuscript's caption exactly - red for the least lipophilic fragments through to blue for the most lipophilic. Note this is the OPPOSITE of the convention most medicinal chemists expect (blue usually means polar), so whichever you choose, the caption has to say so. 'conventional' uses blue = hydrophilic, orange = lipophilic.
+**How to choose.** 'conventional' uses blue = polar/hydrophilic to orange = lipophilic, matching medicinal chemistry conventions. 'rwb' reverses polarity to red = polar and blue = lipophilic.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `paper` | Red (polar) to blue (lipophilic) | The manuscript's stated ramp. | `paper` |
-| `conventional` | Blue (polar) to orange (lipophilic) | The more widely used convention in medicinal chemistry. | `recommended` |
+| `conventional` | Blue (polar) to orange (lipophilic) | Standard convention in medicinal chemistry (recommended). | `recommended` |
+| `rwb` | Red (polar) to blue (lipophilic) | Alternative diverging ramp (red = polar, blue = lipophilic). |  |
 
 ### `figures.ir_fwhm`
 **IR line width (cm-1)** · type `float` · default `20.0` · range `1.0–200.0`
@@ -1080,18 +1080,18 @@ Draws the optimized geometry as thin sticks underneath the translucent lipophili
 
 Which published set of desirability functions is used to score CNS drug-likeness.
 
-**How to choose.** wager2010 is the original six-parameter CNS MPO (clogP, clogD, MW, TPSA, HBD, most-basic pKa), each mapped to a 0-1 desirability and summed to a 0-6 score. Note that the manuscript's Methods state the HBD threshold as <=1, whereas Wager's published desirability function for HBD is centred on <=0.5 - the pipeline uses the published function and will therefore differ slightly from the paper's Table 3.
+**How to choose.** wager2010 is the standard six-parameter CNS MPO (clogP, clogD, MW, TPSA, HBD, most-basic pKa; Wager et al., ACS Chem. Neurosci. 2010), each mapped to a 0-1 desirability and summed to a 0-6 score (HBD threshold centered at <= 0.5 per Wager 2010).
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `wager2010` | Wager et al. 2010 (6 parameters) | The original and still standard CNS MPO. | `paper` `recommended` `fast` |
+| `wager2010` | Wager et al. 2010 (6 parameters) | The original and still standard CNS MPO. | `recommended` `fast` |
 
 ### `figures.mpo_binary_verdict`
 **Show accept/reject verdict** · type `bool` · default `False`
 
 Whether to print a pass/fail label alongside the CNS MPO score.
 
-**How to choose.** Leave OFF. CNS MPO is a continuous desirability score and its authors explicitly propose MPO >= 4 as an enrichment criterion, not a filter. The manuscript's Table 3 binarizes it into 'Accepted'/'Rejected', which puts a score of 3.76 on the wrong side of a boundary the method does not have. Turn it on only if a co-author insists.
+**How to choose.** Leave OFF. CNS MPO is a continuous desirability score where >= 4.0 serves as an enrichment guideline rather than a rigid binary filter.
 
 ### `figures.properties_csv`
 **Physicochemical properties file** · type `path` · default `data/properties.csv`
@@ -1111,7 +1111,7 @@ How the acidic and basic pKa values behind the speciation figure and logD are ob
 |---|---|---|---|
 | `predict` | Predict from structure | SMARTS class averages; fills any pKa the CSV does not give. | `recommended` `fast` |
 | `pkasso` | Predict with pKasso (Uni-pKa / MolGpKa) | Microstate-based macroscopic pKa from a trained model; optional install. |  |
-| `csv` | Only what the properties CSV gives | Nothing is inferred. Panels without a value say so. | `paper` |
+| `csv` | Only what the properties CSV gives | Nothing is inferred. Panels without a value say so. |  |
 | `none` | No ionization model | Every compound is drawn at its formal charge. |  |
 
 ### `figures.pka_model`
@@ -1151,7 +1151,7 @@ How the buffer lipophilicity on the mpo_metabolism figure is obtained.
 | value | name | what it means | preset |
 |---|---|---|---|
 | `derive` | Derive from clogP and the predicted pKa | Self-contained; labelled on the figure as derived. | `recommended` `fast` |
-| `csv` | Only what the properties CSV gives | For measured logD or an external ADMET prediction. | `paper` |
+| `csv` | Only what the properties CSV gives | For measured logD or an external ADMET prediction. |  |
 | `none` | No logD | the mpo_metabolism figure panel A falls back to clogP. |  |
 
 ### `figures.som_source`
@@ -1164,7 +1164,7 @@ Where the per-atom metabolic-lability weights for the mpo_metabolism figure B-E 
 | value | name | what it means | preset |
 |---|---|---|---|
 | `fukui_radical` | Radical Fukui index f0 (from this pipeline's DFT) | Self-contained and reproducible; a reactivity proxy, blind to binding mode. | `recommended` `fast` |
-| `csv` | CSV export from XenoSite / ADMETlab | A trained site-of-metabolism model. What the manuscript used. | `paper` |
+| `csv` | CSV export from XenoSite / ADMETlab | External trained site-of-metabolism probabilities. |  |
 | `both` | CSV where available, Fukui otherwise | Prefer the trained model, fall back to the DFT proxy. |  |
 
 ### `figures.som_dir`

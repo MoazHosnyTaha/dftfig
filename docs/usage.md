@@ -256,9 +256,9 @@ panel label — so keep it short. A multi-record SDF, a `.smi` list and a CSV ea
 
 A file that cannot be read is skipped with a message naming the file and the reason, and the rest of the folder still runs; if nothing can be read the run stops. `molecules.structure_source: sdf` keeps the older behaviour (only files matching `molecules.sdf_pattern`).
 
-**There are no built-in compounds.** `molecules.definitions` is empty by default. To reproduce
-the manuscript's chlocarbazomycins, put their SDF files in `molecules/` like any
-other compounds — there is no built-in copy of the published settings.
+**There are no built-in compounds.** `molecules.definitions` is empty by default; place your own
+structures in `molecules/` or try `dft demo` to build figures from the bundled aniline and phenol
+example without ORCA.
 
 ### Charge is detected per compound
 
@@ -425,18 +425,18 @@ tail -f runs/<molecule>/water/<molecule>_water_opt.out
 
 ```
 runs/
-  CCB1/
-    CCB1_start.xyz                  conformer-search output
+  CMPD1/
+    CMPD1_start.xyz                  conformer-search output
     water/
-      CCB1_water_opt.inp/.out/.xyz  optimization + frequencies
-      CCB1_water_sp.inp/.out        property single point
-      CCB1_water_cat.out            N-1
-      CCB1_water_ani.out            N+1
+      CMPD1_water_opt.inp/.out/.xyz  optimization + frequencies
+      CMPD1_water_sp.inp/.out        property single point
+      CMPD1_water_cat.out            N-1
+      CMPD1_water_ani.out            N+1
       homo.cube  lumo.cube          frontier orbitals
       eldens.cube  esp.cube         density and electrostatic potential
       render_*.png  render_*.pml    panel images and the PyMOL script that drew each one
-      CCB1_mlp.pdb                  per-atom lipophilicity in the B-factor column
-    fukui_CCB1_water.csv            f+, f-, f0, Δf, Δω per atom
+      CMPD1_mlp.pdb                  per-atom lipophilicity in the B-factor column
+    fukui_CMPD1_water.csv            f+, f-, f0, Δf, Δω per atom
   descriptors.csv                   one row per molecule × medium: electronic + steric
   atom_descriptors.csv              one row per atom: Fukui + steric descriptors
   manifest_{opt,sp,fukui}.json      per-job status, wall time, energies
@@ -447,7 +447,7 @@ runs/
 ```
 
 Every `.cube` opens directly in **Avogadro** or **GaussView** if you want to look around
-interactively, and every `.pml` can be opened in PyMOL (`pymol render_mep_CCB1.pml`) to adjust a
+interactively, and every `.pml` can be opened in PyMOL (`pymol render_mep_CMPD1.pml`) to adjust a
 camera angle by hand and re-save.
 
 ---

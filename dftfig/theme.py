@@ -18,7 +18,6 @@ PALETTES = {
         "info":      "#6E9BC5",        # soft slate-sky
         "muted":     "#7B8894",        # soft cool grey
         "value":     "bold #4A9E9E",   # calm seafoam teal
-        "paper":     "bold #9E7BB5",   # soft lavender
         "stage":     "bold #2E8B8B",   # deep teal for stage headings
         "suggested": "bold #3D9970",   # recommended choice
         "cheap":     "bold #C88A2E",   # fast / low-cost choice
@@ -32,7 +31,6 @@ PALETTES = {
         "info":      "#4FC3F7",
         "muted":     "#90A4AE",
         "value":     "bold #FFD740",
-        "paper":     "bold #FF80AB",
         "stage":     "bold #26C6DA",
         "suggested": "bold #00C853",
         "cheap":     "bold #FFAB00",
@@ -46,7 +44,6 @@ PALETTES = {
         "info":      "dim",
         "muted":     "dim",
         "value":     "bold",
-        "paper":     "dim",
         "stage":     "bold",
         "suggested": "bold",
         "cheap":     "dim",

@@ -314,3 +314,30 @@ def test_molecules_count_multi_record_files(tmp_path):
     cfg["molecules"]["structure_source"] = "sdf"
     cfg["molecules"]["sdf_pattern"] = "*.sdf"
     assert molecules.count(cfg) == 2
+
+
+def test_no_legacy_paper_preset_or_reference_set():
+    from dftfig import config
+
+    assert not hasattr(params, "TAG_PAPER")
+    assert not hasattr(params, "REFERENCE_SET")
+    cfg = params.defaults()
+    assert cfg["theory"]["functional"] == "wB97X-D4"
+    assert cfg["theory"]["basis_opt"] == "def2-SVP"
+    assert cfg["solvation"]["model"] == "SMD"
+    assert cfg["render"]["esp_palette"] == "rwb"
+    assert cfg["figures"]["mlp_palette"] == "conventional"
+
+    # Legacy configs using retired "paper" palette names migrate cleanly
+    cfg["render"]["esp_palette"] = "paper"
+    cfg["figures"]["mlp_palette"] = "paper"
+    fixes = config.repair(cfg)
+    assert cfg["render"]["esp_palette"] == "spectral"
+    assert cfg["figures"]["mlp_palette"] == "rwb"
+    assert any("esp_palette" in f or "spectral" in f for f in fixes)
+
+    # Defaults validate cleanly for SMILES/auto input
+    cfg["molecules"]["structure_source"] = "smiles"
+    cfg["molecules"]["definitions"] = {"ETOH": "CCO"}
+    cfg["execution"]["nprocs"] = 1
+    config.validate(cfg)

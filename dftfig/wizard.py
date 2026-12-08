@@ -30,12 +30,7 @@ TAG_MARK = {
 
 
 def _marks(tags) -> tuple:
-    """Only the markers that still mean something: the paper tag is not shown anywhere.
-
-    The registry still carries it on individual choices, but it is internal bookkeeping -
-    the pipeline no longer offers to reproduce the manuscript, so advertising which value
-    it used would only push a choice that has nothing to recommend it on its own.
-    """
+    """Markers shown beside choices (`suggested`, `cheap`)."""
     return tuple(TAG_MARK[t][0] for t in tags if t in TAG_MARK)
 
 

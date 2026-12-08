@@ -22,16 +22,16 @@ PYMOL_RGB = {
 
 #: ESP colour ramps. Values are fractions of render.esp_range.
 ESP_PALETTES = {
-    # The manuscript's sequence: red = electron-rich (negative V), blue = electron-poor.
-    "paper":   ([-1.0, -0.5, 0.0, 0.5, 1.0], ["red", "yellow", "green", "cyan", "blue"]),
-    # Diverging, perceptually sane, unambiguous zero.
-    "rwb":     ([-1.0, 0.0, 1.0], ["red", "white", "blue"]),
-    "rainbow": ([-1.0, -0.5, 0.0, 0.5, 1.0], ["red", "orange", "green", "blue", "purple"]),
+    # Diverging, perceptually balanced, unambiguous zero.
+    "rwb":      ([-1.0, 0.0, 1.0], ["red", "white", "blue"]),
+    # Five-stop spectral ramp: red = electron-rich (negative V), blue = electron-poor.
+    "spectral": ([-1.0, -0.5, 0.0, 0.5, 1.0], ["red", "yellow", "green", "cyan", "blue"]),
+    "rainbow":  ([-1.0, -0.5, 0.0, 0.5, 1.0], ["red", "orange", "green", "blue", "purple"]),
 }
 
 MLP_PALETTES = {
-    "paper":        ["red", "white", "blue"],        # red = polar, blue = lipophilic
     "conventional": ["blue", "white", "orange"],     # blue = polar, orange = lipophilic
+    "rwb":          ["red", "white", "blue"],        # red = polar, blue = lipophilic
 }
 
 

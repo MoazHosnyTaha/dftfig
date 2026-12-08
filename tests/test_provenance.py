@@ -101,13 +101,13 @@ def test_config_sha_ignores_what_cannot_change_a_number(cfg, section, key, value
 
 @pytest.mark.parametrize("section,key,value", [
     ("theory", "functional", "PBE0"),
-    ("theory", "basis_opt", "def2-SVP"),
+    ("theory", "basis_opt", "def2-TZVP"),
     ("theory", "dispersion", "D4"),
     ("theory", "grid", "DefGrid3"),
     ("theory", "scf_conv", "VeryTightSCF"),
     ("property", "basis_sp", "ma-def2-TZVP"),
     ("property", "population", "Loewdin"),
-    ("solvation", "model", "SMD"),
+    ("solvation", "model", "CPCM"),
     ("solvation", "solvents", ["dmso"]),
     ("cubes", "grid_points", 120),
     ("molecules", "charge", -1),

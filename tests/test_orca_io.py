@@ -42,7 +42,7 @@ def test_a_composite_property_functional_brings_its_own_basis():
     sp = keyword_line(c, "sp", "water")
     assert sp.startswith("! r2SCAN-3c ")
     assert "def2-TZVP" not in sp
-    assert "6-31+G(d,p)" in keyword_line(c, "opt", "water")
+    assert "def2-SVP" in keyword_line(c, "opt", "water")
 
 
 def test_dispersion_is_not_added_twice_on_the_property_step():

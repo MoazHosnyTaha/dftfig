@@ -7,7 +7,7 @@ from dftfig import menu, params as P, theme, wizard
 def test_theme_palettes_have_all_required_keys():
     required = {
         "brand", "ok", "warn", "bad", "info", "muted",
-        "value", "paper", "stage", "suggested", "cheap", "border",
+        "value", "stage", "suggested", "cheap", "border",
     }
     for name in ("calm", "high-contrast", "mono"):
         pal = theme.load_palette(name)

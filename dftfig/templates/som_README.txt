@@ -13,13 +13,13 @@ Columns     atom_index,probability
                excluded. Check the ordering before trusting a figure:
 
                    from rdkit import Chem
-                   m = Chem.MolFromSmiles("COc1ccc2[nH]c3ccccc3c2c1Cl")
+                   m = Chem.MolFromSmiles("CC(=O)Oc1ccccc1C(=O)O")
                    for a in m.GetAtoms():
                        print(a.GetIdx() + 1, a.GetSymbol())
 
   probability  0-1. Rows outside the heavy-atom range are ignored with a warning.
 
-Example (CCB1.csv):
+Example (CMPD1.csv):
 
     atom_index,probability
     1,0.42

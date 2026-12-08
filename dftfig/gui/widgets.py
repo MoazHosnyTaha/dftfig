@@ -156,7 +156,7 @@ class MoleculeCard(QtWidgets.QFrame):
         meta.addWidget(m_pill)
 
         src_pill = QtWidgets.QLabel(spec.source.upper())
-        src_pill.setProperty("badge", "paper")
+        src_pill.setProperty("badge", "violet")
         meta.addWidget(src_pill)
         meta.addStretch(1)
         lay.addLayout(meta)

@@ -209,9 +209,8 @@ def build(ctx: FigureContext) -> list:
         cb = fig.colorbar(sc, ax=axa, pad=0.012, fraction=0.035)
         cb.set_label("CNS MPO score (0\u20136)", fontsize=7.5)
         cb.ax.tick_params(labelsize=7)
-        # Positional isomers can share a point exactly (CCB2 and CCB3 have identical TPSA
-        # and near-identical logD). Merge coincident points into one label rather than
-        # printing two strings on top of each other.
+        # Positional isomers can share a point cleanly in logD/TPSA space; merge coincident
+        # points into one label rather than printing two strings on top of each other.
         xr = (max(xs) - min(xs)) or 1.0
         yr = (max(ys) - min(ys)) or 1.0
         clusters: list[dict] = []

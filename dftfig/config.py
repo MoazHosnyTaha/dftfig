@@ -119,8 +119,7 @@ def repair(cfg: dict) -> list[str]:
              f"({_os.cpu_count()} hardware threads), and ORCA aborts at startup if asked "
              f"for more")
 
-    # A config written before the figures were renamed still names them by the paper's
-    # figure numbers. Migrate rather than reject: the user did nothing wrong.
+    # Migrate legacy figure aliases and retired palette names automatically.
     from .figureapi import LEGACY_NAMES
     which = list(cfg["figures"]["which"])
     if any(w in LEGACY_NAMES for w in which):
@@ -130,8 +129,14 @@ def repair(cfg: dict) -> list[str]:
             if w not in seen:
                 seen.add(w); deduped.append(w)
         set_("figures", "which", deduped,
-             "the built-in figures are now named after their content, not the figure "
-             "numbers of the paper this pipeline was first written to reproduce")
+             "legacy figure names migrated to their descriptive names")
+
+    if cfg["render"].get("esp_palette") == "paper":
+        set_("render", "esp_palette", "spectral",
+             "palette 'paper' renamed to 'spectral'")
+    if cfg["figures"].get("mlp_palette") == "paper":
+        set_("figures", "mlp_palette", "rwb",
+             "palette 'paper' renamed to 'rwb'")
 
     func = str(cfg["theory"]["functional"])
     if cfg["theory"]["dispersion"] != "none" and (

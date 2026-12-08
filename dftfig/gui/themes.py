@@ -30,8 +30,8 @@ PALETTES: dict[str, dict[str, str]] = {
         "warn_soft": "#362B14",
         "bad": "#F87171",
         "bad_soft": "#3A1B1E",
-        "paper": "#A78BFA",
-        "paper_soft": "#282144",
+        "violet": "#A78BFA",
+        "violet_soft": "#282144",
         "input_bg": "#151B26",
         "console_bg": "#0D1117",
         "console_text": "#CBD5E1",
@@ -41,7 +41,7 @@ PALETTES: dict[str, dict[str, str]] = {
     },
     "light": {
         "name": "light",
-        "label": "Light (Paper)",
+        "label": "Light (Clean)",
         "canvas": "#F4F6F9",
         "sidebar": "#FFFFFF",
         "topbar": "#FFFFFF",
@@ -64,8 +64,8 @@ PALETTES: dict[str, dict[str, str]] = {
         "warn_soft": "#FEF3C7",
         "bad": "#DC2626",
         "bad_soft": "#FEE2E2",
-        "paper": "#6D28D9",
-        "paper_soft": "#EDE9FE",
+        "violet": "#6D28D9",
+        "violet_soft": "#EDE9FE",
         "input_bg": "#FFFFFF",
         "console_bg": "#0F172A",
         "console_text": "#E2E8F0",
@@ -261,9 +261,9 @@ QLabel[badge="bad"] {{
     font-weight: 600;
 }}
 
-QLabel[badge="paper"] {{
-    background-color: {p['paper_soft']};
-    color: {p['paper']};
+QLabel[badge="violet"] {{
+    background-color: {p['violet_soft']};
+    color: {p['violet']};
     border-radius: 10px;
     padding: 2px 8px;
     font-size: 11px;

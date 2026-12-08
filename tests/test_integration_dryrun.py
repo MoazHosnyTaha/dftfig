@@ -84,9 +84,10 @@ def test_opt_stage_writes_inputs_and_runs_nothing(built):
 def test_opt_keyword_line(built):
     cfg, specs = built
     cli.stage_opt(cfg, specs)
-    first = inp_text(cfg, "ANIL", "water", "opt").splitlines()[0]
-    assert first == ("! B3LYP 6-31+G(d,p) RIJCOSX def2/J Opt FREQ TightSCF DefGrid2 "
-                     "CPCM(Water)")
+    txt = inp_text(cfg, "ANIL", "water", "opt")
+    first = txt.splitlines()[0]
+    assert first == "! wB97X-D4 def2-SVP RIJCOSX def2/J Opt FREQ TightSCF DefGrid2"
+    assert "smd true" in txt and 'SMDsolvent "Water"' in txt
 
 
 def test_parallel_and_memory_blocks(built):
@@ -152,12 +153,13 @@ def test_the_property_single_point_uses_the_property_basis(built):
     cfg, specs = built
     path = orca_io.write_input(cfg, specs["ANIL"], "water", "sp",
                                geom_xyz="ANIL_water_opt.xyz")
-    first = path.read_text().splitlines()[0]
-    assert "def2-TZVP" in first and "6-31+G(d,p)" not in first
-    assert first.endswith("CPCM(Water)")
+    txt = path.read_text()
+    first = txt.splitlines()[0]
+    assert "def2-TZVP" in first and "def2-SVP" not in first
+    assert "smd true" in txt and 'SMDsolvent "Water"' in txt
     assert " SP " in first
     # Hirshfeld is what descriptors.py reads for the condensed Fukui functions.
-    assert "Print[P_Hirshfeld] 1" in path.read_text()
+    assert "Print[P_Hirshfeld] 1" in txt
 
 
 @pytest.mark.parametrize("stage,charge,mult", [("cat", 1, 2), ("ani", -1, 2)])
