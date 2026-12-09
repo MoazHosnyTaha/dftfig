@@ -1,4 +1,4 @@
-"""Main PySide6 window shell tying navigation, project lifecycle, theme switching, and all 6 pages."""
+"""Main PySide6 window shell tying navigation, project lifecycle, theme switching, and all 7 pages."""
 from __future__ import annotations
 
 import copy
@@ -14,6 +14,7 @@ from .themes import build_qss
 from .views import (
     DashboardPage,
     DoctorPage,
+    GuidePage,
     MoleculesPage,
     ResultsPage,
     RunPage,
@@ -144,6 +145,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
             "Run Pipeline",
             "Results && Figures",
             "Diagnostics",
+            "Guide && DFT Primer",
         ]
         for idx, text in enumerate(nav_items):
             btn = QtWidgets.QPushButton(text)
@@ -172,9 +174,10 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self.run_page = RunPage(self._runner)
         self.results_page = ResultsPage()
         self.doctor_page = DoctorPage()
+        self.guide_page = GuidePage(theme_name=self._theme)
 
         for page in (self.dashboard_page, self.molecules_page, self.settings_page,
-                     self.run_page, self.results_page, self.doctor_page):
+                     self.run_page, self.results_page, self.doctor_page, self.guide_page):
             self._stack.addWidget(page)
 
         swl.addWidget(self._stack, 1)
@@ -202,6 +205,10 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self.doctor_page.recheckRequested.connect(self._start_doctor_check)
         self.doctor_page.pathRemembered.connect(self._on_path_remembered)
 
+        self.guide_page.navigateRequested.connect(self.switch_page)
+        self.guide_page.openSettingsGroupRequested.connect(self._open_settings_group)
+        self.guide_page.demoRequested.connect(self._launch_demo_from_dashboard)
+
         self._nav_buttons[0].setChecked(True)
 
     # ------------------------------------------------------------------ theme
@@ -220,6 +227,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
             self.setStyleSheet(qss)
         self._theme_btn.setText("Switch to Light Theme" if self._theme == "dark" else "Switch to Dark Theme")
         self.molecules_page.set_theme(self._theme)
+        self.guide_page.set_theme(self._theme)
 
     def toggle_theme(self) -> None:
         self.apply_theme("light" if self._theme == "dark" else "dark")
@@ -235,6 +243,10 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
                 self.molecules_page.reload_molecules()
             elif index == 4:
                 self.results_page.refresh()
+
+    def _open_settings_group(self, group_name: str) -> None:
+        self.switch_page(2)
+        self.settings_page.editor.select_group(group_name)
 
     def _sync_all_pages(self) -> None:
         self._proj_chip.setText(f"Project: {self._project_dir.name}")

@@ -14,6 +14,7 @@ from .. import discover
 from .. import molecules as M
 from .. import params as P
 from .. import provenance, qvf_export, report
+from .guide_page import GuidePage
 from .param_editor import ParamEditorWidget
 from .widgets import DropZoneFrame, FigureLightboxDialog, MetricCard, MoleculeCard
 
@@ -166,6 +167,7 @@ class DashboardPage(QtWidgets.QWidget):
             (f"2. Configure Parameters ({len(P.ALL_PARAMS)})", 2, False),
             ("3. Launch ORCA Pipeline", 3, True),
             ("4. Browse Figures && Reports", 4, False),
+            ("5. Guide && DFT Primer", 6, False),
         ):
             btn = QtWidgets.QPushButton(label)
             if primary:
@@ -1243,6 +1245,7 @@ class DoctorPage(QtWidgets.QWidget):
 __all__ = [
     "DashboardPage",
     "DoctorPage",
+    "GuidePage",
     "MoleculesPage",
     "ResultsPage",
     "RunPage",

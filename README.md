@@ -139,10 +139,12 @@ dft                    # opens the Desktop GUI (falls back to CLI on headless se
 dft install-desktop    # optional (Linux): add dftfig app shortcut + icon to your app menu
 ```
 
-Inside the GUI you can switch between **Dark (Calm)** and **Light (Clean)** themes (`Ctrl+T`),
-drag-and-drop ligands or paste SMILES with live 2D RDKit previews, adjust every parameter with
-explanations and cost estimates, run or stop ORCA stages live, zoom rendered figures, verify
-SHA-256 manifests, and export Markdown/Word reports or QVF (.qvf) 3D archives.
+Inside the GUI you can browse the built-in **Guide & DFT Primer** (covering drug-discovery
+applications, workflow steps, `theory.functional`, `theory.dispersion`, and basis sets),
+switch between **Dark (Calm)** and **Light (Clean)** themes (`Ctrl+T`), drag-and-drop ligands or
+paste SMILES with live 2D RDKit previews, adjust every parameter with explanations and cost
+estimates, run or stop ORCA stages live, zoom rendered figures, verify SHA-256 manifests, and
+export Markdown/Word reports or QVF (`.qvf`) 3D archives.
 
 **Structures are the only required input.** Charge and multiplicity come from the formal
 charges in each file, so neutrals, cations and anions run together in one batch. MW, TPSA,

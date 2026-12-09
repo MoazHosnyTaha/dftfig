@@ -536,6 +536,16 @@ class ParamEditorWidget(QtWidgets.QWidget):
         if 0 <= row < self._right_stack.count():
             self._right_stack.setCurrentIndex(row)
 
+    def select_group(self, group_name: str) -> bool:
+        """Clear any active search filter and jump directly to a parameter group by name."""
+        for row, (g, _scroll, _v) in enumerate(self._group_pages):
+            if g.name == group_name:
+                if self._search.text():
+                    self._search.clear()
+                self._group_list.setCurrentRow(row)
+                return True
+        return False
+
     def _on_param_edited(self, key: str, value) -> None:
         sec, name = key.split(".", 1)
         self._cfg.setdefault(sec, {})[name] = value

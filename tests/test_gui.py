@@ -66,7 +66,8 @@ def test_main_window_pages_and_theme_toggle(tmp_path):
     win = DftfigMainWindow(project_dir=proj, theme_name="dark")
     try:
         assert win.theme_name == "dark"
-        for i in range(6):
+        assert win._stack.count() == 7
+        for i in range(7):
             win.switch_page(i)
             assert win._stack.currentIndex() == i
 
@@ -357,3 +358,51 @@ def test_results_page_qvf_export_and_doctor_qvf_check(tmp_path, monkeypatch):
     rc = page._run_qvf_export()
     assert rc == 1
     assert "does not exist yet" in page._verify_box.text()
+
+
+def test_guide_page_sections_theme_and_settings_jump(tmp_path):
+    _qapp()
+    from dftfig.gui.guide_page import GUIDE_TABS, build_guide_html
+    from dftfig.gui.main_window import DftfigMainWindow
+
+    # Pure HTML builder renders all 5 sections cleanly for dark and light themes
+    required_terms = {
+        "mission": ("drug discovery", "HOMO", "LUMO", "Fukui", "CNS MPO"),
+        "workflow": ("Dashboard", "Diagnostics", "Molecules", "Settings", "Run Pipeline", "Results"),
+        "functional": ("theory.functional", "property.functional_sp", "wB97X-D4", "r2SCAN-3c",
+                       "B3LYP D3BJ", "M062X", "revDSD-PBEP86-D4/2021"),
+        "dispersion": ("theory.dispersion", "D3BJ", "D4", "none", "Never Double-Count Dispersion"),
+        "basis": ("theory.basis_opt", "property.basis_sp", "theory.aux_basis", "def2-SVP",
+                  "def2-TZVP", "ma-def2-TZVP", "pcSseg-2", "6-311++G(d,p)"),
+    }
+    for sec_id, _lbl in GUIDE_TABS:
+        dark_html = build_guide_html(sec_id, "dark")
+        light_html = build_guide_html(sec_id, "light")
+        assert "#21293A" in dark_html
+        assert "#FFFFFF" in light_html
+        assert dark_html != light_html
+        for term in required_terms[sec_id]:
+            assert term.lower() in dark_html.lower()
+
+    proj = tmp_path / "guide_proj"
+    proj.mkdir()
+    win = DftfigMainWindow(project_dir=proj, theme_name="dark")
+    try:
+        win.switch_page(6)
+        assert win._stack.currentWidget() is win.guide_page
+        assert win.guide_page._tabs.count() == 5
+
+        assert win.guide_page.select_tab("functional") is True
+        assert win.guide_page.find_in_current("wB97X-D4") is True
+
+        # Jumping directly from GuidePage to Settings parameter groups works cleanly
+        win.guide_page.openSettingsGroupRequested.emit("theory")
+        assert win._stack.currentIndex() == 2
+        assert win.settings_page.editor._group_list.currentRow() == 2
+
+        win.guide_page.openSettingsGroupRequested.emit("property")
+        assert win._stack.currentIndex() == 2
+        assert win.settings_page.editor._group_list.currentRow() == 4
+    finally:
+        win._dirty = False
+        win.close()
