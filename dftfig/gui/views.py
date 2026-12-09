@@ -13,7 +13,7 @@ from .. import config as C
 from .. import discover
 from .. import molecules as M
 from .. import params as P
-from .. import provenance, report
+from .. import provenance, qvf_export, report
 from .param_editor import ParamEditorWidget
 from .widgets import DropZoneFrame, FigureLightboxDialog, MetricCard, MoleculeCard
 
@@ -867,16 +867,26 @@ class ResultsPage(QtWidgets.QWidget):
         btn_md = QtWidgets.QPushButton("Generate Markdown Report")
         btn_md.setProperty("kind", "primary")
         btn_docx = QtWidgets.QPushButton("Generate Word (.docx) Report")
+        self._btn_qvf = QtWidgets.QPushButton("Export QVF Archives (.qvf)")
+        self._btn_qvf.setToolTip(
+            "Export finished ORCA single-point runs, vibrations, cube surfaces, and Fukui indices "
+            "as .qvf archives (requires optional qvf writer)."
+        )
         btn_ver.clicked.connect(self._run_verify)
         btn_md.clicked.connect(lambda: self._run_report("md"))
         btn_docx.clicked.connect(lambda: self._run_report("docx"))
+        self._btn_qvf.clicked.connect(lambda _=False: self._run_qvf_export())
         rbar.addWidget(btn_ver)
         rbar.addWidget(btn_md)
         rbar.addWidget(btn_docx)
+        rbar.addWidget(self._btn_qvf)
         rbar.addStretch(1)
         rl.addLayout(rbar)
 
-        self._verify_box = QtWidgets.QLabel("Click 'Verify Run Manifest' to check file integrity against manifest.json.")
+        self._verify_box = QtWidgets.QLabel(
+            "Click 'Verify Run Manifest' to check file integrity against manifest.json, "
+            "or export reports and QVF (.qvf) 3D archives."
+        )
         self._verify_box.setProperty("role", "guidance")
         self._verify_box.setWordWrap(True)
         rl.addWidget(self._verify_box)
@@ -1061,6 +1071,43 @@ class ResultsPage(QtWidgets.QWidget):
             self._report_view.setMarkdown(out.read_text(encoding="utf-8", errors="replace"))
         elif fmt == "docx":
             QtWidgets.QMessageBox.information(self, "Word Report Written", f"Saved report to:\n{out}")
+
+    def _run_qvf_export(self, outdir: Path | str | None = None) -> int:
+        work = self._work_dir()
+        dest = Path(outdir) if outdir else (work / "qvf")
+        try:
+            qvf_export._writer()
+        except qvf_export.QvfUnavailable as exc:
+            self._verify_box.setText(str(exc))
+            return 2
+
+        if not work.is_dir():
+            self._verify_box.setText(
+                f"QVF export: output directory {work} does not exist yet. Run the DFT pipeline first."
+            )
+            return 1
+
+        try:
+            rc = qvf_export.run(self._effective_cfg(), outdir=str(dest))
+        except Exception as exc:
+            self._verify_box.setText(f"QVF export failed: {exc}")
+            return 1
+
+        if rc == 2:
+            self._verify_box.setText(qvf_export.INSTALL_HINT)
+        elif rc != 0:
+            self._verify_box.setText(
+                f"QVF export: no finished single-point ORCA runs (*_sp.out) could be exported from {work}. "
+                "Run the pipeline through the property single-point stage first."
+            )
+        else:
+            files = sorted(dest.glob("*.qvf")) if dest.is_dir() else []
+            names = ", ".join(p.name for p in files)
+            self._verify_box.setText(
+                f"PASS — Exported {len(files)} QVF archive(s) to {dest}"
+                + (f": {names}" if names else ".")
+            )
+        return rc
 
     def _open_work_dir(self) -> None:
         w = self._work_dir()

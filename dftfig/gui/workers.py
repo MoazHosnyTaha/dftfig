@@ -1,6 +1,7 @@
 """Background QProcess pipeline runner and machine diagnostics worker."""
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import sys
@@ -69,14 +70,18 @@ def gather_machine_info(check_orca_version: bool = True) -> dict:
         ("rich", "Rich", True),
         ("PySide6", "PySide6 (GUI)", True),
         ("docx", "python-docx (.docx reports)", False),
+        ("qvf.writer", "qvf (.qvf 3D archives)", False),
     ]
     pkg_rows: list[dict] = []
     for mod_name, label, required in mods:
         ver = ""
         ok_flag = False
         try:
-            m = __import__(mod_name)
-            ver = str(getattr(m, "__version__", "installed"))
+            m = importlib.import_module(mod_name)
+            ver_val = getattr(m, "__version__", None) or getattr(
+                sys.modules.get(mod_name.split(".")[0]), "__version__", None
+            )
+            ver = str(ver_val) if ver_val else "installed"
             ok_flag = True
         except ImportError:
             pass

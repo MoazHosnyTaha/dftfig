@@ -300,3 +300,60 @@ def test_install_and_uninstall_desktop_entry(tmp_path):
     assert install_desktop_entry(app_dir=apps, icon_dir=icons, uninstall=True) == 0
     assert not desktop.exists()
     assert not icon.exists()
+
+
+def test_results_page_qvf_export_and_doctor_qvf_check(tmp_path, monkeypatch):
+    _qapp()
+    from dftfig import config as C
+    from dftfig import demo, qvf_export
+    from dftfig.gui.views import DoctorPage, ResultsPage
+    from dftfig.gui.workers import gather_machine_info
+
+    info = gather_machine_info(check_orca_version=False)
+    qvf_rows = [p for p in info["packages"] if p["module"] == "qvf.writer"]
+    assert len(qvf_rows) == 1
+    assert qvf_rows[0]["required"] is False
+
+    doc_page = DoctorPage()
+    doc_page.update_info(info)
+    modules_in_table = [
+        doc_page._pkg_table.item(r, 1).text()
+        for r in range(doc_page._pkg_table.rowCount())
+    ]
+    assert "qvf.writer" in modules_in_table
+
+    dest = demo.unpack(tmp_path / "demo_qvf")
+    cfg = C.load(str(dest / "config.yaml"))
+    page = ResultsPage()
+    page.set_context(cfg, Path(dest))
+    assert hasattr(page, "_btn_qvf")
+
+    # Missing qvf.writer path shows install hint inline
+    def _missing_writer():
+        raise qvf_export.QvfUnavailable(qvf_export.INSTALL_HINT)
+
+    monkeypatch.setattr(qvf_export, "_writer", _missing_writer)
+    page._btn_qvf.click()
+    assert "vibe-qc/qvf" in page._verify_box.text()
+
+    # Successful export path reports generated .qvf file inline
+    monkeypatch.setattr(qvf_export, "_writer", lambda: object())
+
+    def _fake_qvf_run(_cfg, molecule=None, outdir=None):
+        out_path = Path(outdir)
+        out_path.mkdir(parents=True, exist_ok=True)
+        (out_path / "ANIL_water.qvf").write_bytes(b"QVF")
+        return 0
+
+    monkeypatch.setattr(qvf_export, "run", _fake_qvf_run)
+    page._btn_qvf.click()
+    txt = page._verify_box.text()
+    assert "PASS" in txt
+    assert "ANIL_water.qvf" in txt
+
+    # Missing work_dir path reports clean guidance message
+    cfg["execution"]["work_dir"] = str(tmp_path / "missing_runs")
+    page.set_context(cfg, Path(dest))
+    rc = page._run_qvf_export()
+    assert rc == 1
+    assert "does not exist yet" in page._verify_box.text()
