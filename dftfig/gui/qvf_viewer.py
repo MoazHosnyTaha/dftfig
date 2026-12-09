@@ -285,6 +285,93 @@ def _trilinear_sample(grid: VolumeGrid, pts_ang: np.ndarray) -> np.ndarray:
     return (c0 * (1.0 - fz) + c1 * fz).astype(np.float64)
 
 
+def _upsample_volume_linear(arr: np.ndarray, target_max_dim: int) -> tuple[np.ndarray, np.ndarray]:
+    """Separable 3D trilinear upsampling in pure NumPy; returns ``(vol, index_scale_xyz)``."""
+    old_shape = arr.shape
+    cur_max = max(old_shape)
+    if target_max_dim <= cur_max or min(old_shape) < 2:
+        return arr, np.ones(3, dtype=np.float64)
+
+    ratio = float(target_max_dim) / float(cur_max)
+    out = arr.astype(np.float32, copy=False)
+    scales = np.ones(3, dtype=np.float64)
+    for axis in range(3):
+        old_n = old_shape[axis]
+        new_n = max(old_n, int(round(old_n * ratio)))
+        if new_n <= old_n:
+            continue
+        pos = np.linspace(0.0, float(old_n - 1), new_n, dtype=np.float32)
+        i0 = np.clip(np.floor(pos).astype(np.int32), 0, old_n - 2)
+        i1 = i0 + 1
+        bshape = [1, 1, 1]
+        bshape[axis] = new_n
+        t = (pos - i0).reshape(bshape)
+        out = np.take(out, i0, axis=axis) * (1.0 - t) + np.take(out, i1, axis=axis) * t
+        scales[axis] = float(old_n - 1) / float(new_n - 1)
+    return out, scales
+
+
+def _taubin_smooth_and_normals(
+    tris_ang: np.ndarray,
+    n_iters: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Apply shrink-free Taubin (lambda/mu) mesh fairing and compute smooth vertex-averaged normals."""
+    if len(tris_ang) == 0:
+        return tris_ang, np.zeros((0, 3), dtype=np.float32)
+
+    verts = tris_ang.reshape(-1, 3)
+    quant = np.round(verts * 10000.0).astype(np.int64)
+    _, uniq_idx, inv = np.unique(quant, axis=0, return_index=True, return_inverse=True)
+    u_verts = verts[uniq_idx].astype(np.float64)
+    faces = inv.reshape(-1, 3)
+    n_u = len(u_verts)
+
+    if n_iters > 0 and n_u > 3:
+        src = np.concatenate([faces[:, 0], faces[:, 1], faces[:, 1], faces[:, 2], faces[:, 2], faces[:, 0]])
+        dst = np.concatenate([faces[:, 1], faces[:, 0], faces[:, 2], faces[:, 1], faces[:, 0], faces[:, 2]])
+        deg = np.bincount(src, minlength=n_u).astype(np.float64)
+        has_nb = (deg > 0)[:, None]
+        inv_deg = np.where(deg > 0, 1.0 / np.maximum(deg, 1.0), 0.0)[:, None]
+
+        for _ in range(n_iters):
+            for w_step in (0.50, -0.53):
+                dv = u_verts[dst]
+                avg = np.column_stack(
+                    [
+                        np.bincount(src, weights=dv[:, 0], minlength=n_u),
+                        np.bincount(src, weights=dv[:, 1], minlength=n_u),
+                        np.bincount(src, weights=dv[:, 2], minlength=n_u),
+                    ]
+                ) * inv_deg
+                u_verts = u_verts + w_step * np.where(has_nb, avg - u_verts, 0.0)
+
+    smoothed = u_verts[faces].astype(np.float32)
+    e1 = smoothed[:, 1, :] - smoothed[:, 0, :]
+    e2 = smoothed[:, 2, :] - smoothed[:, 0, :]
+    face_n = np.cross(e1, e2).astype(np.float64)
+
+    # Accumulate area-weighted face normals onto welded vertices for smooth Phong-like shading
+    corner_idx = faces.reshape(-1)
+    fn_rep = np.repeat(face_n, 3, axis=0)
+    v_normals = np.column_stack(
+        [
+            np.bincount(corner_idx, weights=fn_rep[:, 0], minlength=n_u),
+            np.bincount(corner_idx, weights=fn_rep[:, 1], minlength=n_u),
+            np.bincount(corner_idx, weights=fn_rep[:, 2], minlength=n_u),
+        ]
+    )
+    vn_len = np.linalg.norm(v_normals, axis=1, keepdims=True)
+    v_normals = v_normals / np.maximum(vn_len, 1e-8)
+
+    tri_n = v_normals[faces].mean(axis=1)
+    tn_len = np.linalg.norm(tri_n, axis=1, keepdims=True)
+    fn_unit = face_n / np.maximum(np.linalg.norm(face_n, axis=1, keepdims=True), 1e-8)
+    tri_n = np.where(tn_len > 1e-6, tri_n / np.maximum(tn_len, 1e-8), fn_unit)
+    flip = np.sum(tri_n * fn_unit, axis=1, keepdims=True) < 0.0
+    tri_n = np.where(flip, -tri_n, tri_n)
+    return smoothed, tri_n.astype(np.float32)
+
+
 def extract_isosurface(
     grid: VolumeGrid,
     iso: float,
@@ -292,17 +379,31 @@ def extract_isosurface(
     *,
     color_grid: VolumeGrid | None = None,
     opacity: float = 0.55,
-    max_dim: int = 34,
+    smoothness: int = 75,
+    max_dim: int | None = None,
 ) -> SurfaceMesh | None:
     """Extract an oriented Marching-Tetrahedra triangle mesh for ``grid.data == iso``."""
     arr = grid.data
     if arr.ndim != 3 or min(arr.shape) < 2:
         return None
-    stride = max(1, int(math.ceil(max(arr.shape) / float(max_dim))))
-    vol = arr[::stride, ::stride, ::stride]
-    if min(vol.shape) < 2:
-        vol = arr
-        stride = 1
+
+    s = int(np.clip(smoothness, 0, 100))
+    if max_dim is not None:
+        eff_max_dim = max(4, int(max_dim))
+    elif s <= 80:
+        eff_max_dim = int(round(32 + (s / 80.0) * 32))
+    else:
+        eff_max_dim = int(round(64 + ((s - 80) / 20.0) * 12))
+
+    if s > 80 and max_dim is None and max(arr.shape) < eff_max_dim:
+        vol, axis_scales = _upsample_volume_linear(arr, eff_max_dim)
+    else:
+        stride = max(1, int(math.ceil(max(arr.shape) / float(eff_max_dim))))
+        vol = arr[::stride, ::stride, ::stride]
+        if min(vol.shape) < 2:
+            vol = arr
+            stride = 1
+        axis_scales = np.full(3, float(stride), dtype=np.float64)
 
     c_vals = np.stack(
         [
@@ -356,14 +457,18 @@ def extract_isosurface(
     if not tris_grid:
         return None
 
-    mesh_grid = np.concatenate(tris_grid, axis=0).astype(np.float64) * float(stride)
+    mesh_grid = np.concatenate(tris_grid, axis=0).astype(np.float64) * axis_scales[None, None, :]
     tris_ang = (grid.origin_ang[None, None, :] + mesh_grid @ grid.voxel_vecs_ang).astype(np.float32)
 
-    e1 = tris_ang[:, 1, :] - tris_ang[:, 0, :]
-    e2 = tris_ang[:, 2, :] - tris_ang[:, 0, :]
-    normals = np.cross(e1, e2)
-    nlen = np.linalg.norm(normals, axis=1, keepdims=True)
-    normals = normals / np.maximum(nlen, 1e-8)
+    if s > 0:
+        n_iters = max(1, int(round((s / 100.0) * 14)))
+        tris_ang, normals = _taubin_smooth_and_normals(tris_ang, n_iters)
+    else:
+        e1 = tris_ang[:, 1, :] - tris_ang[:, 0, :]
+        e2 = tris_ang[:, 2, :] - tris_ang[:, 0, :]
+        normals = np.cross(e1, e2)
+        nlen = np.linalg.norm(normals, axis=1, keepdims=True)
+        normals = (normals / np.maximum(nlen, 1e-8)).astype(np.float32)
 
     scalar_range: tuple[float, float] | None = None
     scalar_name = ""
@@ -470,6 +575,7 @@ class QvfCanvas3D(QtWidgets.QWidget):
         self._color_mode = "cpk"          # cpk | <atom_property>
         self._show_labels = False
         self._meshes: list[SurfaceMesh] = []
+        self._drag_meshes: list[SurfaceMesh] = []
         self._mode_idx = -1
         self._show_vectors = False
         self._vib_amp = 0.45
@@ -488,6 +594,7 @@ class QvfCanvas3D(QtWidgets.QWidget):
     def set_data(self, data: QvfData | None) -> None:
         self._data = data
         self._meshes = []
+        self._drag_meshes = []
         self._mode_idx = -1
         self._vib_phase = 0.0
         self._selected = []
@@ -527,8 +634,13 @@ class QvfCanvas3D(QtWidgets.QWidget):
         self._show_labels = show
         self.update()
 
-    def set_meshes(self, meshes: list[SurfaceMesh]) -> None:
+    def set_meshes(
+        self,
+        meshes: list[SurfaceMesh],
+        drag_meshes: list[SurfaceMesh] | None = None,
+    ) -> None:
         self._meshes = list(meshes)
+        self._drag_meshes = list(drag_meshes) if drag_meshes is not None else []
         self.update()
 
     def set_vibration(self, mode_idx: int, show_vectors: bool, amplitude: float) -> None:
@@ -642,7 +754,12 @@ class QvfCanvas3D(QtWidgets.QWidget):
         light_dir = np.array([0.45, 0.65, 0.61], dtype=np.float64)
         light_dir /= np.linalg.norm(light_dir)
         w, h = max(self.width(), 1), max(self.height(), 1)
-        for mesh in self._meshes:
+        active_meshes = (
+            self._drag_meshes
+            if (self._drag_btn is not None and self._drag_meshes)
+            else self._meshes
+        )
+        for mesh in active_meshes:
             if mesh.scalar_range is not None:
                 surf_legend = (mesh.scalar_name, mesh.scalar_range[0], mesh.scalar_range[1])
             flat = mesh.tris.reshape(-1, 3)
@@ -650,15 +767,21 @@ class QvfCanvas3D(QtWidgets.QWidget):
             sx = w * 0.5 + self._pan[0] + rel_tri[:, 0] * scale
             sy = h * 0.5 + self._pan[1] - rel_tri[:, 1] * scale
             sz = rel_tri[:, 2]
-            tri_xy = np.column_stack([sx, sy]).reshape(-1, 3, 2)
+            tri_xy = np.round(np.column_stack([sx, sy])).astype(np.int32).reshape(-1, 3, 2)
             tri_z = sz.reshape(-1, 3).mean(axis=1)
             n_rot = mesh.normals @ self._rot.T
             lambert = np.abs(n_rot @ light_dir)
-            shade = np.clip(0.38 + 0.62 * lambert, 0.25, 1.0)
+            shade = np.clip(0.36 + 0.58 * lambert, 0.25, 1.0)
+            spec = (lambert ** 12) * 26.0
+            rgb_all = np.clip(
+                mesh.colors.astype(np.float64) * shade[:, None] + spec[:, None],
+                0.0,
+                255.0,
+            ).astype(np.int32)
             alpha = int(np.clip(mesh.opacity * 255.0, 20, 235))
             for k in range(len(tri_xy)):
-                rgb = np.clip(mesh.colors[k] * shade[k], 0, 255).astype(np.int32)
-                col = QtGui.QColor(int(rgb[0]), int(rgb[1]), int(rgb[2]), alpha)
+                r_c, g_c, b_c = int(rgb_all[k, 0]), int(rgb_all[k, 1]), int(rgb_all[k, 2])
+                col = QtGui.QColor(r_c, g_c, b_c, alpha)
                 items.append((float(tri_z[k]), "tri", (tri_xy[k], col)))
 
         items.sort(key=lambda it: it[0])
@@ -666,7 +789,12 @@ class QvfCanvas3D(QtWidgets.QWidget):
         bond_width = max(2.2, 0.14 * scale) if self._rep_mode == "ball_stick" else max(3.5, 0.22 * scale)
         dark_bg = self._theme == "dark"
 
+        aa_on = True
         for _z, kind, payload in items:
+            want_aa = kind != "tri"
+            if want_aa != aa_on:
+                painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, want_aa)
+                aa_on = want_aa
             if kind == "bond":
                 i, j, order = payload  # type: ignore[misc]
                 p1 = QtCore.QPointF(float(pts_2d[i, 0]), float(pts_2d[i, 1]))
@@ -723,10 +851,18 @@ class QvfCanvas3D(QtWidgets.QWidget):
                 painter.drawEllipse(p2, 3.0, 3.0)
             elif kind == "tri":
                 pts, col = payload  # type: ignore[misc]
-                poly = QtGui.QPolygonF([QtCore.QPointF(float(x), float(y)) for x, y in pts])
                 painter.setPen(QtCore.Qt.PenStyle.NoPen)
                 painter.setBrush(col)
-                painter.drawPolygon(poly)
+                painter.drawPolygon(
+                    [
+                        QtCore.QPoint(int(pts[0, 0]), int(pts[0, 1])),
+                        QtCore.QPoint(int(pts[1, 0]), int(pts[1, 1])),
+                        QtCore.QPoint(int(pts[2, 0]), int(pts[2, 1])),
+                    ]
+                )
+
+        if not aa_on:
+            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
 
         # HUD overlay: title + controls hint + colorbar legend
         painter.setPen(QtGui.QColor(pal["text"]))
@@ -808,6 +944,7 @@ class QvfCanvas3D(QtWidgets.QWidget):
 
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
         moved = (event.position() - self._press_pos).manhattanLength()
+        was_dragging = self._drag_btn is not None
         self._drag_btn = None
         if moved < 4.0 and event.button() == QtCore.Qt.MouseButton.LeftButton and self._data is not None:
             px, py = float(event.position().x()), float(event.position().y())
@@ -827,6 +964,8 @@ class QvfCanvas3D(QtWidgets.QWidget):
             else:
                 self._selected = []
                 self.atomPicked.emit("")
+            self.update()
+        elif was_dragging:
             self.update()
 
     def _emit_selection(self) -> None:
@@ -866,7 +1005,7 @@ class QvfViewerWidget(QtWidgets.QWidget):
         super().__init__(parent)
         self._theme = "light" if theme_name == "light" else "dark"
         self._data: QvfData | None = None
-        self._mesh_cache: dict[tuple[str, float, float], list[SurfaceMesh]] = {}
+        self._mesh_cache: dict[tuple[str, float, float, int], list[SurfaceMesh]] = {}
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._on_anim_tick)
@@ -944,13 +1083,13 @@ class QvfViewerWidget(QtWidgets.QWidget):
         sl.addWidget(self._sec_lbl("3D Quantum Surface"))
         self._surf_combo = QtWidgets.QComboBox()
         self._surf_combo.addItem("None (Structure Only)", "none")
-        self._surf_combo.currentIndexChanged.connect(self._rebuild_surface)
+        self._surf_combo.currentIndexChanged.connect(self._on_surface_type_changed)
         sl.addWidget(self._surf_combo)
 
         iso_row = QtWidgets.QHBoxLayout()
         self._iso_lbl = QtWidgets.QLabel("Isovalue: 0.030")
         self._iso_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self._iso_slider.setRange(2, 120)
+        self._iso_slider.setRange(1, 120)
         self._iso_slider.setValue(30)
         self._iso_slider.valueChanged.connect(self._on_surface_sliders)
         iso_row.addWidget(self._iso_lbl)
@@ -966,6 +1105,20 @@ class QvfViewerWidget(QtWidgets.QWidget):
         op_row.addWidget(self._op_lbl)
         op_row.addWidget(self._op_slider, 1)
         sl.addLayout(op_row)
+
+        sm_row = QtWidgets.QHBoxLayout()
+        self._smooth_lbl = QtWidgets.QLabel("Smoothness: 75%")
+        self._smooth_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self._smooth_slider.setRange(0, 100)
+        self._smooth_slider.setValue(75)
+        self._smooth_slider.setToolTip(
+            "Control surface mesh resolution and volume-preserving Taubin smoothing "
+            "(0% = raw grid facets, 75% = smooth recommended default, 100% = ultra-smooth upsampled mesh)."
+        )
+        self._smooth_slider.valueChanged.connect(self._on_surface_sliders)
+        sm_row.addWidget(self._smooth_lbl)
+        sm_row.addWidget(self._smooth_slider, 1)
+        sl.addLayout(sm_row)
 
         # Vibrational modes
         sl.addWidget(self._sec_lbl("Harmonic Vibrations"))
@@ -1131,6 +1284,7 @@ class QvfViewerWidget(QtWidgets.QWidget):
         self._info_box.setText("\n".join(lines))
         self._atom_box.setText("Click any atom on the 3D canvas to inspect charges/Fukui.")
 
+        self._sync_default_isovalue()
         self._rebuild_surface()
         return True
 
@@ -1155,12 +1309,72 @@ class QvfViewerWidget(QtWidgets.QWidget):
         if p:
             self.load_archive(Path(p))
 
+    def _sync_default_isovalue(self) -> None:
+        spec = str(self._surf_combo.currentData() or "none")
+        if spec.startswith(("mep|", "dens|")):
+            target = 6   # 0.006 a.u. smooth electron-density envelope
+        elif spec.startswith("orb|"):
+            target = 30  # 0.030 a.u. standard frontier-orbital lobe
+        else:
+            return
+        self._iso_slider.blockSignals(True)
+        self._iso_slider.setValue(target)
+        self._iso_slider.blockSignals(False)
+        self._iso_lbl.setText(f"Isovalue: {target / 1000.0:.3f}")
+
+    def _on_surface_type_changed(self) -> None:
+        self._sync_default_isovalue()
+        self._rebuild_surface()
+
     def _on_surface_sliders(self) -> None:
         iso = self._iso_slider.value() / 1000.0
         op = self._op_slider.value()
+        sm = self._smooth_slider.value()
         self._iso_lbl.setText(f"Isovalue: {iso:.3f}")
         self._op_lbl.setText(f"Opacity: {op}%")
+        self._smooth_lbl.setText(f"Smoothness: {sm}%")
         self._rebuild_surface()
+
+    def _build_meshes_for(self, spec: str, iso: float, opacity: float, smoothness: int) -> list[SurfaceMesh]:
+        assert self._data is not None
+        cache_key = (spec, round(iso, 4), round(opacity, 2), int(smoothness))
+        if cache_key in self._mesh_cache:
+            return self._mesh_cache[cache_key]
+
+        meshes: list[SurfaceMesh] = []
+        parts = spec.split("|")
+        kind = parts[0]
+        if kind == "orb":
+            grid = self._data.volumes.get(parts[1])
+            if grid is not None:
+                m_pos = extract_isosurface(grid, iso, (56, 189, 248), opacity=opacity, smoothness=smoothness)
+                neg_grid = VolumeGrid(
+                    grid.section_id, grid.kind, grid.label,
+                    grid.origin_ang, grid.voxel_vecs_ang, -grid.data,
+                )
+                m_neg = extract_isosurface(neg_grid, iso, (248, 113, 113), opacity=opacity, smoothness=smoothness)
+                for m in (m_pos, m_neg):
+                    if m is not None:
+                        meshes.append(m)
+        elif kind == "dens":
+            grid = self._data.volumes.get(parts[1])
+            if grid is not None:
+                m = extract_isosurface(grid, iso, (79, 209, 197), opacity=opacity, smoothness=smoothness)
+                if m is not None:
+                    meshes.append(m)
+        elif kind == "mep":
+            d_grid = self._data.volumes.get(parts[1])
+            p_grid = self._data.volumes.get(parts[2])
+            if d_grid is not None and p_grid is not None:
+                m = extract_isosurface(
+                    d_grid, iso, (220, 220, 220),
+                    color_grid=p_grid, opacity=opacity, smoothness=smoothness,
+                )
+                if m is not None:
+                    meshes.append(m)
+
+        self._mesh_cache[cache_key] = meshes
+        return meshes
 
     def _rebuild_surface(self) -> None:
         if self._data is None:
@@ -1173,45 +1387,15 @@ class QvfViewerWidget(QtWidgets.QWidget):
 
         iso = self._iso_slider.value() / 1000.0
         opacity = self._op_slider.value() / 100.0
-        cache_key = (spec, round(iso, 4), round(opacity, 2))
-        if cache_key in self._mesh_cache:
-            self.canvas.set_meshes(self._mesh_cache[cache_key])
-            return
-
-        meshes: list[SurfaceMesh] = []
-        parts = spec.split("|")
-        kind = parts[0]
-        if kind == "orb":
-            grid = self._data.volumes.get(parts[1])
-            if grid is not None:
-                m_pos = extract_isosurface(grid, iso, (56, 189, 248), opacity=opacity)
-                neg_grid = VolumeGrid(
-                    grid.section_id, grid.kind, grid.label,
-                    grid.origin_ang, grid.voxel_vecs_ang, -grid.data,
-                )
-                m_neg = extract_isosurface(neg_grid, iso, (248, 113, 113), opacity=opacity)
-                for m in (m_pos, m_neg):
-                    if m is not None:
-                        meshes.append(m)
-        elif kind == "dens":
-            grid = self._data.volumes.get(parts[1])
-            if grid is not None:
-                m = extract_isosurface(grid, min(iso, 0.02), (79, 209, 197), opacity=opacity)
-                if m is not None:
-                    meshes.append(m)
-        elif kind == "mep":
-            d_grid = self._data.volumes.get(parts[1])
-            p_grid = self._data.volumes.get(parts[2])
-            if d_grid is not None and p_grid is not None:
-                m = extract_isosurface(
-                    d_grid, min(iso, 0.008), (220, 220, 220),
-                    color_grid=p_grid, opacity=opacity,
-                )
-                if m is not None:
-                    meshes.append(m)
-
-        self._mesh_cache[cache_key] = meshes
-        self.canvas.set_meshes(meshes)
+        smoothness = self._smooth_slider.value()
+        meshes = self._build_meshes_for(spec, iso, opacity, smoothness)
+        total_tris = sum(len(m.tris) for m in meshes)
+        drag_meshes = (
+            self._build_meshes_for(spec, iso, opacity, 20)
+            if (total_tris > 4500 and smoothness > 25)
+            else None
+        )
+        self.canvas.set_meshes(meshes, drag_meshes)
 
     def _on_mode_changed(self) -> None:
         idx = int(self._mode_combo.currentData() if self._mode_combo.currentData() is not None else -1)

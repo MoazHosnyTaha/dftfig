@@ -661,3 +661,44 @@ def test_qvf_3d_viewer_loads_archive_surfaces_vibrations_and_auto_opens(tmp_path
     pix = page.qvf_viewer.canvas.grab()
     assert not pix.isNull() and pix.width() >= 460
     page.qvf_viewer.stop_animation()
+
+
+def test_qvf_surface_smoothness_control_and_taubin_fairing(tmp_path):
+    _qapp()
+    import numpy as np
+
+    from dftfig.gui.qvf_viewer import QvfViewerWidget, extract_isosurface, load_qvf_archive
+
+    qvf_file = tmp_path / "H2O_water.qvf"
+    _write_test_qvf_archive(qvf_file)
+    data = load_qvf_archive(qvf_file)
+    dens_grid = data.volumes["volume.density:Electron density"]
+
+    m_raw = extract_isosurface(dens_grid, 0.25, smoothness=0)
+    m_smooth = extract_isosurface(dens_grid, 0.25, smoothness=75)
+    m_ultra = extract_isosurface(dens_grid, 0.25, smoothness=100)
+    assert m_raw is not None and m_smooth is not None and m_ultra is not None
+    assert np.isfinite(m_smooth.tris).all() and np.isfinite(m_smooth.normals).all()
+    assert np.isfinite(m_ultra.tris).all() and np.isfinite(m_ultra.normals).all()
+
+    # 81..100% Ultra smoothness trilinearly upsamples the 12^3 grid for finer curved surfaces
+    assert len(m_ultra.tris) > len(m_raw.tris)
+
+    # On a spherical Gaussian density centered at 0, Taubin fairing reduces radial roughness
+    # while preserving the physical mean radius (shrink-free)
+    r_raw = np.linalg.norm(m_raw.tris.reshape(-1, 3), axis=1)
+    r_smooth = np.linalg.norm(m_smooth.tris.reshape(-1, 3), axis=1)
+    assert r_smooth.std() < r_raw.std()
+    assert abs(float(r_smooth.mean()) - float(r_raw.mean())) < 0.06
+
+    viewer = QvfViewerWidget(theme_name="dark")
+    assert viewer._smooth_slider.value() == 75
+    assert viewer.load_archive(qvf_file) is True
+
+    viewer._smooth_slider.setValue(0)
+    assert viewer._smooth_lbl.text() == "Smoothness: 0%"
+    viewer._smooth_slider.setValue(95)
+    assert viewer._smooth_lbl.text() == "Smoothness: 95%"
+    pix = viewer.canvas.grab()
+    assert not pix.isNull()
+    viewer.stop_animation()
