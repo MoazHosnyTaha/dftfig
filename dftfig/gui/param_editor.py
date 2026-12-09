@@ -1,4 +1,4 @@
-"""Full 125-parameter interactive editor backed directly by dftfig.params and dftfig.wizard."""
+"""Full parameter interactive editor backed directly by dftfig.params and dftfig.wizard."""
 from __future__ import annotations
 
 import copy
@@ -408,7 +408,7 @@ class ParamCard(QtWidgets.QFrame):
 
 
 class ParamEditorWidget(QtWidgets.QWidget):
-    """Master-detail interactive editor over all 13 groups and 125 parameters."""
+    """Master-detail interactive editor over all parameter groups and entries."""
 
     configChanged = QtCore.Signal(dict)
     saveRequested = QtCore.Signal()
@@ -431,7 +431,9 @@ class ParamEditorWidget(QtWidgets.QWidget):
         tb.setSpacing(8)
 
         self._search = QtWidgets.QLineEdit()
-        self._search.setPlaceholderText("Search all 125 parameters (e.g. functional, solvation, fukui, dpi)...")
+        self._search.setPlaceholderText(
+            f"Search all {len(P.ALL_PARAMS)} parameters (e.g. functional, solvation, fukui, dpi)..."
+        )
         self._search.textChanged.connect(self._apply_filters)
         tb.addWidget(self._search, 1)
 

@@ -138,9 +138,9 @@ def repair(cfg: dict) -> list[str]:
         set_("figures", "mlp_palette", "rwb",
              "palette 'paper' renamed to 'rwb'")
 
+    from . import orca_io
     func = str(cfg["theory"]["functional"])
-    if cfg["theory"]["dispersion"] != "none" and (
-            "D3BJ" in func or "D4" in func or "3c" in func):
+    if cfg["theory"]["dispersion"] != "none" and orca_io.carries_dispersion(func):
         set_("theory", "dispersion", "none",
              f"{func} already includes dispersion; adding it twice is an error")
 
@@ -247,9 +247,10 @@ def validate(cfg: dict) -> None:
             "solvation.model = 'none' but solvents other than 'gas' are requested. "
             "Either pick CPCM/SMD or set solvents to ['gas']."
         )
+    from . import orca_io
     func = str(cfg["theory"]["functional"])
     disp = cfg["theory"]["dispersion"]
-    if disp != "none" and ("D3BJ" in func or "D4" in func or "3c" in func):
+    if disp != "none" and orca_io.carries_dispersion(func):
         errs.append(
             f"theory.functional = {func!r} already contains a dispersion correction and "
             f"theory.dispersion = {disp!r} would add a second one. Set dispersion to 'none'."

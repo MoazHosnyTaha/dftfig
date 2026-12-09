@@ -21,6 +21,7 @@ from dftfig import (
     molecules,
     orca_io,
     params,
+    parsers,
     pka,
     pka_pkasso,
     properties,
@@ -341,3 +342,93 @@ def test_no_legacy_paper_preset_or_reference_set():
     cfg["molecules"]["definitions"] = {"ETOH": "CCO"}
     cfg["execution"]["nprocs"] = 1
     config.validate(cfg)
+
+
+def test_expanded_solvents_double_hybrids_and_dispersion_rules(tmp_path):
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    spec = SimpleNamespace(
+        name="MOL", charge=0, multiplicity=1, homo_index=lambda: 0, ion=lambda d: (-d, 2)
+    )
+
+    # All 18 solvents generate valid CPCM and SMD inputs without KeyError
+    all_solvs = [c.value for c in params.ALL_PARAMS["solvation.solvents"].choices]
+    assert len(all_solvs) == 18
+    for solv in all_solvs:
+        cfg["solvation"]["model"] = "CPCM"
+        kw_cpcm = orca_io.keyword_line(cfg, "opt", solv)
+        if solv != "gas":
+            assert f"CPCM({orca_io.SOLVENT_NAME[solv]})" in kw_cpcm
+        cfg["solvation"]["model"] = "SMD"
+        blocks_smd = "\n".join(orca_io._blocks(cfg, "opt", solv, spec))
+        if solv == "octanol":
+            assert 'SMDsolvent "1-Octanol"' in blocks_smd
+        elif solv == "dcm":
+            assert 'SMDsolvent "Dichloromethane"' in blocks_smd
+        elif solv == "hexane":
+            assert 'SMDsolvent "n-Hexane"' in blocks_smd
+        elif solv == "dioxane":
+            assert 'SMDsolvent "1,4-Dioxane"' in blocks_smd
+
+    # Dispersion-carrying variants recognised properly
+    for fn in ("wB97X-D3", "wB97X-V", "wB97M-V", "B97-3c", "PBEh-3c", "HF-3c"):
+        assert orca_io.carries_dispersion(fn) is True
+    for fn in ("B3LYP", "LC-BLYP", "M062X"):
+        assert orca_io.carries_dispersion(fn) is False
+
+    # Double hybrids append AutoAux automatically
+    for dh in ("B2PLYP D3BJ", "revDSD-PBEP86-D4/2021", "wB97X-2"):
+        cfg["property"]["functional_sp"] = dh
+        sp_kw = orca_io.keyword_line(cfg, "sp", "water")
+        assert "AutoAux" in sp_kw
+
+
+def test_population_schemes_qrrho_and_tddft_options(tmp_path):
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["cubes"]["enabled"] = False
+    spec = SimpleNamespace(
+        name="MOL", charge=0, multiplicity=1, homo_index=lambda: 0, ion=lambda d: (-d, 2)
+    )
+
+    for scheme in ("MBIS", "CHELPG", "RESP"):
+        cfg["property"]["population"] = scheme
+        assert f" {scheme}" in orca_io.keyword_line(cfg, "sp", "water")
+        blk = "\n".join(orca_io._blocks(cfg, "sp", "water", spec))
+        assert f"Print[P_{scheme}]" not in blk
+
+    mbis_out = """
+------------------
+MBIS ANALYSIS
+------------------
+
+  ATOM     CHARGE    POPULATION     SPIN
+   0 O   -0.870118    8.870118    0.000000
+   1 H    0.435061    0.564939    0.000000
+   2 H    0.435061    0.564939    0.000000
+"""
+    assert parsers.populations(mbis_out, "MBIS") == {0: -0.870118, 1: 0.435061, 2: 0.435061}
+
+    chelpg_out = """
+CHELPG Charges
+--------------------------------
+  0   O   :      -0.771878
+  1   H   :       0.385537
+  2   H   :       0.386341
+--------------------------------
+Total charge:     0.000000
+"""
+    assert parsers.populations(chelpg_out, "CHELPG") == {0: -0.771878, 1: 0.385537, 2: 0.386341}
+
+    resp_out = chelpg_out.replace("CHELPG", "RESP")
+    assert parsers.populations(resp_out, "RESP") == {0: -0.771878, 1: 0.385537, 2: 0.386341}
+
+    cfg["theory"]["quasi_rrho"] = False
+    freq_blk = "\n".join(orca_io._blocks(cfg, "opt", "water", spec))
+    assert "QuasiRRHO false" in freq_blk
+
+    cfg["uvvis"]["triplets"] = True
+    cfg["uvvis"]["solvent_eq"] = "eq"
+    uv_blk = "\n".join(orca_io._blocks(cfg, "uv", "water", spec))
+    assert "triplets true" in uv_blk
+    assert "cpcmeq true" in uv_blk

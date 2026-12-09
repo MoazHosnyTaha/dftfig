@@ -143,6 +143,9 @@ _POP_HEADERS = {
     "Hirshfeld": "HIRSHFELD ANALYSIS",
     "Mulliken": "MULLIKEN ATOMIC CHARGES",
     "Loewdin": "LOEWDIN ATOMIC CHARGES",
+    "MBIS": "MBIS ANALYSIS",
+    "CHELPG": "CHELPG Charges",
+    "RESP": "RESP Charges",
 }
 
 
@@ -162,13 +165,25 @@ def populations(src, scheme: str = "Hirshfeld") -> dict[int, float]:
                 charges[int(m.group(1))] = float(m.group(3))
             elif charges and line.strip().startswith("-"):
                 break
+    elif scheme == "MBIS":
+        # "   0 O   -0.870118    8.870118    0.000000"
+        for line in block.splitlines():
+            m = re.match(
+                r"\s*(\d+)\s+([A-Za-z]{1,2})\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*$",
+                line,
+            )
+            if m:
+                charges[int(m.group(1))] = float(m.group(3))
+            elif charges and (not line.strip() or line.strip().startswith(("-", "TOTAL"))):
+                break
     else:
-        # "   0 O :   -0.319030"
+        # "   0 O :   -0.319030" (Mulliken, Loewdin, CHELPG, RESP)
         for line in block.splitlines():
             m = re.match(r"\s*(\d+)\s+([A-Za-z]{1,2})\s*:\s*(-?\d+\.\d+)", line)
             if m:
                 charges[int(m.group(1))] = float(m.group(3))
-            elif charges and ("Sum of atomic charges" in line or line.strip().startswith("--")):
+            elif charges and ("Sum of atomic charges" in line or "Total charge" in line
+                              or line.strip().startswith("--")):
                 break
     return charges
 

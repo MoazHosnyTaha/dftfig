@@ -81,13 +81,13 @@ def test_main_window_pages_and_theme_toggle(tmp_path):
         win.close()
 
 
-def test_param_editor_has_all_125_params_and_live_gating():
+def test_param_editor_has_all_params_and_live_gating():
     _qapp()
     from dftfig.gui.param_editor import ParamEditorWidget
 
     cfg = P.defaults()
     editor = ParamEditorWidget(cfg)
-    assert len(editor._cards) == len(P.ALL_PARAMS) == 125
+    assert len(editor._cards) == len(P.ALL_PARAMS) == 128
 
     # Test updating all 8 parameter kinds cleanly
     editor._cards["theory.functional"].set_value("wB97X-D4")

@@ -12,6 +12,7 @@ from .. import cli as CLI
 from .. import config as C
 from .. import discover
 from .. import molecules as M
+from .. import params as P
 from .. import provenance, report
 from .param_editor import ParamEditorWidget
 from .widgets import DropZoneFrame, FigureLightboxDialog, MetricCard, MoleculeCard
@@ -162,7 +163,7 @@ class DashboardPage(QtWidgets.QWidget):
         al.addWidget(QtWidgets.QLabel("Quick workflow:"))
         for label, page_idx, primary in (
             ("1. Load && Inspect Molecules", 1, False),
-            ("2. Configure Parameters (125)", 2, False),
+            (f"2. Configure Parameters ({len(P.ALL_PARAMS)})", 2, False),
             ("3. Launch ORCA Pipeline", 3, True),
             ("4. Browse Figures && Reports", 4, False),
         ):
@@ -488,7 +489,7 @@ class MoleculesPage(QtWidgets.QWidget):
 
 # ============================================================================== Settings
 class SettingsPage(QtWidgets.QWidget):
-    """Wrapper page hosting the full 125-parameter interactive editor."""
+    """Wrapper page hosting the full interactive parameter editor."""
 
     configChanged = QtCore.Signal(dict)
     saveRequested = QtCore.Signal()
@@ -502,7 +503,8 @@ class SettingsPage(QtWidgets.QWidget):
         title = QtWidgets.QLabel("Pipeline Settings & Parameter Reference")
         title.setProperty("role", "page-title")
         sub = QtWidgets.QLabel(
-            "Every one of the 125 parameters across all 13 stages, with explanations, recommendations, and live gating."
+            f"Every one of the {len(P.ALL_PARAMS)} parameters across all {len(P.GROUPS)} stages, "
+            f"with explanations, recommendations, and live gating."
         )
         sub.setProperty("role", "muted")
         lay.addWidget(title)

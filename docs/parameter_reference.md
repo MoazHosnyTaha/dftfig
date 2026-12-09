@@ -180,12 +180,29 @@ The DFT approximation. Controls accuracy of geometries, orbital energies and eve
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. Reliable general-purpose choice today for geometries, gaps, and non-covalent interaction energies. | `recommended` |
-| `B3LYP` | B3LYP | Classic hybrid functional. Reliable ground-state geometries for organics; has no dispersion of its own (pair with D3BJ or D4). |  |
+| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. Recommended general-purpose choice today for geometries, gaps, and non-covalent interaction energies. | `recommended` |
+| `wB97M-D4` | wB97M-D4 | Range-separated meta-GGA hybrid with D4 dispersion. Top-tier accuracy for conformers, thermochemistry, and reaction energetics. |  |
+| `wB97M-V` | wB97M-V | Range-separated meta-GGA hybrid with VV10 non-local correlation dispersion. |  |
+| `wB97X-D3` | wB97X-D3 | Range-separated hybrid with D3 dispersion. Classic alternative to wB97X-D4. |  |
+| `wB97X-V` | wB97X-V | Range-separated hybrid with VV10 non-local dispersion. |  |
+| `CAM-B3LYP D3BJ` | CAM-B3LYP-D3BJ | Coulomb-attenuated hybrid with D3(BJ). Strong for charge-transfer excitations and UV-Vis. |  |
+| `LC-BLYP` | LC-BLYP | Long-range corrected BLYP (pair with D3BJ/D4 for non-covalent interactions). |  |
 | `B3LYP D3BJ` | B3LYP-D3BJ | B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Strictly better than bare B3LYP for conformational energetics and intramolecular contacts. |  |
+| `B3LYP` | B3LYP | Classic hybrid functional. Reliable ground-state geometries for organics; has no dispersion of its own (pair with D3BJ or D4). |  |
 | `PBE0 D3BJ` | PBE0-D3BJ | Parameter-free hybrid (25% exact exchange) with D3(BJ) dispersion. Often gives cleaner orbital energies and gaps than B3LYP. |  |
 | `M062X` | M06-2X | Meta-hybrid, strong for main-group thermochemistry and non-covalent complexes. Pair with a dense integration grid (DefGrid3). |  |
-| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion baked in. Fast and accurate for geometries - ignores the basis_opt setting. | `fast` |
+| `TPSSh D3BJ` | TPSSh-D3BJ | 10%-exchange meta-hybrid with D3(BJ); widely used for transition-metal and bioinorganic complexes. |  |
+| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and D4 dispersion baked in. Fast and accurate for geometries - ignores the basis_opt setting. | `fast` |
+| `B97-3c` | B97-3c | Very fast GGA composite with its own basis and D3 dispersion. Great for rapid geometry screening. |  |
+| `PBEh-3c` | PBEh-3c | Fast hybrid composite (42% exact exchange) with built-in basis and D3 dispersion. |  |
+| `HF-3c` | HF-3c | Ultrafast minimal-basis Hartree-Fock + 3c corrections for rough pre-screening only. |  |
+| `r2SCAN D4` | r2SCAN-D4 | Modern regularized meta-GGA with D4 dispersion. Fast without exact-exchange cost. |  |
+| `TPSS D3BJ` | TPSS-D3BJ | Non-empirical meta-GGA with D3(BJ); well-behaved for metal-ligand geometries. |  |
+| `BP86 D3BJ` | BP86-D3BJ | Classic GGA functional with D3(BJ) dispersion; fast pre-optimization method. |  |
+| `PBE D3BJ` | PBE-D3BJ | Parameter-free GGA with D3(BJ) dispersion. |  |
+| `B2PLYP D3BJ` | B2PLYP-D3BJ | Double hybrid (DFT + perturbative MP2 correlation) with D3(BJ). Benchmark single points only. |  |
+| `revDSD-PBEP86-D4/2021` | revDSD-PBEP86-D4/2021 | Spin-component-scaled double hybrid with D4; among the highest-accuracy single-point methods. |  |
+| `wB97X-2` | wB97X-2 | Range-separated double hybrid for high-accuracy thermochemistry single points. |  |
 
 ### `theory.basis_opt`
 **Basis set (optimization)** · type `choice` · default `def2-SVP`
@@ -199,10 +216,23 @@ The atomic-orbital basis used for the geometry optimization and frequencies.
 | value | name | what it means | preset |
 |---|---|---|---|
 | `def2-SVP` | def2-SVP | Karlsruhe double-zeta. Modern, well-balanced, pairs cleanly with def2/J for RIJCOSX optimizations before a triple-zeta property step. | `recommended` `fast` |
+| `def2-mSVP` | def2-mSVP | Modified Karlsruhe double-zeta (slightly faster, intermediate between SVP and TZVP). |  |
 | `ma-def2-SVP` | ma-def2-SVP | Minimally augmented def2-SVP: adds diffuse functions cleanly at lower cost than full aug- sets. |  |
-| `def2-TZVP` | def2-TZVP | Triple-zeta. Use when full optimization and thermochemistry require triple-zeta accuracy directly. |  |
+| `def2-TZVP` | def2-TZVP | Karlsruhe triple-zeta. Use when full optimization and thermochemistry require triple-zeta accuracy directly. |  |
+| `ma-def2-TZVP` | ma-def2-TZVP | Minimally augmented triple-zeta for anions or polar non-covalent optimizations. |  |
+| `def2-QZVP` | def2-QZVP | Karlsruhe quadruple-zeta; benchmark reference only (very expensive). |  |
+| `def2-QZVPP` | def2-QZVPP | Karlsruhe quadruple-zeta with double polarization; near basis-set limit. |  |
+| `pcseg-1` | pcseg-1 | Jensen segmented polarization-consistent double-zeta for DFT. |  |
+| `pcseg-2` | pcseg-2 | Jensen segmented polarization-consistent triple-zeta for DFT. |  |
+| `aug-pcseg-2` | aug-pcseg-2 | Diffuse Jensen triple-zeta basis for DFT. |  |
+| `cc-pVDZ` | cc-pVDZ | Dunning correlation-consistent double-zeta basis. |  |
+| `cc-pVTZ` | cc-pVTZ | Dunning correlation-consistent triple-zeta basis. |  |
+| `aug-cc-pVDZ` | aug-cc-pVDZ | Diffuse Dunning double-zeta basis. |  |
 | `6-31+G(d,p)` | 6-31+G(d,p) | Classic Pople split-valence double-zeta with diffuse (+) on heavy atoms and polarization (d,p) on all atoms. |  |
+| `6-31G(d,p)` | 6-31G(d,p) | Pople double-zeta with polarization on heavy atoms and hydrogens, without diffuse shells. |  |
 | `6-31G(d)` | 6-31G(d) | Legacy Pople basis without diffuse functions or hydrogen polarization. |  |
+| `6-311G(d,p)` | 6-311G(d,p) | Pople triple-zeta with (d,p) polarization. |  |
+| `6-311+G(d,p)` | 6-311+G(d,p) | Pople triple-zeta with diffuse functions on heavy atoms. |  |
 
 ### `theory.dispersion`
 **Dispersion correction** · type `choice` · default `none`
@@ -337,6 +367,13 @@ Temperature for the ideal-gas/rigid-rotor/harmonic-oscillator free-energy correc
 
 **How to choose.** 298.15 K for standard-state thermochemistry reporting; set 310.15 K for physiological temperature comparisons.
 
+### `theory.quasi_rrho`  *(advanced)*
+**Quasi-RRHO entropy correction** · type `bool` · default `True`
+
+Uses Grimme's quasi-RRHO damping on low-frequency vibrations in ORCA thermochemistry (ORCA 6 default).
+
+**How to choose.** Keep ON (ORCA 6 default) for flexible organic molecules: pure harmonic RRHO diverges for very small frequencies (<100 cm^-1). Turn OFF only when matching legacy pure-RRHO numbers.
+
 ## Implicit solvation  (`solvation`)
 *The continuum-solvent treatment, applied to every stage.*
 
@@ -365,13 +402,23 @@ One full set of calculations is run per entry. 'gas' adds a vacuum reference.
 | value | name | what it means | preset |
 |---|---|---|---|
 | `water` | Water (eps 78.4) | Aqueous medium (recommended default for medicinal chemistry). | `recommended` `fast` |
+| `dmso` | DMSO (eps 46.7) | Polar aprotic standard NMR / bioassay cosolvent. |  |
 | `methanol` | Methanol (eps 32.6) | Polar protic. |  |
+| `ethanol` | Ethanol (eps 24.9) | Polar protic. |  |
+| `octanol` | 1-Octanol (eps 9.9) | Standard lipophilic membrane/partitioning reference. |  |
 | `chloroform` | Chloroform (eps 4.7) | Low dielectric apolar solvent. |  |
-| `dmso` | DMSO (eps 46.7) | Polar aprotic. |  |
-| `gas` | Gas phase | No continuum. Useful vacuum reference for vertical ionization energies. |  |
-| `acetonitrile` | Acetonitrile (eps 36.6) | Polar aprotic alternative. |  |
+| `dcm` | Dichloromethane (eps 8.9) | Moderate-low dielectric chlorinated solvent. |  |
+| `acetonitrile` | Acetonitrile (eps 36.6) | Polar aprotic. |  |
+| `acetone` | Acetone (eps 20.5) | Polar aprotic. |  |
+| `thf` | THF (eps 7.4) | Ethereal solvent. |  |
+| `diethyl_ether` | Diethyl ether (eps 4.2) | Low-dielectric ether. |  |
+| `pyridine` | Pyridine (eps 13.0) | Basic aromatic solvent. |  |
+| `dioxane` | 1,4-Dioxane (eps 2.2) | Non-polar cyclic ether. |  |
 | `toluene` | Toluene (eps 2.4) | Apolar aromatic. |  |
-| `thf` | THF (eps 7.3) | Ethereal, low dielectric. |  |
+| `benzene` | Benzene (eps 2.3) | Apolar aromatic. |  |
+| `cyclohexane` | Cyclohexane (eps 2.0) | Non-polar alkane. |  |
+| `hexane` | n-Hexane (eps 1.9) | Non-polar alkane. |  |
+| `gas` | Gas phase | No continuum. Useful vacuum reference for vertical ionization energies. |  |
 
 ## Property single point  (`property`)
 *A second, larger-basis calculation on the optimized geometry - the source of all descriptors.*
@@ -397,12 +444,29 @@ The functional for the property single point, independent of the one used for th
 | value | name | what it means | preset |
 |---|---|---|---|
 | `` | Same as the optimization | Reuse theory.functional for the property step. | `recommended` |
-| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. Reliable general-purpose choice today for geometries, gaps, and non-covalent interaction energies. | `recommended` |
-| `B3LYP` | B3LYP | Classic hybrid functional. Reliable ground-state geometries for organics; has no dispersion of its own (pair with D3BJ or D4). |  |
+| `wB97X-D4` | wB97X-D4 | Range-separated hybrid with D4 dispersion. Recommended general-purpose choice today for geometries, gaps, and non-covalent interaction energies. | `recommended` |
+| `wB97M-D4` | wB97M-D4 | Range-separated meta-GGA hybrid with D4 dispersion. Top-tier accuracy for conformers, thermochemistry, and reaction energetics. |  |
+| `wB97M-V` | wB97M-V | Range-separated meta-GGA hybrid with VV10 non-local correlation dispersion. |  |
+| `wB97X-D3` | wB97X-D3 | Range-separated hybrid with D3 dispersion. Classic alternative to wB97X-D4. |  |
+| `wB97X-V` | wB97X-V | Range-separated hybrid with VV10 non-local dispersion. |  |
+| `CAM-B3LYP D3BJ` | CAM-B3LYP-D3BJ | Coulomb-attenuated hybrid with D3(BJ). Strong for charge-transfer excitations and UV-Vis. |  |
+| `LC-BLYP` | LC-BLYP | Long-range corrected BLYP (pair with D3BJ/D4 for non-covalent interactions). |  |
 | `B3LYP D3BJ` | B3LYP-D3BJ | B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Strictly better than bare B3LYP for conformational energetics and intramolecular contacts. |  |
+| `B3LYP` | B3LYP | Classic hybrid functional. Reliable ground-state geometries for organics; has no dispersion of its own (pair with D3BJ or D4). |  |
 | `PBE0 D3BJ` | PBE0-D3BJ | Parameter-free hybrid (25% exact exchange) with D3(BJ) dispersion. Often gives cleaner orbital energies and gaps than B3LYP. |  |
 | `M062X` | M06-2X | Meta-hybrid, strong for main-group thermochemistry and non-covalent complexes. Pair with a dense integration grid (DefGrid3). |  |
-| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion baked in. Fast and accurate for geometries - ignores the basis_opt setting. | `fast` |
+| `TPSSh D3BJ` | TPSSh-D3BJ | 10%-exchange meta-hybrid with D3(BJ); widely used for transition-metal and bioinorganic complexes. |  |
+| `r2SCAN-3c` | r2SCAN-3c | Composite method: meta-GGA with its own fitted triple-zeta basis and D4 dispersion baked in. Fast and accurate for geometries - ignores the basis_opt setting. | `fast` |
+| `B97-3c` | B97-3c | Very fast GGA composite with its own basis and D3 dispersion. Great for rapid geometry screening. |  |
+| `PBEh-3c` | PBEh-3c | Fast hybrid composite (42% exact exchange) with built-in basis and D3 dispersion. |  |
+| `HF-3c` | HF-3c | Ultrafast minimal-basis Hartree-Fock + 3c corrections for rough pre-screening only. |  |
+| `r2SCAN D4` | r2SCAN-D4 | Modern regularized meta-GGA with D4 dispersion. Fast without exact-exchange cost. |  |
+| `TPSS D3BJ` | TPSS-D3BJ | Non-empirical meta-GGA with D3(BJ); well-behaved for metal-ligand geometries. |  |
+| `BP86 D3BJ` | BP86-D3BJ | Classic GGA functional with D3(BJ) dispersion; fast pre-optimization method. |  |
+| `PBE D3BJ` | PBE-D3BJ | Parameter-free GGA with D3(BJ) dispersion. |  |
+| `B2PLYP D3BJ` | B2PLYP-D3BJ | Double hybrid (DFT + perturbative MP2 correlation) with D3(BJ). Benchmark single points only. |  |
+| `revDSD-PBEP86-D4/2021` | revDSD-PBEP86-D4/2021 | Spin-component-scaled double hybrid with D4; among the highest-accuracy single-point methods. |  |
+| `wB97X-2` | wB97X-2 | Range-separated double hybrid for high-accuracy thermochemistry single points. |  |
 
 ### `property.basis_sp`
 **Basis set (property step)** · type `choice` · default `def2-TZVP`
@@ -418,19 +482,34 @@ Basis for the single point that generates orbital energies, populations, cubes a
 | `def2-TZVP` | def2-TZVP | Karlsruhe triple-zeta, no diffuse functions. Bound pi* LUMO with the right nodal pattern, stable orbital energies, well-behaved populations. The right default for an orbital or gap figure. | `recommended` |
 | `ma-def2-TZVP` | ma-def2-TZVP | Minimally augmented: one diffuse shell per atom. Recovers the MEP tail and anion energetics without the continuum-LUMO problem. The compromise choice when one single point has to serve both the MEP and the orbitals. |  |
 | `def2-TZVPD` | def2-TZVPD | Fully diffuse Karlsruhe set. For anions and electron affinities, where the extra diffuse functions describe a state that really is bound. |  |
-| `6-311++G(d,p)` | 6-311++G(d,p) | Pople triple-zeta, diffuse on heavy atoms and hydrogens. Common in the literature. Expect an unbound LUMO for neutral molecules. |  |
+| `def2-QZVP` | def2-QZVP | Karlsruhe quadruple-zeta; near basis-set limit for benchmark single points. |  |
+| `def2-QZVPP` | def2-QZVPP | Karlsruhe quadruple-zeta with double polarization; benchmark single points. |  |
+| `def2-mSVP` | def2-mSVP | Modified Karlsruhe double-zeta. |  |
 | `def2-SVP` | def2-SVP | Double-zeta. Too small for published orbital energies; useful for checking that the pipeline runs. | `fast` |
+| `pcseg-1` | pcseg-1 | Jensen polarization-consistent double-zeta for DFT. |  |
+| `pcseg-2` | pcseg-2 | Jensen polarization-consistent triple-zeta for DFT. |  |
+| `aug-pcseg-2` | aug-pcseg-2 | Diffuse Jensen triple-zeta basis for DFT. |  |
+| `cc-pVDZ` | cc-pVDZ | Dunning correlation-consistent double-zeta. |  |
+| `cc-pVTZ` | cc-pVTZ | Dunning correlation-consistent triple-zeta. |  |
+| `aug-cc-pVDZ` | aug-cc-pVDZ | Diffuse Dunning double-zeta. |  |
+| `aug-cc-pVTZ` | aug-cc-pVTZ | Diffuse Dunning triple-zeta (expect continuum LUMOs on neutrals). |  |
+| `6-311++G(d,p)` | 6-311++G(d,p) | Pople triple-zeta, diffuse on heavy atoms and hydrogens. Common in the literature. Expect an unbound LUMO for neutral molecules. |  |
+| `6-311+G(d,p)` | 6-311+G(d,p) | Pople triple-zeta, diffuse on heavy atoms. |  |
+| `6-311G(d,p)` | 6-311G(d,p) | Pople triple-zeta without diffuse functions. |  |
 
 ### `property.population`
 **Population analysis** · type `choice` · default `Hirshfeld`
 
 The scheme that partitions the total electron density into per-atom charges. These charges are what the condensed Fukui functions are built from.
 
-**How to choose.** Hirshfeld is recommended: it is basis-set stable, always yields positive atomic populations, and is the standard partitioning scheme for condensed Fukui reactivity indices. ORCA computes it natively.
+**How to choose.** Hirshfeld or MBIS are recommended: both are basis-set stable, physically well-defined, and ideal for condensed Fukui reactivity indices. CHELPG and RESP fit electrostatic potentials (useful for force fields), while Mulliken can misbehave with diffuse bases.
 
 | value | name | what it means | preset |
 |---|---|---|---|
 | `Hirshfeld` | Hirshfeld | Stockholder partitioning against promolecular atomic densities. Basis-set robust; the standard for condensed Fukui functions. | `recommended` |
+| `MBIS` | MBIS | Minimal Basis Iterative Stockholder partitioning. Native in ORCA 6; sharper multipoles and basis-set stable charges. |  |
+| `CHELPG` | CHELPG | Charges derived by fitting the molecular electrostatic potential on a grid. |  |
+| `RESP` | RESP | Restrained electrostatic potential charges (standard for Amber/GAFF force fields). |  |
 | `Loewdin` | Loewdin | Symmetrically orthogonalized Mulliken. More stable than Mulliken, still basis-dependent. |  |
 | `Mulliken` | Mulliken | The classic. Badly behaved with diffuse functions - can give negative populations. Avoid with any '+' or 'aug-' basis. | `fast` |
 | `Mayer` | Mayer | Gives bond orders and valences in addition to charges. |  |
@@ -519,6 +598,25 @@ Number of singlet excited states.
 Solves the CIS-like TDA equations instead of full linear-response TDDFT.
 
 **How to choose.** ORCA's default. TDA is cheaper and more robust near triplet instabilities; the excitation energies differ from full TDDFT by a few hundredths of an eV for typical singlet excitations.
+
+### `uvvis.triplets`  *(advanced)*
+**Include triplet states** · type `bool` · default `False`
+
+Also solves for triplet excited states alongside singlets in TDDFT (doubles spin manifolds).
+
+**How to choose.** Keep OFF for routine UV-Vis absorption spectra (singlet transitions dominate). Turn ON for photosensitizers, phosphorescence, or singlet-triplet gap analysis.
+
+### `uvvis.solvent_eq`  *(advanced)*
+**TDDFT solvent equilibration** · type `choice` · default `noneq`
+
+Whether solvated TDDFT uses fast non-equilibrium linear response or full equilibrium solvation.
+
+**How to choose.** 'noneq' (non-equilibrium) matches vertical Frank-Condon UV-Vis absorption where solvent nuclei cannot reorient during electronic excitation. Use 'eq' for relaxed emission / state-specific equilibrium studies.
+
+| value | name | what it means | preset |
+|---|---|---|---|
+| `noneq` | Non-equilibrium (linear response) | Physical choice for vertical absorption spectra. | `recommended` `fast` |
+| `eq` | Equilibrium (cpcmeq true) | Full solvent relaxation for adiabatic/emission excited-state studies. |  |
 
 ## NMR chemical shifts (GIAO)  (`nmr`)
 *Isotropic shieldings and shifts relative to a computed reference.*
@@ -948,8 +1046,21 @@ Which solvent's results are used for the figure panels when several were calcula
 | `water` | Water | Default aqueous medium for multi-panel figures. | `recommended` `fast` |
 | `gas` | Gas phase | The only medium in which Koopmans descriptors are physically interpretable. |  |
 | `methanol` | Methanol |  |  |
+| `ethanol` | Ethanol |  |  |
+| `octanol` | 1-Octanol |  |  |
 | `chloroform` | Chloroform |  |  |
+| `dcm` | Dichloromethane |  |  |
 | `dmso` | DMSO |  |  |
+| `acetonitrile` | Acetonitrile |  |  |
+| `acetone` | Acetone |  |  |
+| `thf` | THF |  |  |
+| `diethyl_ether` | Diethyl ether |  |  |
+| `pyridine` | Pyridine |  |  |
+| `dioxane` | 1,4-Dioxane |  |  |
+| `toluene` | Toluene |  |  |
+| `benzene` | Benzene |  |  |
+| `cyclohexane` | Cyclohexane |  |  |
+| `hexane` | n-Hexane |  |  |
 
 ### `figures.dpi`
 **Output resolution** — dpi · type `int` · default `300` · range `72–`

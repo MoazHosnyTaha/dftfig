@@ -131,6 +131,10 @@ def _relevant(key: str, cfg: dict) -> bool:
         "theory.saddle_small_mode_cm": lambda: bool(g("theory.run_freq"))
                                                and g("theory.saddle_max_attempts") > 0,
         "theory.aux_basis":            lambda: g("theory.ri_approx") != "none",
+        "theory.quasi_rrho":           lambda: bool(g("theory.run_freq")),
+        "uvvis.triplets":              lambda: bool(g("uvvis.enabled")),
+        "uvvis.solvent_eq":            lambda: bool(g("uvvis.enabled"))
+                                               and g("solvation.model") != "none",
         "solvation.solvents":          lambda: g("solvation.model") != "none",
         "property.functional_sp":      lambda: bool(g("property.enabled")),
         "property.basis_sp":           lambda: bool(g("property.enabled")),

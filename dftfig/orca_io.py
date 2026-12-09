@@ -15,17 +15,33 @@ from pathlib import Path
 SOLVENT_NAME = {
     "water": "Water", "methanol": "Methanol", "chloroform": "Chloroform",
     "dmso": "DMSO", "acetonitrile": "Acetonitrile", "toluene": "Toluene", "thf": "THF",
+    "ethanol": "Ethanol", "octanol": "Octanol", "acetone": "Acetone",
+    "dcm": "CH2Cl2", "diethyl_ether": "DiethylEther", "hexane": "Hexane",
+    "cyclohexane": "Cyclohexane", "benzene": "Benzene", "pyridine": "Pyridine",
+    "dioxane": "Dioxane",
+}
+#: ORCA SMD solvent names where they differ from the CPCM keyword name.
+SMD_SOLVENT_NAME = {
+    "octanol": "1-Octanol",
+    "dcm": "Dichloromethane",
+    "hexane": "n-Hexane",
+    "dioxane": "1,4-Dioxane",
 }
 #: Dielectric constants, quoted in figure captions and used to order the solvent axis.
 DIELECTRIC = {
-    "gas": 1.0, "water": 78.36, "methanol": 32.61, "chloroform": 4.71,
-    "dmso": 46.70, "acetonitrile": 36.60, "toluene": 2.37, "thf": 7.43,
+    "gas": 1.0, "water": 78.36, "methanol": 32.61, "ethanol": 24.85,
+    "acetone": 20.49, "acetonitrile": 36.60, "dmso": 46.70, "pyridine": 12.98,
+    "octanol": 9.86, "dcm": 8.93, "thf": 7.43, "chloroform": 4.71,
+    "diethyl_ether": 4.24, "toluene": 2.37, "benzene": 2.27,
+    "dioxane": 2.21, "cyclohexane": 2.02, "hexane": 1.88,
 }
 
 POPULATION_KEY = {
     "Hirshfeld": "P_Hirshfeld", "Mulliken": "P_Mulliken", "Loewdin": "P_Loewdin",
     "Mayer": "P_Mayer",
 }
+#: Population schemes invoked via main-input keywords rather than %output Print[...].
+KEYWORD_POPULATIONS = {"MBIS", "CHELPG", "RESP"}
 
 
 #: Stages that describe the property single point rather than the optimization.
@@ -52,11 +68,17 @@ def stage_functional(cfg: dict, stage: str) -> str:
 def carries_dispersion(functional: str) -> bool:
     """Does this functional already include a dispersion correction?
 
-    A composite ('-3c') has one baked in, and the D3BJ/D4 variants name theirs. Adding
-    theory.dispersion on top of any of these double-counts it.
+    A composite ('-3c') has one baked in, and the D3BJ/D3/D4/VV10 (-V) variants name
+    theirs. Adding theory.dispersion on top of any of these double-counts it.
     """
     f = str(functional)
-    return "3c" in f or "D3BJ" in f or "D4" in f
+    return any(tok in f for tok in ("3c", "D3BJ", "D4", "-D3", "-V"))
+
+
+def is_double_hybrid(functional: str) -> bool:
+    """Does this functional require an MP2/correlation fitting basis (AutoAux / /C)?"""
+    u = str(functional).upper()
+    return any(tok in u for tok in ("B2PLYP", "DSD-", "WB97X-2", "PWPB95"))
 
 
 def keyword_line(cfg: dict, stage: str, solvent: str, multiplicity: int = 1) -> str:
@@ -83,6 +105,15 @@ def keyword_line(cfg: dict, stage: str, solvent: str, multiplicity: int = 1) -> 
         parts += ["RIJCOSX", str(t["aux_basis"])]
     elif t["ri_approx"] == "RIJK":
         parts += ["RIJK", str(t["aux_basis"])]
+
+    if stage != "nmr" and is_double_hybrid(func):
+        if "AutoAux" not in parts and not any(w.endswith("/C") for w in parts):
+            parts.append("AutoAux")
+
+    if stage in ("sp", "cat", "ani"):
+        pop = str(cfg["property"]["population"])
+        if pop in KEYWORD_POPULATIONS:
+            parts.append(pop)
 
     if stage == "opt":
         parts.append(str(t["opt_level"]))
@@ -112,18 +143,37 @@ def _blocks(cfg: dict, stage: str, solvent: str, spec=None) -> list[str]:
     out.append(f"%maxcore {int(ex['maxcore_mb'])}")
 
     if cfg["solvation"]["model"] == "SMD" and solvent != "gas":
-        out.append(f'%cpcm\n  smd true\n  SMDsolvent "{SOLVENT_NAME[solvent]}"\nend')
+        smd_name = SMD_SOLVENT_NAME.get(solvent, SOLVENT_NAME[solvent])
+        out.append(f'%cpcm\n  smd true\n  SMDsolvent "{smd_name}"\nend')
 
     if stage == "opt" and cfg["theory"]["run_freq"]:
-        out.append(f"%freq  Temp {float(cfg['theory']['temperature'])}  end")
+        temp = float(cfg["theory"]["temperature"])
+        if cfg["theory"].get("quasi_rrho", True) is False:
+            out.append(f"%freq\n  Temp {temp}\n  QuasiRRHO false\nend")
+        else:
+            out.append(f"%freq  Temp {temp}  end")
 
     if stage in ("sp", "cat", "ani"):
-        pop = POPULATION_KEY[cfg["property"]["population"]]
-        out.append(f"%output\n  Print[{pop}] 1\n  Print[P_Mulliken] 1\n  Print[P_Loewdin] 1\nend")
+        pop_name = str(cfg["property"]["population"])
+        lines = ["%output"]
+        if pop_name in POPULATION_KEY:
+            lines.append(f"  Print[{POPULATION_KEY[pop_name]}] 1")
+        lines += ["  Print[P_Mulliken] 1", "  Print[P_Loewdin] 1", "end"]
+        out.append("\n".join(lines))
 
     if stage == "uv":
         u = cfg["uvvis"]
-        out.append(f"%tddft\n  nroots {int(u['nroots'])}\n  tda {'true' if u['tda'] else 'false'}\nend")
+        tddft_lines = [
+            "%tddft",
+            f"  nroots {int(u['nroots'])}",
+            f"  tda {'true' if u['tda'] else 'false'}",
+        ]
+        if u.get("triplets"):
+            tddft_lines.append("  triplets true")
+        if u.get("solvent_eq") == "eq" and cfg["solvation"]["model"] != "none" and solvent != "gas":
+            tddft_lines.append("  cpcmeq true")
+        tddft_lines.append("end")
+        out.append("\n".join(tddft_lines))
 
     if stage == "sp" and cfg["cubes"]["enabled"] and spec is not None:
         block = _plots_block(cfg, spec)

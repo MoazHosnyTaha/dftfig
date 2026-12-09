@@ -137,7 +137,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         nav_items = [
             "Dashboard",
             "Molecules",
-            "Settings (125)",
+            f"Settings ({len(P.ALL_PARAMS)})",
             "Run Pipeline",
             "Results && Figures",
             "Diagnostics",

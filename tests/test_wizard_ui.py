@@ -30,21 +30,29 @@ def test_relevant_gates_disabled_processes_and_exposes_when_enabled():
     # Optional stages start disabled -> sub-params inactive
     assert wizard._relevant("uvvis.nroots", cfg) is False
     assert wizard._relevant("uvvis.tda", cfg) is False
+    assert wizard._relevant("uvvis.triplets", cfg) is False
+    assert wizard._relevant("uvvis.solvent_eq", cfg) is False
     assert wizard._relevant("nmr.nuclei", cfg) is False
     assert wizard._relevant("ensemble.max_dft", cfg) is False
     assert wizard._relevant("property.sterics", cfg) is True  # property.enabled defaults True
+    assert wizard._relevant("theory.quasi_rrho", cfg) is True
 
     cfg["uvvis"]["enabled"] = True
     cfg["nmr"]["enabled"] = True
     cfg["ensemble"]["enabled"] = True
     assert wizard._relevant("uvvis.nroots", cfg) is True
     assert wizard._relevant("uvvis.tda", cfg) is True
+    assert wizard._relevant("uvvis.triplets", cfg) is True
+    assert wizard._relevant("uvvis.solvent_eq", cfg) is True
     assert wizard._relevant("nmr.nuclei", cfg) is True
     assert wizard._relevant("ensemble.max_dft", cfg) is True
 
     # Solvation & render gating
     cfg["solvation"]["model"] = "none"
     assert wizard._relevant("solvation.solvents", cfg) is False
+    assert wizard._relevant("uvvis.solvent_eq", cfg) is False
+    cfg["theory"]["run_freq"] = False
+    assert wizard._relevant("theory.quasi_rrho", cfg) is False
     cfg["render"]["engine"] = "none"
     assert wizard._relevant("render.width", cfg) is False
     assert wizard._relevant("render.pymol_path", cfg) is False
@@ -91,7 +99,9 @@ def test_interview_enable_all_and_pick_single_and_jump_review(monkeypatch, make_
     assert out["uvvis"]["nroots"] == 25
     assert out["uvvis"]["tda"] is False
     assert out["cubes"]["keep_cubes"] is True
-    assert ask_calls == ["uvvis.nroots", "uvvis.tda", "cubes.keep_cubes"]
+    assert ask_calls == [
+        "uvvis.nroots", "uvvis.tda", "uvvis.triplets", "uvvis.solvent_eq", "cubes.keep_cubes",
+    ]
 
 
 def test_show_params_displays_recommendation_and_explanation(capsys):

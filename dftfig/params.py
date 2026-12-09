@@ -30,28 +30,68 @@ class Choice:
     tags: tuple = ()
 
 
-#: Shared by theory.functional and property.functional_sp.
+#: Shared by theory.functional and property.functional_sp. All verified against ORCA 6.
 FUNCTIONALS = [
+                # Range-separated hybrids
                 Choice("wB97X-D4", "wB97X-D4",
-                       "Range-separated hybrid with D4 dispersion. Reliable general-purpose choice "
+                       "Range-separated hybrid with D4 dispersion. Recommended general-purpose choice "
                        "today for geometries, gaps, and non-covalent interaction energies.",
                        (TAG_RECOMMENDED,)),
-                Choice("B3LYP", "B3LYP",
-                       "Classic hybrid functional. Reliable ground-state geometries for organics; "
-                       "has no dispersion of its own (pair with D3BJ or D4)."),
+                Choice("wB97M-D4", "wB97M-D4",
+                       "Range-separated meta-GGA hybrid with D4 dispersion. Top-tier accuracy for "
+                       "conformers, thermochemistry, and reaction energetics."),
+                Choice("wB97M-V", "wB97M-V",
+                       "Range-separated meta-GGA hybrid with VV10 non-local correlation dispersion."),
+                Choice("wB97X-D3", "wB97X-D3",
+                       "Range-separated hybrid with D3 dispersion. Classic alternative to wB97X-D4."),
+                Choice("wB97X-V", "wB97X-V",
+                       "Range-separated hybrid with VV10 non-local dispersion."),
+                Choice("CAM-B3LYP D3BJ", "CAM-B3LYP-D3BJ",
+                       "Coulomb-attenuated hybrid with D3(BJ). Strong for charge-transfer excitations and UV-Vis."),
+                Choice("LC-BLYP", "LC-BLYP",
+                       "Long-range corrected BLYP (pair with D3BJ/D4 for non-covalent interactions)."),
+                # Global hybrids & meta-hybrids
                 Choice("B3LYP D3BJ", "B3LYP-D3BJ",
                        "B3LYP plus Grimme's D3 dispersion with Becke-Johnson damping. Strictly better "
                        "than bare B3LYP for conformational energetics and intramolecular contacts."),
+                Choice("B3LYP", "B3LYP",
+                       "Classic hybrid functional. Reliable ground-state geometries for organics; "
+                       "has no dispersion of its own (pair with D3BJ or D4)."),
                 Choice("PBE0 D3BJ", "PBE0-D3BJ",
                        "Parameter-free hybrid (25% exact exchange) with D3(BJ) dispersion. Often gives "
                        "cleaner orbital energies and gaps than B3LYP."),
                 Choice("M062X", "M06-2X",
                        "Meta-hybrid, strong for main-group thermochemistry and non-covalent complexes. "
                        "Pair with a dense integration grid (DefGrid3)."),
+                Choice("TPSSh D3BJ", "TPSSh-D3BJ",
+                       "10%-exchange meta-hybrid with D3(BJ); widely used for transition-metal and bioinorganic complexes."),
+                # Fast composites ("3c" family — self-contained basis + dispersion)
                 Choice("r2SCAN-3c", "r2SCAN-3c",
-                       "Composite method: meta-GGA with its own fitted triple-zeta basis and dispersion "
+                       "Composite method: meta-GGA with its own fitted triple-zeta basis and D4 dispersion "
                        "baked in. Fast and accurate for geometries - ignores the basis_opt setting.",
                        (TAG_FAST,)),
+                Choice("B97-3c", "B97-3c",
+                       "Very fast GGA composite with its own basis and D3 dispersion. Great for rapid geometry screening."),
+                Choice("PBEh-3c", "PBEh-3c",
+                       "Fast hybrid composite (42% exact exchange) with built-in basis and D3 dispersion."),
+                Choice("HF-3c", "HF-3c",
+                       "Ultrafast minimal-basis Hartree-Fock + 3c corrections for rough pre-screening only."),
+                # Pure meta-GGAs & GGAs (fast SCF without exact exchange)
+                Choice("r2SCAN D4", "r2SCAN-D4",
+                       "Modern regularized meta-GGA with D4 dispersion. Fast without exact-exchange cost."),
+                Choice("TPSS D3BJ", "TPSS-D3BJ",
+                       "Non-empirical meta-GGA with D3(BJ); well-behaved for metal-ligand geometries."),
+                Choice("BP86 D3BJ", "BP86-D3BJ",
+                       "Classic GGA functional with D3(BJ) dispersion; fast pre-optimization method."),
+                Choice("PBE D3BJ", "PBE-D3BJ",
+                       "Parameter-free GGA with D3(BJ) dispersion."),
+                # Double hybrids (for benchmark property single points — AutoAux /C added automatically)
+                Choice("B2PLYP D3BJ", "B2PLYP-D3BJ",
+                       "Double hybrid (DFT + perturbative MP2 correlation) with D3(BJ). Benchmark single points only."),
+                Choice("revDSD-PBEP86-D4/2021", "revDSD-PBEP86-D4/2021",
+                       "Spin-component-scaled double hybrid with D4; among the highest-accuracy single-point methods."),
+                Choice("wB97X-2", "wB97X-2",
+                       "Range-separated double hybrid for high-accuracy thermochemistry single points."),
 ]
 
 
@@ -335,17 +375,43 @@ G_THEORY = Group(
                        "Karlsruhe double-zeta. Modern, well-balanced, pairs cleanly with def2/J for "
                        "RIJCOSX optimizations before a triple-zeta property step.",
                        (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("def2-mSVP", "def2-mSVP",
+                       "Modified Karlsruhe double-zeta (slightly faster, intermediate between SVP and TZVP)."),
                 Choice("ma-def2-SVP", "ma-def2-SVP",
                        "Minimally augmented def2-SVP: adds diffuse functions cleanly at lower cost "
                        "than full aug- sets."),
                 Choice("def2-TZVP", "def2-TZVP",
-                       "Triple-zeta. Use when full optimization and thermochemistry require triple-zeta "
-                       "accuracy directly."),
+                       "Karlsruhe triple-zeta. Use when full optimization and thermochemistry require "
+                       "triple-zeta accuracy directly."),
+                Choice("ma-def2-TZVP", "ma-def2-TZVP",
+                       "Minimally augmented triple-zeta for anions or polar non-covalent optimizations."),
+                Choice("def2-QZVP", "def2-QZVP",
+                       "Karlsruhe quadruple-zeta; benchmark reference only (very expensive)."),
+                Choice("def2-QZVPP", "def2-QZVPP",
+                       "Karlsruhe quadruple-zeta with double polarization; near basis-set limit."),
+                Choice("pcseg-1", "pcseg-1",
+                       "Jensen segmented polarization-consistent double-zeta for DFT."),
+                Choice("pcseg-2", "pcseg-2",
+                       "Jensen segmented polarization-consistent triple-zeta for DFT."),
+                Choice("aug-pcseg-2", "aug-pcseg-2",
+                       "Diffuse Jensen triple-zeta basis for DFT."),
+                Choice("cc-pVDZ", "cc-pVDZ",
+                       "Dunning correlation-consistent double-zeta basis."),
+                Choice("cc-pVTZ", "cc-pVTZ",
+                       "Dunning correlation-consistent triple-zeta basis."),
+                Choice("aug-cc-pVDZ", "aug-cc-pVDZ",
+                       "Diffuse Dunning double-zeta basis."),
                 Choice("6-31+G(d,p)", "6-31+G(d,p)",
                        "Classic Pople split-valence double-zeta with diffuse (+) on heavy atoms and "
                        "polarization (d,p) on all atoms."),
+                Choice("6-31G(d,p)", "6-31G(d,p)",
+                       "Pople double-zeta with polarization on heavy atoms and hydrogens, without diffuse shells."),
                 Choice("6-31G(d)", "6-31G(d)",
                        "Legacy Pople basis without diffuse functions or hydrogen polarization."),
+                Choice("6-311G(d,p)", "6-311G(d,p)",
+                       "Pople triple-zeta with (d,p) polarization."),
+                Choice("6-311+G(d,p)", "6-311+G(d,p)",
+                       "Pople triple-zeta with diffuse functions on heavy atoms."),
             ],
         ),
         Param(
@@ -512,6 +578,14 @@ G_THEORY = Group(
                      "temperature comparisons.",
             advanced=True,
         ),
+        Param(
+            "theory.quasi_rrho", "Quasi-RRHO entropy correction", "bool", True,
+            help="Uses Grimme's quasi-RRHO damping on low-frequency vibrations in ORCA thermochemistry "
+                 "(ORCA 6 default).",
+            guidance="Keep ON (ORCA 6 default) for flexible organic molecules: pure harmonic RRHO diverges "
+                     "for very small frequencies (<100 cm^-1). Turn OFF only when matching legacy pure-RRHO numbers.",
+            advanced=True,
+        ),
     ],
 )
 
@@ -550,13 +624,23 @@ G_SOLVATION = Group(
             choices=[
                 Choice("water", "Water (eps 78.4)", "Aqueous medium (recommended default for medicinal chemistry).",
                        (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("dmso", "DMSO (eps 46.7)", "Polar aprotic standard NMR / bioassay cosolvent."),
                 Choice("methanol", "Methanol (eps 32.6)", "Polar protic."),
+                Choice("ethanol", "Ethanol (eps 24.9)", "Polar protic."),
+                Choice("octanol", "1-Octanol (eps 9.9)", "Standard lipophilic membrane/partitioning reference."),
                 Choice("chloroform", "Chloroform (eps 4.7)", "Low dielectric apolar solvent."),
-                Choice("dmso", "DMSO (eps 46.7)", "Polar aprotic."),
-                Choice("gas", "Gas phase", "No continuum. Useful vacuum reference for vertical ionization energies."),
-                Choice("acetonitrile", "Acetonitrile (eps 36.6)", "Polar aprotic alternative."),
+                Choice("dcm", "Dichloromethane (eps 8.9)", "Moderate-low dielectric chlorinated solvent."),
+                Choice("acetonitrile", "Acetonitrile (eps 36.6)", "Polar aprotic."),
+                Choice("acetone", "Acetone (eps 20.5)", "Polar aprotic."),
+                Choice("thf", "THF (eps 7.4)", "Ethereal solvent."),
+                Choice("diethyl_ether", "Diethyl ether (eps 4.2)", "Low-dielectric ether."),
+                Choice("pyridine", "Pyridine (eps 13.0)", "Basic aromatic solvent."),
+                Choice("dioxane", "1,4-Dioxane (eps 2.2)", "Non-polar cyclic ether."),
                 Choice("toluene", "Toluene (eps 2.4)", "Apolar aromatic."),
-                Choice("thf", "THF (eps 7.3)", "Ethereal, low dielectric."),
+                Choice("benzene", "Benzene (eps 2.3)", "Apolar aromatic."),
+                Choice("cyclohexane", "Cyclohexane (eps 2.0)", "Non-polar alkane."),
+                Choice("hexane", "n-Hexane (eps 1.9)", "Non-polar alkane."),
+                Choice("gas", "Gas phase", "No continuum. Useful vacuum reference for vertical ionization energies."),
             ],
         ),
     ],
@@ -624,25 +708,47 @@ G_PROPERTY = Group(
                 Choice("def2-TZVPD", "def2-TZVPD",
                        "Fully diffuse Karlsruhe set. For anions and electron affinities, where the "
                        "extra diffuse functions describe a state that really is bound."),
-                Choice("6-311++G(d,p)", "6-311++G(d,p)",
-                       "Pople triple-zeta, diffuse on heavy atoms and hydrogens. Common in the "
-                       "literature. Expect an unbound LUMO for neutral molecules."),
+                Choice("def2-QZVP", "def2-QZVP",
+                       "Karlsruhe quadruple-zeta; near basis-set limit for benchmark single points."),
+                Choice("def2-QZVPP", "def2-QZVPP",
+                       "Karlsruhe quadruple-zeta with double polarization; benchmark single points."),
+                Choice("def2-mSVP", "def2-mSVP",
+                       "Modified Karlsruhe double-zeta."),
                 Choice("def2-SVP", "def2-SVP",
                        "Double-zeta. Too small for published orbital energies; useful for checking "
                        "that the pipeline runs.", (TAG_FAST,)),
+                Choice("pcseg-1", "pcseg-1", "Jensen polarization-consistent double-zeta for DFT."),
+                Choice("pcseg-2", "pcseg-2", "Jensen polarization-consistent triple-zeta for DFT."),
+                Choice("aug-pcseg-2", "aug-pcseg-2", "Diffuse Jensen triple-zeta basis for DFT."),
+                Choice("cc-pVDZ", "cc-pVDZ", "Dunning correlation-consistent double-zeta."),
+                Choice("cc-pVTZ", "cc-pVTZ", "Dunning correlation-consistent triple-zeta."),
+                Choice("aug-cc-pVDZ", "aug-cc-pVDZ", "Diffuse Dunning double-zeta."),
+                Choice("aug-cc-pVTZ", "aug-cc-pVTZ", "Diffuse Dunning triple-zeta (expect continuum LUMOs on neutrals)."),
+                Choice("6-311++G(d,p)", "6-311++G(d,p)",
+                       "Pople triple-zeta, diffuse on heavy atoms and hydrogens. Common in the "
+                       "literature. Expect an unbound LUMO for neutral molecules."),
+                Choice("6-311+G(d,p)", "6-311+G(d,p)", "Pople triple-zeta, diffuse on heavy atoms."),
+                Choice("6-311G(d,p)", "6-311G(d,p)", "Pople triple-zeta without diffuse functions."),
             ],
         ),
         Param(
             "property.population", "Population analysis", "choice", "Hirshfeld",
             help="The scheme that partitions the total electron density into per-atom charges. These "
                  "charges are what the condensed Fukui functions are built from.",
-            guidance="Hirshfeld is recommended: it is basis-set stable, always yields positive atomic "
-                     "populations, and is the standard partitioning scheme for condensed Fukui reactivity "
-                     "indices. ORCA computes it natively.",
+            guidance="Hirshfeld or MBIS are recommended: both are basis-set stable, physically well-defined, "
+                     "and ideal for condensed Fukui reactivity indices. CHELPG and RESP fit electrostatic "
+                     "potentials (useful for force fields), while Mulliken can misbehave with diffuse bases.",
             choices=[
                 Choice("Hirshfeld", "Hirshfeld",
                        "Stockholder partitioning against promolecular atomic densities. Basis-set robust; "
                        "the standard for condensed Fukui functions.", (TAG_RECOMMENDED,)),
+                Choice("MBIS", "MBIS",
+                       "Minimal Basis Iterative Stockholder partitioning. Native in ORCA 6; sharper "
+                       "multipoles and basis-set stable charges."),
+                Choice("CHELPG", "CHELPG",
+                       "Charges derived by fitting the molecular electrostatic potential on a grid."),
+                Choice("RESP", "RESP",
+                       "Restrained electrostatic potential charges (standard for Amber/GAFF force fields)."),
                 Choice("Loewdin", "Loewdin",
                        "Symmetrically orthogonalized Mulliken. More stable than Mulliken, still "
                        "basis-dependent."),
@@ -724,6 +830,27 @@ G_UVVIS = Group(
                      "excitation energies differ from full TDDFT by a few hundredths of an eV for "
                      "typical singlet excitations.",
             advanced=True,
+        ),
+        Param(
+            "uvvis.triplets", "Include triplet states", "bool", False,
+            help="Also solves for triplet excited states alongside singlets in TDDFT (doubles spin manifolds).",
+            guidance="Keep OFF for routine UV-Vis absorption spectra (singlet transitions dominate). Turn ON "
+                     "for photosensitizers, phosphorescence, or singlet-triplet gap analysis.",
+            advanced=True,
+        ),
+        Param(
+            "uvvis.solvent_eq", "TDDFT solvent equilibration", "choice", "noneq",
+            help="Whether solvated TDDFT uses fast non-equilibrium linear response or full equilibrium solvation.",
+            guidance="'noneq' (non-equilibrium) matches vertical Frank-Condon UV-Vis absorption where solvent "
+                     "nuclei cannot reorient during electronic excitation. Use 'eq' for relaxed emission / "
+                     "state-specific equilibrium studies.",
+            advanced=True,
+            choices=[
+                Choice("noneq", "Non-equilibrium (linear response)",
+                       "Physical choice for vertical absorption spectra.", (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("eq", "Equilibrium (cpcmeq true)",
+                       "Full solvent relaxation for adiabatic/emission excited-state studies."),
+            ],
         ),
     ],
 )
@@ -1336,8 +1463,21 @@ G_FIGURES = Group(
                 Choice("water", "Water", "Default aqueous medium for multi-panel figures.", (TAG_RECOMMENDED, TAG_FAST)),
                 Choice("gas", "Gas phase", "The only medium in which Koopmans descriptors are physically interpretable."),
                 Choice("methanol", "Methanol", ""),
+                Choice("ethanol", "Ethanol", ""),
+                Choice("octanol", "1-Octanol", ""),
                 Choice("chloroform", "Chloroform", ""),
+                Choice("dcm", "Dichloromethane", ""),
                 Choice("dmso", "DMSO", ""),
+                Choice("acetonitrile", "Acetonitrile", ""),
+                Choice("acetone", "Acetone", ""),
+                Choice("thf", "THF", ""),
+                Choice("diethyl_ether", "Diethyl ether", ""),
+                Choice("pyridine", "Pyridine", ""),
+                Choice("dioxane", "1,4-Dioxane", ""),
+                Choice("toluene", "Toluene", ""),
+                Choice("benzene", "Benzene", ""),
+                Choice("cyclohexane", "Cyclohexane", ""),
+                Choice("hexane", "n-Hexane", ""),
             ],
         ),
         Param(
@@ -1732,8 +1872,9 @@ def preset(tag: str) -> dict:
     # can contradict each other - wB97X-D4 carries its own dispersion, yet D3BJ is the
     # recommended dispersion for functionals that do not. Resolve that here rather than
     # shipping a preset its own validator rejects.
+    from . import orca_io
     func = str(cfg["theory"]["functional"])
-    if "D3BJ" in func or "D4" in func or "3c" in func:
+    if orca_io.carries_dispersion(func):
         cfg["theory"]["dispersion"] = "none"
 
     if tag == TAG_FAST:
