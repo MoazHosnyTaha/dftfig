@@ -491,3 +491,173 @@ def test_doctor_page_install_missing_buttons_and_recheck(monkeypatch):
     assert doc_page._install_all_btn.text() == "All Packages Installed"
     assert doc_page._install_morf_btn.isVisibleTo(doc_page) is False
     assert doc_page._install_pkasso_btn.isVisibleTo(doc_page) is False
+
+
+def _write_test_qvf_archive(path: Path) -> None:
+    """Create a valid self-contained .qvf zip archive for offline 3D viewer tests."""
+    import json
+    import zipfile
+
+    import numpy as np
+
+    nx, ny, nz = 12, 12, 12
+    xs = np.linspace(-3.0, 3.0, nx, dtype=np.float32)
+    xx, yy, zz = np.meshgrid(xs, xs, xs, indexing="ij")
+    # Orbital dipole-like lobe along z so both + and - lobes exist
+    orb = (zz * np.exp(-0.5 * (xx ** 2 + yy ** 2 + zz ** 2))).astype("<f4")
+    # Gaussian density peaking at origin
+    dens = np.exp(-0.6 * (xx ** 2 + yy ** 2 + zz ** 2)).astype("<f4")
+    # Electrostatic potential varying along x
+    pot = (0.15 * xx * np.exp(-0.2 * (xx ** 2 + yy ** 2 + zz ** 2))).astype("<f4")
+
+    grid_meta = json.dumps({
+        "origin": [-3.0, -3.0, -3.0],
+        "voxel_vectors": [[6.0 / (nx - 1), 0.0, 0.0],
+                          [0.0, 6.0 / (ny - 1), 0.0],
+                          [0.0, 0.0, 6.0 / (nz - 1)]],
+        "shape": [nx, ny, nz],
+    }).encode("utf-8")
+
+    st = json.dumps({
+        "atoms": [
+            {"symbol": "O", "position": [0.0, 0.0, 0.11], "atomic_number": 8},
+            {"symbol": "H", "position": [0.76, 0.0, -0.46], "atomic_number": 1},
+            {"symbol": "H", "position": [-0.76, 0.0, -0.46], "atomic_number": 1},
+        ],
+        "pbc": [False, False, False],
+    }).encode("utf-8")
+    bd = json.dumps({"pairs": [{"i": 0, "j": 1, "order": 1.0}, {"i": 0, "j": 2, "order": 1.0}]}).encode("utf-8")
+    vib_meta = json.dumps({
+        "frequencies": [1645.2, 3655.1],
+        "ir_intensities": [71.0, 22.0],
+        "symbols": ["O", "H", "H"],
+        "atom_masses_amu": [16.0, 1.0, 1.0],
+        "n_modes": 2,
+    }).encode("utf-8")
+
+    disp = np.zeros((2, 3, 3), dtype="<f8")
+    disp[0, 1, 0] = 0.25
+    disp[0, 2, 0] = -0.25
+    hirsh = np.array([-0.34, 0.17, 0.17], dtype="<f8")
+    f0 = np.array([0.52, 0.24, 0.24], dtype="<f8")
+
+    manifest = {
+        "qvf_version": 1,
+        "byte_order": "little",
+        "source": {"program": "dftfig", "version": "0.10.1", "calculation": "H2O_water"},
+        "provenance": {"functional": "wB97X-D4", "basis": "def2-TZVP",
+                       "solvent": "water", "solvation_model": "SMD", "scf_energy_eh": -76.4321},
+        "dipole_moment": {"total_debye": 1.85},
+        "sections": [
+            {"id": "structure", "kind": "structure",
+             "members": {"structure": {"path": "structure/structure.json", "format": "json"}}},
+            {"id": "bonds", "kind": "bonds",
+             "members": {"bonds": {"path": "bonds/connectivity.json", "format": "json"}}},
+            {"id": "atom_properties", "kind": "atom_properties", "members": {
+                "hirshfeld_charge": {"path": "atom_properties/hirshfeld.bin", "format": "binary",
+                                     "dtype": "float64", "shape": [3]},
+                "fukui_zero": {"path": "atom_properties/fukui0.bin", "format": "binary",
+                               "dtype": "float64", "shape": [3]},
+            }},
+            {"id": "vibrations", "kind": "vibrations", "members": {
+                "metadata": {"path": "vibrations/metadata.json", "format": "json"},
+                "displacements": {"path": "vibrations/disp.bin", "format": "binary",
+                                  "dtype": "float64", "shape": [2, 3, 3]},
+            }},
+            {"id": "orb", "kind": "volume.orbital", "label": "HOMO", "members": {
+                "grid": {"path": "volumes/orb_grid.json", "format": "json"},
+                "data": {"path": "volumes/orb.dat", "format": "binary", "dtype": "float32", "shape": [nx, ny, nz]},
+            }},
+            {"id": "dens", "kind": "volume.density", "label": "Electron density", "members": {
+                "grid": {"path": "volumes/dens_grid.json", "format": "json"},
+                "data": {"path": "volumes/dens.dat", "format": "binary", "dtype": "float32", "shape": [nx, ny, nz]},
+            }},
+            {"id": "pot", "kind": "volume.potential", "label": "Electrostatic potential", "members": {
+                "grid": {"path": "volumes/pot_grid.json", "format": "json"},
+                "data": {"path": "volumes/pot.dat", "format": "binary", "dtype": "float32", "shape": [nx, ny, nz]},
+            }},
+        ],
+    }
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest).encode("utf-8"))
+        zf.writestr("structure/structure.json", st)
+        zf.writestr("bonds/connectivity.json", bd)
+        zf.writestr("vibrations/metadata.json", vib_meta)
+        zf.writestr("vibrations/disp.bin", disp.tobytes())
+        zf.writestr("atom_properties/hirshfeld.bin", hirsh.tobytes())
+        zf.writestr("atom_properties/fukui0.bin", f0.tobytes())
+        zf.writestr("volumes/orb_grid.json", grid_meta)
+        zf.writestr("volumes/orb.dat", orb.tobytes())
+        zf.writestr("volumes/dens_grid.json", grid_meta)
+        zf.writestr("volumes/dens.dat", dens.tobytes())
+        zf.writestr("volumes/pot_grid.json", grid_meta)
+        zf.writestr("volumes/pot.dat", pot.tobytes())
+
+
+def test_qvf_3d_viewer_loads_archive_surfaces_vibrations_and_auto_opens(tmp_path, monkeypatch):
+    _qapp()
+    from PySide6 import QtCore
+
+    from dftfig import config as C
+    from dftfig import demo, qvf_export
+    from dftfig.gui.qvf_viewer import extract_isosurface, load_qvf_archive
+    from dftfig.gui.views import ResultsPage
+
+    qvf_file = tmp_path / "H2O_water.qvf"
+    _write_test_qvf_archive(qvf_file)
+
+    data = load_qvf_archive(qvf_file)
+    assert data.calculation == "H2O_water"
+    assert len(data.symbols) == 3
+    assert len(data.bonds) == 2
+    assert "hirshfeld_charge" in data.atom_properties
+    assert len(data.frequencies) == 2
+    assert len(data.volumes) == 3
+
+    # Verify Marching Tetrahedra mesh extraction on HOMO + MEP
+    homo_grid = data.volumes["volume.orbital:HOMO"]
+    dens_grid = data.volumes["volume.density:Electron density"]
+    pot_grid = data.volumes["volume.potential:Electrostatic potential"]
+    m_orb = extract_isosurface(homo_grid, 0.05)
+    m_mep = extract_isosurface(dens_grid, 0.05, color_grid=pot_grid)
+    assert m_orb is not None and len(m_orb.tris) > 0
+    assert m_mep is not None and len(m_mep.tris) > 0 and m_mep.scalar_range is not None
+
+    # ResultsPage exposes dedicated 3D icon button + 3D icon tab and auto-opens on QVF export
+    dest = demo.unpack(tmp_path / "demo_3d")
+    cfg = C.load(str(dest / "config.yaml"))
+    page = ResultsPage()
+    page.set_context(cfg, Path(dest))
+
+    assert not page._btn_3d_viewer.icon().isNull()
+    assert not page._tabs.tabIcon(page._qvf_tab_idx).isNull()
+    assert page._tabs.tabText(page._qvf_tab_idx) == "3D QVF Viewer"
+
+    monkeypatch.setattr(qvf_export, "_writer", lambda: object())
+
+    def _fake_export(_cfg, molecule=None, outdir=None):
+        _write_test_qvf_archive(Path(outdir) / "H2O_water.qvf")
+        return 0
+
+    monkeypatch.setattr(qvf_export, "run", _fake_export)
+    rc = page._run_qvf_export()
+    assert rc == 0
+    assert page._tabs.currentWidget() is page.qvf_viewer
+    assert "H2O_water" in page.qvf_viewer._info_box.text()
+
+    # Exercise surface switch, atom coloring, vibration vectors, theme toggle, and offscreen grab
+    mep_idx = page.qvf_viewer._surf_combo.findText("MEP", QtCore.Qt.MatchFlag.MatchContains)
+    assert mep_idx >= 0
+    page.qvf_viewer._surf_combo.setCurrentIndex(mep_idx)
+    charge_idx = page.qvf_viewer._color_combo.findData("hirshfeld_charge")
+    assert charge_idx >= 0
+    page.qvf_viewer._color_combo.setCurrentIndex(charge_idx)
+    page.qvf_viewer._mode_combo.setCurrentIndex(1)
+    page.qvf_viewer._vec_chk.setChecked(True)
+    page.qvf_viewer.canvas.advance_phase(0.5)
+    page.set_theme("light")
+    pix = page.qvf_viewer.canvas.grab()
+    assert not pix.isNull() and pix.width() >= 460
+    page.qvf_viewer.stop_animation()

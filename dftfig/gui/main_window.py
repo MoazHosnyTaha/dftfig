@@ -227,6 +227,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
             self.setStyleSheet(qss)
         self._theme_btn.setText("Switch to Light Theme" if self._theme == "dark" else "Switch to Dark Theme")
         self.molecules_page.set_theme(self._theme)
+        self.results_page.set_theme(self._theme)
         self.guide_page.set_theme(self._theme)
 
     def toggle_theme(self) -> None:
@@ -369,6 +370,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
             elif ans == QtWidgets.QMessageBox.StandardButton.Cancel:
                 event.ignore()
                 return
+        self.results_page.qvf_viewer.stop_animation()
         if self.doctor_page.is_installing():
             self.doctor_page.stop_install()
         if self._doctor_thread and self._doctor_thread.isRunning():

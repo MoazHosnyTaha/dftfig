@@ -16,6 +16,8 @@ from .. import params as P
 from .. import provenance, qvf_export, report
 from .guide_page import GuidePage
 from .param_editor import ParamEditorWidget
+from .qvf_viewer import QvfViewerWidget, make_3d_viewer_icon
+from .themes import get_palette
 from .widgets import DropZoneFrame, FigureLightboxDialog, MetricCard, MoleculeCard
 from .workers import PackageInstaller
 
@@ -812,10 +814,18 @@ class ResultsPage(QtWidgets.QWidget):
         tc.addWidget(self._work_lbl)
         top.addLayout(tc, 1)
 
+        self._btn_3d_viewer = QtWidgets.QPushButton("3D QVF Viewer")
+        self._btn_3d_viewer.setProperty("kind", "primary")
+        self._btn_3d_viewer.setIcon(make_3d_viewer_icon(get_palette("dark")["accent_text"]))
+        self._btn_3d_viewer.setToolTip(
+            "Open the interactive 3D QVF viewer (exports .qvf archives automatically if needed)."
+        )
         ref_btn = QtWidgets.QPushButton("Refresh Results")
         open_btn = QtWidgets.QPushButton("Open Output Folder")
+        self._btn_3d_viewer.clicked.connect(self._open_3d_viewer)
         ref_btn.clicked.connect(self.refresh)
         open_btn.clicked.connect(self._open_work_dir)
+        top.addWidget(self._btn_3d_viewer)
         top.addWidget(ref_btn)
         top.addWidget(open_btn)
         lay.addLayout(top)
@@ -897,7 +907,16 @@ class ResultsPage(QtWidgets.QWidget):
         self._report_view = QtWidgets.QTextBrowser()
         self._report_view.setOpenExternalLinks(True)
         rl.addWidget(self._report_view, 1)
-        self._tabs.addTab(rep_tab, "Report & Verification")
+        self._tabs.addTab(rep_tab, "Report && Verification")
+
+        # Tab 4: Dedicated Interactive 3D QVF Viewer
+        self.qvf_viewer = QvfViewerWidget(theme_name="dark")
+        self.qvf_viewer.exportRequested.connect(lambda: self._run_qvf_export())
+        self._qvf_tab_idx = self._tabs.addTab(
+            self.qvf_viewer,
+            make_3d_viewer_icon(get_palette("dark")["accent"]),
+            "3D QVF Viewer",
+        )
 
     def set_context(self, cfg: dict, project_dir: Path) -> None:
         self._cfg = copy.deepcopy(cfg)
@@ -919,6 +938,13 @@ class ResultsPage(QtWidgets.QWidget):
         if md_file.is_file():
             self._report_view.setSearchPaths([str(work), str(work / "figures")])
             self._report_view.setMarkdown(md_file.read_text(encoding="utf-8", errors="replace"))
+        self.qvf_viewer.load_directory(work / "qvf")
+
+    def set_theme(self, theme_name: str) -> None:
+        pal = get_palette(theme_name)
+        self.qvf_viewer.set_theme(theme_name)
+        self._btn_3d_viewer.setIcon(make_3d_viewer_icon(pal["accent_text"]))
+        self._tabs.setTabIcon(self._qvf_tab_idx, make_3d_viewer_icon(pal["accent"]))
 
     def _load_figures(self, work: Path) -> None:
         _clear_layout(self._fig_grid)
@@ -1110,7 +1136,18 @@ class ResultsPage(QtWidgets.QWidget):
                 f"PASS — Exported {len(files)} QVF archive(s) to {dest}"
                 + (f": {names}" if names else ".")
             )
+            if self.qvf_viewer.load_directory(dest) > 0:
+                self._tabs.setCurrentIndex(self._qvf_tab_idx)
         return rc
+
+    def _open_3d_viewer(self) -> None:
+        qvf_dir = self._work_dir() / "qvf"
+        existing = sorted(qvf_dir.glob("*.qvf")) if qvf_dir.is_dir() else []
+        if existing:
+            self.qvf_viewer.load_directory(qvf_dir)
+        elif self._cfg:
+            self._run_qvf_export(qvf_dir)
+        self._tabs.setCurrentIndex(self._qvf_tab_idx)
 
     def _open_work_dir(self) -> None:
         w = self._work_dir()
