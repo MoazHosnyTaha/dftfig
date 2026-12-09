@@ -369,6 +369,8 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
             elif ans == QtWidgets.QMessageBox.StandardButton.Cancel:
                 event.ignore()
                 return
+        if self.doctor_page.is_installing():
+            self.doctor_page.stop_install()
         if self._doctor_thread and self._doctor_thread.isRunning():
             self._doctor_thread.wait(2000)
         event.accept()

@@ -33,9 +33,29 @@ def _subproc_env() -> QtCore.QProcessEnvironment:
     return env
 
 
+PACKAGE_SPECS: list[tuple[str, str, bool, str]] = [
+    ("rdkit", "RDKit", True, "rdkit>=2022.09"),
+    ("numpy", "NumPy", True, "numpy>=1.23"),
+    ("pandas", "Pandas", True, "pandas>=1.5"),
+    ("matplotlib", "Matplotlib", True, "matplotlib>=3.6"),
+    ("yaml", "PyYAML", True, "pyyaml>=6.0"),
+    ("PIL", "Pillow", True, "pillow>=9.0"),
+    ("rich", "Rich", True, "rich>=13.0"),
+    ("PySide6", "PySide6 (GUI)", True, "PySide6>=6.6"),
+    ("morfeus", "MORFEUS (3D steric descriptors)", False, "morfeus-ml>=0.7"),
+    ("docx", "python-docx (.docx reports)", False, "python-docx>=1.0"),
+    ("qvf.writer", "qvf (.qvf 3D archives)", False,
+     "git+https://github.com/vibe-qc/qvf#subdirectory=python"),
+]
+
+
 def gather_machine_info(check_orca_version: bool = True) -> dict:
     """Collect ORCA, PyMOL, CPU, RAM, and Python package diagnostics."""
     from .. import discover, pka_pkasso, sterics
+
+    importlib.invalidate_caches()
+    pka_pkasso._STARTS.clear()
+    pka_pkasso._PROBED.clear()
 
     rep = discover.report()
     orca_ver = discover.orca_version(rep["orca"]) if (check_orca_version and rep["orca"]) else ""
@@ -60,20 +80,8 @@ def gather_machine_info(check_orca_version: bool = True) -> dict:
         except Exception:
             pass
 
-    mods = [
-        ("rdkit", "RDKit", True),
-        ("numpy", "NumPy", True),
-        ("pandas", "Pandas", True),
-        ("matplotlib", "Matplotlib", True),
-        ("yaml", "PyYAML", True),
-        ("PIL", "Pillow", True),
-        ("rich", "Rich", True),
-        ("PySide6", "PySide6 (GUI)", True),
-        ("docx", "python-docx (.docx reports)", False),
-        ("qvf.writer", "qvf (.qvf 3D archives)", False),
-    ]
     pkg_rows: list[dict] = []
-    for mod_name, label, required in mods:
+    for mod_name, label, required, pip_spec in PACKAGE_SPECS:
         ver = ""
         ok_flag = False
         try:
@@ -85,8 +93,14 @@ def gather_machine_info(check_orca_version: bool = True) -> dict:
             ok_flag = True
         except ImportError:
             pass
-        pkg_rows.append({"module": mod_name, "label": label, "required": required,
-                         "ok": ok_flag, "version": ver})
+        pkg_rows.append({
+            "module": mod_name,
+            "label": label,
+            "required": required,
+            "pip_spec": pip_spec,
+            "ok": ok_flag,
+            "version": ver,
+        })
 
     morfeus_ok, morfeus_why = sterics.available()
     pkasso_ok, pkasso_why = pka_pkasso.status("unipka")
@@ -121,51 +135,31 @@ class DoctorWorker(QtCore.QThread):
         self.finishedInfo.emit(info)
 
 
-class PipelineRunner(QtCore.QObject):
-    """Run one or more dftfig stages sequentially via QProcess with live logs."""
+class _QueuedProcessRunner(QtCore.QObject):
+    """Shared sequential QProcess runner with live ANSI-stripped log streaming."""
 
-    stageStarted = QtCore.Signal(str)
-    stageFinished = QtCore.Signal(str, int)
     logLine = QtCore.Signal(str)
-    allFinished = QtCore.Signal(bool, str)
+    _stop_message = "\n--- Stopping running task... ---"
+    _cancelled_message = "Task stopped by user."
+    _completed_message = "All selected tasks finished."
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._proc: QtCore.QProcess | None = None
-        self._queue: list[tuple[str, list[str], str]] = []
-        self._current_stage: str = ""
+        self._queue: list[tuple[str, list[str], str | None]] = []
+        self._current_label: str = ""
         self._stopping: bool = False
         self._buf: str = ""
 
     def is_running(self) -> bool:
         return self._proc is not None and self._proc.state() != QtCore.QProcess.ProcessState.NotRunning
 
-    def start_stages(self, stages: list[str], cfg_path: Path, cwd: Path | None = None) -> None:
-        """Queue and execute pipeline stages sequentially."""
-        if self.is_running():
-            return
-        work = str(cwd or cfg_path.parent)
-        self._queue = [
-            (s, ["-m", "dftfig", s, "-c", str(cfg_path)], work)
-            for s in stages
-        ]
-        self._stopping = False
-        self._launch_next()
-
-    def start_cli(self, label: str, args: list[str], cwd: Path) -> None:
-        """Run a `dftfig.cli` subcommand such as ``demo`` or ``report``."""
-        if self.is_running():
-            return
-        self._queue = [(label, ["-m", "dftfig.cli", *args], str(cwd))]
-        self._stopping = False
-        self._launch_next()
-
     def stop(self) -> None:
-        """Terminate the active subprocess and clear remaining queued stages."""
+        """Terminate the active subprocess and clear remaining queued tasks."""
         self._stopping = True
         self._queue.clear()
         if self._proc and self._proc.state() != QtCore.QProcess.ProcessState.NotRunning:
-            self.logLine.emit("\n--- Stopping running stage... ---")
+            self.logLine.emit(self._stop_message)
             self._proc.terminate()
             QtCore.QTimer.singleShot(4000, self._force_kill_if_alive)
 
@@ -174,29 +168,45 @@ class PipelineRunner(QtCore.QObject):
             self.logLine.emit("--- Force-killing unresponsive subprocess ---")
             self._proc.kill()
 
+    def _start_queue(self, items: list[tuple[str, list[str], str | None]]) -> None:
+        if self.is_running() or not items:
+            return
+        self._queue = list(items)
+        self._stopping = False
+        self._launch_next()
+
+    def _emit_started(self, label: str, args: list[str]) -> None:
+        self.logLine.emit(f"=== [{label}] started ===")
+
+    def _emit_step_finished(self, label: str, code: int) -> None:
+        pass
+
+    def _emit_all_finished(self, ok_flag: bool, msg: str) -> None:
+        raise NotImplementedError
+
     def _launch_next(self) -> None:
         if self._stopping:
-            self.allFinished.emit(False, "Run stopped by user.")
+            self._emit_all_finished(False, self._cancelled_message)
             return
         if not self._queue:
-            self.allFinished.emit(True, "All selected tasks finished.")
+            self._emit_all_finished(True, self._completed_message)
             return
 
-        stage, args, cwd = self._queue.pop(0)
-        self._current_stage = stage
+        label, args, cwd = self._queue.pop(0)
+        self._current_label = label
         self._buf = ""
 
         proc = QtCore.QProcess(self)
         proc.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels)
         proc.setProcessEnvironment(_subproc_env())
-        proc.setWorkingDirectory(cwd)
+        if cwd:
+            proc.setWorkingDirectory(cwd)
         proc.readyReadStandardOutput.connect(self._on_output)
         proc.finished.connect(self._on_finished)
         proc.errorOccurred.connect(self._on_error)
         self._proc = proc
 
-        self.stageStarted.emit(stage)
-        self.logLine.emit(f"=== [{stage}] started ===")
+        self._emit_started(label, args)
         proc.start(sys.executable, args)
 
     def _on_output(self) -> None:
@@ -210,23 +220,73 @@ class PipelineRunner(QtCore.QObject):
 
     def _on_error(self, err) -> None:
         if err == QtCore.QProcess.ProcessError.FailedToStart:
-            stage = self._current_stage
-            self.logLine.emit(f"[{stage}] Failed to start subprocess ({sys.executable}).")
-            self.stageFinished.emit(stage, 1)
+            label = self._current_label
+            self.logLine.emit(f"[{label}] Failed to start subprocess ({sys.executable}).")
+            self._emit_step_finished(label, 1)
             self._queue.clear()
-            self.allFinished.emit(False, f"Stage '{stage}' failed to start.")
+            self._emit_all_finished(False, f"'{label}' failed to start.")
 
     def _on_finished(self, exit_code: int, exit_status) -> None:
         if self._buf.strip():
             self.logLine.emit(self._buf.rstrip("\r\n"))
             self._buf = ""
-        stage = self._current_stage
+        label = self._current_label
         ok_flag = exit_code == 0 and exit_status == QtCore.QProcess.ExitStatus.NormalExit
         code = exit_code if ok_flag else (exit_code or 1)
-        self.stageFinished.emit(stage, code)
+        self._emit_step_finished(label, code)
         if not ok_flag:
             self._queue.clear()
-            msg = f"Stage '{stage}' stopped." if self._stopping else f"Stage '{stage}' failed (exit code {code})."
-            self.allFinished.emit(False, msg)
+            msg = (f"'{label}' stopped." if self._stopping
+                   else f"'{label}' failed (exit code {code}).")
+            self._emit_all_finished(False, msg)
             return
         self._launch_next()
+
+
+class PipelineRunner(_QueuedProcessRunner):
+    """Run one or more dftfig stages sequentially via QProcess with live logs."""
+
+    stageStarted = QtCore.Signal(str)
+    stageFinished = QtCore.Signal(str, int)
+    allFinished = QtCore.Signal(bool, str)
+    _stop_message = "\n--- Stopping running stage... ---"
+    _cancelled_message = "Run stopped by user."
+    _completed_message = "All selected tasks finished."
+
+    def start_stages(self, stages: list[str], cfg_path: Path, cwd: Path | None = None) -> None:
+        """Queue and execute pipeline stages sequentially."""
+        work = str(cwd or cfg_path.parent)
+        self._start_queue([(s, ["-m", "dftfig", s, "-c", str(cfg_path)], work) for s in stages])
+
+    def start_cli(self, label: str, args: list[str], cwd: Path) -> None:
+        """Run a `dftfig.cli` subcommand such as ``demo`` or ``report``."""
+        self._start_queue([(label, ["-m", "dftfig.cli", *args], str(cwd))])
+
+    def _emit_started(self, label: str, args: list[str]) -> None:
+        self.stageStarted.emit(label)
+        self.logLine.emit(f"=== [{label}] started ===")
+
+    def _emit_step_finished(self, label: str, code: int) -> None:
+        self.stageFinished.emit(label, code)
+
+    def _emit_all_finished(self, ok_flag: bool, msg: str) -> None:
+        self.allFinished.emit(ok_flag, msg)
+
+
+class PackageInstaller(_QueuedProcessRunner):
+    """Run one or more package installation commands sequentially via QProcess."""
+
+    finishedInstall = QtCore.Signal(bool, str)
+    _stop_message = "\n--- Stopping package installation... ---"
+    _cancelled_message = "Installation cancelled by user."
+    _completed_message = "Installation completed successfully."
+
+    def install_tasks(self, tasks: list[tuple[str, list[str]]]) -> None:
+        """Queue and execute ``(label, python_args)`` installation steps sequentially."""
+        self._start_queue([(label, args, None) for label, args in tasks])
+
+    def _emit_started(self, label: str, args: list[str]) -> None:
+        self.logLine.emit(f"=== Installing {label}: {sys.executable} {' '.join(args)} ===")
+
+    def _emit_all_finished(self, ok_flag: bool, msg: str) -> None:
+        self.finishedInstall.emit(ok_flag, msg)

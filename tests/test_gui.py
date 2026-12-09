@@ -406,3 +406,88 @@ def test_guide_page_sections_theme_and_settings_jump(tmp_path):
     finally:
         win._dirty = False
         win.close()
+
+
+def test_doctor_page_install_missing_buttons_and_recheck(monkeypatch):
+    _qapp()
+    from PySide6 import QtWidgets
+
+    from dftfig.gui.views import DoctorPage
+
+    doc_page = DoctorPage()
+    info = {
+        "orca": "/opt/orca/orca",
+        "orca_version": "6.1.0",
+        "pymol": "/opt/pymol/bin/pymol",
+        "cpu_count": 8,
+        "ram_gb": 16.0,
+        "morfeus_ok": False,
+        "morfeus_why": "morfeus-ml is not installed",
+        "pkasso_ok": False,
+        "pkasso_why": "pKasso is not installed.",
+        "python": sys.executable,
+        "packages": [
+            {"module": "rdkit", "label": "RDKit", "required": True,
+             "pip_spec": "rdkit>=2022.09", "ok": True, "version": "2025.03"},
+            {"module": "morfeus", "label": "MORFEUS (3D steric descriptors)", "required": False,
+             "pip_spec": "morfeus-ml>=0.7", "ok": False, "version": ""},
+            {"module": "docx", "label": "python-docx (.docx reports)", "required": False,
+             "pip_spec": "python-docx>=1.0", "ok": False, "version": ""},
+            {"module": "qvf.writer", "label": "qvf (.qvf 3D archives)", "required": False,
+             "pip_spec": "git+https://github.com/vibe-qc/qvf#subdirectory=python",
+             "ok": False, "version": ""},
+        ],
+    }
+
+    doc_page.update_info(info)
+    assert doc_page._pkg_table.columnCount() == 5
+    assert doc_page._pkg_table.cellWidget(0, 4) is None
+    docx_btn = doc_page._pkg_table.cellWidget(2, 4)
+    assert isinstance(docx_btn, QtWidgets.QPushButton)
+    assert doc_page._install_morf_btn.isVisibleTo(doc_page) is True
+    assert doc_page._install_pkasso_btn.isVisibleTo(doc_page) is True
+    assert doc_page._install_all_btn.isEnabled() is True
+    assert doc_page._install_all_btn.text() == "Install Missing (4)"
+
+    dispatched: list[list[tuple[str, list[str]]]] = []
+    rechecks: list[int] = []
+    doc_page.recheckRequested.connect(lambda: rechecks.append(1))
+
+    def _fake_install_tasks(tasks):
+        dispatched.append(list(tasks))
+        doc_page._installer.logLine.emit("Installing...")
+        doc_page._installer.finishedInstall.emit(True, "Done")
+
+    monkeypatch.setattr(doc_page._installer, "install_tasks", _fake_install_tasks)
+
+    # Row Install button triggers single package pip install + recheck
+    docx_btn.click()
+    assert dispatched[0] == [("python-docx (.docx reports)", ["-m", "pip", "install", "python-docx>=1.0"])]
+    assert "Installing..." in doc_page._install_log.toPlainText()
+    assert len(rechecks) == 1
+
+    # Top "Install Missing (4)" button batches missing pip specs + pKasso
+    doc_page._install_all_btn.click()
+    batch = dispatched[1]
+    assert batch[0][1][:3] == ["-m", "pip", "install"]
+    assert set(batch[0][1][3:]) == {
+        "morfeus-ml>=0.7",
+        "python-docx>=1.0",
+        "git+https://github.com/vibe-qc/qvf#subdirectory=python",
+    }
+    assert batch[1] == ("pKasso", ["-m", "dftfig.cli", "install-pkasso"])
+    assert len(rechecks) == 2
+
+    # Once everything is installed, buttons disable/hide cleanly
+    info["morfeus_ok"] = True
+    info["morfeus_why"] = "MORFEUS present"
+    info["pkasso_ok"] = True
+    info["pkasso_why"] = "pKasso 0.6.5"
+    for p in info["packages"]:
+        p["ok"] = True
+        p["version"] = "installed"
+    doc_page.update_info(info)
+    assert doc_page._install_all_btn.isEnabled() is False
+    assert doc_page._install_all_btn.text() == "All Packages Installed"
+    assert doc_page._install_morf_btn.isVisibleTo(doc_page) is False
+    assert doc_page._install_pkasso_btn.isVisibleTo(doc_page) is False

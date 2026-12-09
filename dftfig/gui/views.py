@@ -17,6 +17,7 @@ from .. import provenance, qvf_export, report
 from .guide_page import GuidePage
 from .param_editor import ParamEditorWidget
 from .widgets import DropZoneFrame, FigureLightboxDialog, MetricCard, MoleculeCard
+from .workers import PackageInstaller
 
 
 def _clear_layout(lay: QtWidgets.QLayout) -> None:
@@ -1126,6 +1127,11 @@ class DoctorPage(QtWidgets.QWidget):
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        self._installer = PackageInstaller(self)
+        self._last_info: dict = {}
+        self._installer.logLine.connect(self._append_install_log)
+        self._installer.finishedInstall.connect(self._on_install_finished)
+
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(6, 4, 12, 12)
         lay.setSpacing(12)
@@ -1140,10 +1146,15 @@ class DoctorPage(QtWidgets.QWidget):
         tc.addWidget(sub)
         top.addLayout(tc, 1)
 
-        recheck = QtWidgets.QPushButton("Re-check Environment")
-        recheck.setProperty("kind", "primary")
-        recheck.clicked.connect(self.recheckRequested.emit)
-        top.addWidget(recheck)
+        self._install_all_btn = QtWidgets.QPushButton("Install Missing")
+        self._install_all_btn.setProperty("kind", "primary")
+        self._install_all_btn.setEnabled(False)
+        self._install_all_btn.clicked.connect(self._install_all_missing)
+        top.addWidget(self._install_all_btn)
+
+        self._recheck_btn = QtWidgets.QPushButton("Re-check Environment")
+        self._recheck_btn.clicked.connect(self.recheckRequested.emit)
+        top.addWidget(self._recheck_btn)
         lay.addLayout(top)
 
         # Executable cards
@@ -1170,12 +1181,23 @@ class DoctorPage(QtWidgets.QWidget):
         browse_orca.clicked.connect(self._pick_orca)
         browse_pymol.clicked.connect(self._pick_pymol)
 
+        self._install_morf_btn = QtWidgets.QPushButton("Install MORFEUS")
+        self._install_morf_btn.setVisible(False)
+        self._install_morf_btn.clicked.connect(
+            lambda: self._start_install([("MORFEUS", ["-m", "pip", "install", "morfeus-ml>=0.7"])])
+        )
+        self._install_pkasso_btn = QtWidgets.QPushButton("Install pKasso")
+        self._install_pkasso_btn.setVisible(False)
+        self._install_pkasso_btn.clicked.connect(
+            lambda: self._start_install([("pKasso", ["-m", "dftfig.cli", "install-pkasso"])])
+        )
+
         rows = [
             ("ORCA Quantum Chemistry:", self._orca_lbl, browse_orca),
             ("PyMOL 3D Renderer:", self._pymol_lbl, browse_pymol),
             ("CPU & Memory:", self._hw_lbl, None),
-            ("MORFEUS Sterics:", self._morf_lbl, None),
-            ("pKasso (Optional pKa):", self._pkasso_lbl, None),
+            ("MORFEUS Sterics:", self._morf_lbl, self._install_morf_btn),
+            ("pKasso (Optional pKa):", self._pkasso_lbl, self._install_pkasso_btn),
             ("Python Interpreter:", self._py_lbl, None),
         ]
         for r, (k, val_lbl, btn) in enumerate(rows):
@@ -1189,14 +1211,78 @@ class DoctorPage(QtWidgets.QWidget):
         lay.addWidget(exe_card)
 
         # Packages table
-        self._pkg_table = QtWidgets.QTableWidget(0, 4)
-        self._pkg_table.setHorizontalHeaderLabels(["Library", "Import Name", "Required", "Version / Status"])
+        self._pkg_table = QtWidgets.QTableWidget(0, 5)
+        self._pkg_table.setHorizontalHeaderLabels(["Library", "Import Name", "Required", "Version / Status", "Action"])
         self._pkg_table.horizontalHeader().setStretchLastSection(True)
         self._pkg_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self._pkg_table.setAlternatingRowColors(True)
         lay.addWidget(self._pkg_table, 1)
 
+        # Live installation log card (hidden until user starts an installation)
+        self._install_card = QtWidgets.QFrame()
+        self._install_card.setProperty("card", True)
+        self._install_card.setVisible(False)
+        il = QtWidgets.QVBoxLayout(self._install_card)
+        il.setContentsMargins(14, 12, 14, 12)
+        il.setSpacing(8)
+
+        ibar = QtWidgets.QHBoxLayout()
+        self._install_status_lbl = QtWidgets.QLabel("Ready")
+        self._install_status_lbl.setStyleSheet("font-weight: 600;")
+        ibar.addWidget(self._install_status_lbl, 1)
+
+        self._cancel_install_btn = QtWidgets.QPushButton("Cancel")
+        self._cancel_install_btn.setProperty("kind", "danger")
+        self._cancel_install_btn.setEnabled(False)
+        self._cancel_install_btn.clicked.connect(self._installer.stop)
+        ibar.addWidget(self._cancel_install_btn)
+
+        self._hide_log_btn = QtWidgets.QPushButton("Hide Log")
+        self._hide_log_btn.clicked.connect(lambda: self._install_card.setVisible(False))
+        ibar.addWidget(self._hide_log_btn)
+        il.addLayout(ibar)
+
+        self._install_log = QtWidgets.QPlainTextEdit()
+        self._install_log.setReadOnly(True)
+        self._install_log.setProperty("console", True)
+        self._install_log.setMaximumHeight(170)
+        il.addWidget(self._install_log)
+        lay.addWidget(self._install_card)
+
+    def is_installing(self) -> bool:
+        return self._installer.is_running()
+
+    def stop_install(self) -> None:
+        self._installer.stop()
+
+    def _missing_items(self, info: dict) -> tuple[list[tuple[str, str]], list[tuple[str, list[str]]], int]:
+        """Return ``(missing_pip_pairs, install_tasks, n_missing_items)``."""
+        pkgs = info.get("packages") or []
+        missing_pips: list[tuple[str, str]] = []
+        seen_specs: set[str] = set()
+        for p in pkgs:
+            spec = str(p.get("pip_spec") or "").strip()
+            if not p.get("ok") and spec and spec not in seen_specs:
+                seen_specs.add(spec)
+                missing_pips.append((str(p.get("label") or p.get("module") or spec), spec))
+        if not info.get("morfeus_ok", True) and "morfeus-ml>=0.7" not in seen_specs:
+            seen_specs.add("morfeus-ml>=0.7")
+            missing_pips.append(("MORFEUS Sterics", "morfeus-ml>=0.7"))
+
+        tasks: list[tuple[str, list[str]]] = []
+        if missing_pips:
+            labels = ", ".join(lbl for lbl, _ in missing_pips)
+            tasks.append((labels, ["-m", "pip", "install", *(spec for _, spec in missing_pips)]))
+        need_pkasso = not bool(info.get("pkasso_ok", True))
+        if need_pkasso:
+            tasks.append(("pKasso", ["-m", "dftfig.cli", "install-pkasso"]))
+        n_missing = len(missing_pips) + (1 if need_pkasso else 0)
+        return missing_pips, tasks, n_missing
+
     def update_info(self, info: dict) -> None:
+        self._last_info = copy.deepcopy(info)
+        busy = self._installer.is_running()
+
         orca = info.get("orca") or ""
         ver = info.get("orca_version") or ""
         self._orca_lbl.setText(f"{orca}" + (f"  (ORCA {ver})" if ver else "") if orca else "Not found automatically.")
@@ -1205,6 +1291,11 @@ class DoctorPage(QtWidgets.QWidget):
         self._morf_lbl.setText(info.get("morfeus_why") or "")
         self._pkasso_lbl.setText(info.get("pkasso_why") or "")
         self._py_lbl.setText(info.get("python") or "")
+
+        self._install_morf_btn.setVisible(not bool(info.get("morfeus_ok", True)))
+        self._install_morf_btn.setEnabled(not busy)
+        self._install_pkasso_btn.setVisible(not bool(info.get("pkasso_ok", True)))
+        self._install_pkasso_btn.setEnabled(not busy)
 
         pkgs = info.get("packages") or []
         self._pkg_table.setRowCount(len(pkgs))
@@ -1216,7 +1307,70 @@ class DoctorPage(QtWidgets.QWidget):
             item = QtWidgets.QTableWidgetItem(st)
             item.setForeground(QtGui.QColor("#4ADE80" if p["ok"] else ("#F87171" if p["required"] else "#FBBF24")))
             self._pkg_table.setItem(r, 3, item)
+
+            spec = str(p.get("pip_spec") or "").strip()
+            if not p["ok"] and spec:
+                btn = QtWidgets.QPushButton("Install")
+                btn.setEnabled(not busy)
+                btn.clicked.connect(
+                    lambda _=False, s=spec, lbl=p["label"]: self._start_install([(lbl, ["-m", "pip", "install", s])])
+                )
+                self._pkg_table.setCellWidget(r, 4, btn)
+            else:
+                self._pkg_table.removeCellWidget(r, 4)
+                act = QtWidgets.QTableWidgetItem("Installed" if p["ok"] else "")
+                if p["ok"]:
+                    act.setForeground(QtGui.QColor("#4ADE80"))
+                self._pkg_table.setItem(r, 4, act)
         self._pkg_table.resizeColumnsToContents()
+
+        missing_pips, _tasks, n_missing = self._missing_items(info)
+        if n_missing > 0:
+            names = [lbl for lbl, _ in missing_pips]
+            if not bool(info.get("pkasso_ok", True)):
+                names.append("pKasso (optional pKa)")
+            self._install_all_btn.setText(f"Install Missing ({n_missing})")
+            self._install_all_btn.setEnabled(not busy)
+            self._install_all_btn.setToolTip("Install: " + ", ".join(names))
+        else:
+            self._install_all_btn.setText("All Packages Installed")
+            self._install_all_btn.setEnabled(False)
+            self._install_all_btn.setToolTip("All Python packages and optional pKasso are installed.")
+
+    def _install_all_missing(self) -> None:
+        _missing, tasks, _n = self._missing_items(self._last_info)
+        if tasks:
+            self._start_install(tasks)
+
+    def _start_install(self, tasks: list[tuple[str, list[str]]]) -> None:
+        if self._installer.is_running() or not tasks:
+            return
+        self._install_card.setVisible(True)
+        self._install_log.clear()
+        self._install_status_lbl.setText(f"Installing {tasks[0][0]}..." if len(tasks) == 1 else "Installing missing packages...")
+        self._install_all_btn.setEnabled(False)
+        self._install_morf_btn.setEnabled(False)
+        self._install_pkasso_btn.setEnabled(False)
+        self._recheck_btn.setEnabled(False)
+        self._cancel_install_btn.setEnabled(True)
+        self._hide_log_btn.setEnabled(False)
+        for r in range(self._pkg_table.rowCount()):
+            w = self._pkg_table.cellWidget(r, 4)
+            if w is not None:
+                w.setEnabled(False)
+        self._installer.install_tasks(tasks)
+
+    def _append_install_log(self, line: str) -> None:
+        self._install_log.appendPlainText(line)
+
+    def _on_install_finished(self, ok_flag: bool, msg: str) -> None:
+        self._install_status_lbl.setText(("OK — " if ok_flag else "Notice — ") + msg)
+        self._cancel_install_btn.setEnabled(False)
+        self._hide_log_btn.setEnabled(True)
+        self._recheck_btn.setEnabled(True)
+        if self._last_info:
+            self.update_info(self._last_info)
+        self.recheckRequested.emit()
 
     def _pick_orca(self) -> None:
         p, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Select ORCA Binary", str(Path.home()))
