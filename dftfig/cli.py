@@ -1,16 +1,18 @@
-"""The `dft` command: an interactive front door to the pipeline.
+"""The `dft` command: GUI-first studio with full CLI parity for HPC and scripting.
 
-Running `dft` with no arguments opens a menu. Every menu entry maps to a subcommand,
-so anything you can click you can also script:
+Running `dft` with no arguments opens the Desktop GUI automatically whenever a
+display and PySide6 are available, falling back to the interactive CLI workflow on
+headless servers:
 
-    dft                  interactive menu
-    dft gui              open the desktop GUI (`pip install "dftfig[gui]"`)
-    dft wizard           build or edit config.yaml
+    dft                  desktop GUI (or interactive guided CLI if headless)
+    dft gui              explicitly launch the desktop GUI (`pip install "dftfig[gui]"`)
+    dft install-desktop  add (or --uninstall) a Linux application-menu shortcut
+    dft wizard           interactive CLI parameter setup -> config.yaml
     dft run              run every stage
     dft run opt sp       run selected stages
     dft status           what is done and what is missing
     dft verify           re-check every file against runs/manifest.json
-    dft report           Word report with a Methods paragraph written from the run
+    dft report           Word/Markdown report written from the run
     dft qvf              one .qvf archive per molecule (structure, modes, orbitals, charges)
     dft params [KEY]     the parameter reference
     dft figures          rebuild the figures only
@@ -421,6 +423,10 @@ def main(argv=None) -> int:
             del argv[i:i + 2]
 
     if not argv:
+        from .gui import can_launch_gui, main as gui_main
+        if can_launch_gui():
+            gui_args = ["-c", str(cfg_path)] if (cfg_explicit or cfg_path.exists()) else []
+            return gui_main(gui_args)
         try:
             return guided(cfg_path)
         except (KeyboardInterrupt, EOFError):
@@ -445,6 +451,9 @@ def main(argv=None) -> int:
                 and (cfg_explicit or cfg_path.exists())):
             gui_args = ["-c", str(cfg_path)] + gui_args
         return gui_main(gui_args)
+    if cmd == "install-desktop":
+        from .gui import install_desktop_entry
+        return install_desktop_entry(uninstall="--uninstall" in rest)
     if cmd == "doctor":
         return _doctor()
     if cmd == "install-pkasso":

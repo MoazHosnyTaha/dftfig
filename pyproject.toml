@@ -91,7 +91,7 @@ version = { attr = "dftfig.__version__" }
 packages = ["dftfig", "dftfig.figures", "dftfig.gui", "dftfig.templates"]
 
 [tool.setuptools.package-data]
-dftfig = ["templates/*", "demo_data/*", "demo_data/runs/*/water/*"]
+dftfig = ["templates/*", "demo_data/*", "demo_data/runs/*/water/*", "gui/icon.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

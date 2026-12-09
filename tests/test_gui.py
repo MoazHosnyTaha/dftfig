@@ -231,3 +231,72 @@ def test_str_params_with_curated_choices_presets_and_custom_orca_keywords():
     out["molecules"]["structure_source"] = "smiles"
     out["molecules"]["definitions"] = {"ETOH": "CCO"}
     C.validate(out)
+
+
+def test_can_launch_gui_respects_headless_and_flags(monkeypatch):
+    import importlib.util
+
+    from dftfig import gui
+
+    monkeypatch.delenv("DFTFIG_NO_GUI", raising=False)
+    monkeypatch.delenv("DFTFIG_NO_TUI", raising=False)
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object() if name == "PySide6" else None)
+    assert gui.can_launch_gui() is True
+
+    monkeypatch.setenv("DFTFIG_NO_GUI", "1")
+    assert gui.can_launch_gui() is False
+    monkeypatch.delenv("DFTFIG_NO_GUI", raising=False)
+
+    monkeypatch.setenv("DFTFIG_NO_TUI", "1")
+    assert gui.can_launch_gui() is False
+    monkeypatch.delenv("DFTFIG_NO_TUI", raising=False)
+
+    if sys.platform.startswith("linux"):
+        monkeypatch.delenv("DISPLAY", raising=False)
+        monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+        assert gui.can_launch_gui() is False
+        monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+        assert gui.can_launch_gui() is True
+
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
+    assert gui.can_launch_gui() is False
+
+
+def test_cli_no_args_is_gui_first_with_headless_fallback(monkeypatch, tmp_path):
+    from dftfig import gui
+
+    calls = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(gui, "can_launch_gui", lambda: True)
+    monkeypatch.setattr(gui, "main", lambda args: calls.append(("gui", args)) or 0)
+    monkeypatch.setattr(cli, "guided", lambda cfg_path: calls.append(("cli", cfg_path)) or 0)
+
+    assert cli.main([]) == 0
+    assert calls == [("gui", [])]
+
+    calls.clear()
+    monkeypatch.setattr(gui, "can_launch_gui", lambda: False)
+    assert cli.main([]) == 0
+    assert len(calls) == 1 and calls[0][0] == "cli"
+
+
+def test_install_and_uninstall_desktop_entry(tmp_path):
+    from dftfig.gui import install_desktop_entry
+
+    apps = tmp_path / "applications"
+    icons = tmp_path / "icons"
+    assert install_desktop_entry(app_dir=apps, icon_dir=icons) == 0
+
+    desktop = apps / "dftfig.desktop"
+    icon = icons / "dftfig.svg"
+    assert desktop.is_file()
+    assert icon.is_file()
+    txt = desktop.read_text(encoding="utf-8")
+    assert "Terminal=false" in txt
+    assert "-m dftfig.gui" in txt
+    assert f"Icon={icon}" in txt
+
+    assert install_desktop_entry(app_dir=apps, icon_dir=icons, uninstall=True) == 0
+    assert not desktop.exists()
+    assert not icon.exists()

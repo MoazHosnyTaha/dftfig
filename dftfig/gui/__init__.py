@@ -7,9 +7,84 @@ PySide6 until ``launch()`` runs.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+
+def can_launch_gui() -> bool:
+    """True when PySide6 is installed and a graphical display is available."""
+    if os.environ.get("DFTFIG_NO_GUI") or os.environ.get("DFTFIG_NO_TUI"):
+        return False
+    if sys.platform.startswith("linux"):
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return False
+    return importlib.util.find_spec("PySide6") is not None
+
+
+def install_desktop_entry(app_dir: Path | None = None,
+                          icon_dir: Path | None = None,
+                          uninstall: bool = False) -> int:
+    """Install (or remove) a Linux .desktop menu shortcut + icon for dftfig."""
+    from ..theme import console, ok
+
+    xdg_data = Path(os.environ.get("XDG_DATA_HOME") or "~/.local/share").expanduser()
+    apps = Path(app_dir) if app_dir is not None else (xdg_data / "applications")
+    icons = Path(icon_dir) if icon_dir is not None else (xdg_data / "icons" / "hicolor" / "scalable" / "apps")
+    desktop_file = apps / "dftfig.desktop"
+    icon_dest = icons / "dftfig.svg"
+
+    if uninstall:
+        removed = []
+        for target in (desktop_file, icon_dest):
+            if target.exists() or target.is_symlink():
+                target.unlink()
+                removed.append(str(target))
+        if removed:
+            ok(f"removed desktop shortcut files: {', '.join(removed)}")
+        else:
+            console.print("  [muted]no dftfig desktop shortcut found to remove[/muted]")
+        return 0
+
+    apps.mkdir(parents=True, exist_ok=True)
+    icons.mkdir(parents=True, exist_ok=True)
+    icon_src = Path(__file__).with_name("icon.svg")
+    if icon_src.is_file():
+        shutil.copy2(icon_src, icon_dest)
+        icon_entry = str(icon_dest)
+    else:
+        icon_entry = "dftfig"
+
+    entry = (
+        "[Desktop Entry]\n"
+        "Version=1.0\n"
+        "Type=Application\n"
+        "Name=dftfig\n"
+        "GenericName=DFT & Publication Figure Studio\n"
+        "Comment=Automated ORCA DFT calculations and publication-ready molecular figures\n"
+        f'Exec="{sys.executable}" -m dftfig.gui\n'
+        f"Icon={icon_entry}\n"
+        "Terminal=false\n"
+        "Categories=Science;Chemistry;Education;\n"
+        "StartupWMClass=dftfig\n"
+    )
+    desktop_file.write_text(entry, encoding="utf-8")
+    desktop_file.chmod(0o755)
+
+    updater = shutil.which("update-desktop-database")
+    if updater:
+        try:
+            subprocess.run([updater, str(apps)], capture_output=True, timeout=10)
+        except Exception:
+            pass
+
+    ok(f"installed desktop launcher: {desktop_file}")
+    if icon_src.is_file():
+        ok(f"installed application icon: {icon_dest}")
+    return 0
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -76,4 +151,4 @@ def main(argv: list[str] | None = None) -> int:
     return launch(config_path=ns.config, project_dir=ns.project, theme=chosen_theme)
 
 
-__all__ = ["launch", "main"]
+__all__ = ["can_launch_gui", "install_desktop_entry", "launch", "main"]

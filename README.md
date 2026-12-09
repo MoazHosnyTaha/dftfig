@@ -129,14 +129,20 @@ config that produced it is left in `dftfig-demo/config.yaml`: change something a
 `dft figures -c dftfig-demo/config.yaml` to see what that setting does, still without
 ORCA.
 
-## Run
+## Run (Desktop GUI — recommended)
+
+Running `dft` (or `dftfig` / `dftfig-gui`) opens the **Desktop Studio** automatically whenever
+PySide6 and a graphical display are available:
 
 ```bash
-mkdir my_project && cd my_project
-dft init                       # scaffolds the folder
-cp /path/to/ligands/* molecules/   # SDF, MOL, MOL2, PDB, XYZ, .smi or .csv
-dft run                        # asks about every setting, then runs
+dft                    # opens the Desktop GUI (falls back to CLI on headless servers)
+dft install-desktop    # optional (Linux): add dftfig app shortcut + icon to your app menu
 ```
+
+Inside the GUI you can switch between **Dark (Calm)** and **Light (Clean)** themes (`Ctrl+T`),
+drag-and-drop ligands or paste SMILES with live 2D RDKit previews, adjust every parameter with
+explanations and cost estimates, run or stop ORCA stages live, zoom rendered figures, verify
+SHA-256 manifests, and export Markdown or Word reports.
 
 **Structures are the only required input.** Charge and multiplicity come from the formal
 charges in each file, so neutrals, cations and anions run together in one batch. MW, TPSA,
@@ -144,8 +150,18 @@ HBD, clogP, pKa, logD and the CNS MPO score are all derived from the connection 
 SMARTS table, or from a trained model if you install the optional pKasso) — you
 supply nothing but the molecules. Measured values override the predictions if you have them.
 
-`dft run` walks the pipeline in execution order and asks about each setting, showing what it
-does, how to choose it and what it costs. Enter keeps the value shown.
+## HPC / Batch CLI (Headless & Scripting)
+
+On university clusters, SSH sessions, or SLURM jobs without a display, every workflow runs cleanly
+from the command line:
+
+```bash
+mkdir my_project && cd my_project
+dft init                       # scaffolds config.yaml, molecules/ and data/
+cp /path/to/ligands/* molecules/   # SDF, MOL, MOL2, PDB, XYZ, .smi or .csv
+dft run                        # guided setup + full ORCA run (no questions if stages named)
+dft run opt sp                 # run selected stages non-interactively
+```
 
 ## What comes out
 
@@ -203,19 +219,21 @@ permeability, and the most labile position from the radical Fukui index.
 ## Commands
 
 ```
-dft run            walk the settings, then run everything
-dft gui            open the PySide6 desktop GUI (Dark & Light themes, optional [gui] extra)
-dftfig-gui         direct desktop GUI launcher
-dft run opt sp     named stages only, no questions
-dft doctor         what this machine provides
+dft                 open Desktop GUI (or guided CLI on headless servers)
+dft gui             explicitly launch the PySide6 desktop GUI (optional [gui] extra)
+dftfig-gui          direct desktop GUI launcher
+dft install-desktop add (or --uninstall) a Linux application-menu shortcut
+dft run             walk the settings, then run everything
+dft run opt sp      named stages only, no questions
+dft doctor          what this machine provides
 dft install-pkasso  optional trained pKa model, in a private environment
-dft status         what is done, missing, or not a minimum
-dft validate       check settings against this machine
-dft params [KEY]   the parameter reference
-dft verify         confirm the results match the manifest
+dft status          what is done, missing, or not a minimum
+dft validate        check settings against this machine
+dft params [KEY]    the parameter reference
+dft verify          confirm the results match the manifest
 dft run ensemble    with ensemble.enabled: GOAT conformers, DFT re-optimization, Boltzmann-weighted descriptors
-dft qvf            one .qvf archive per molecule for vibe-view (needs the QVF writer, see docs/usage.md)
-dft report         write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
+dft qvf             one .qvf archive per molecule for vibe-view (needs the QVF writer, see docs/usage.md)
+dft report          write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
 ```
 
 ## Documentation

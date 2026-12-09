@@ -44,6 +44,9 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._doctor_thread: DoctorWorker | None = None
 
         self.setWindowTitle(f"dftfig v{__version__} — Automated DFT & Publication Figure Studio")
+        icon_file = Path(__file__).with_name("icon.svg")
+        if icon_file.is_file():
+            self.setWindowIcon(QtGui.QIcon(str(icon_file)))
         self.setMinimumSize(1160, 740)
         self.resize(1380, 860)
 
