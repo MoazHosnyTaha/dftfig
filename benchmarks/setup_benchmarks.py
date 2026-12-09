@@ -372,7 +372,8 @@ def _write_runner_script(dest: Path, jobs: list[tuple[str, str, Path]]) -> Path:
     job_lines = []
     for suite_id, job_id, proj_dir in jobs:
         rel = proj_dir.relative_to(dest)
-        stages = "conformers opt sp fukui uv nmr cubes descriptors render figures"
+        # Valid dftfig.cli.STAGES (skipping ensemble which is disabled in these configs)
+        stages = "build opt sp fukui uvvis cubes descriptors nmr figures"
         job_lines.append(f'run_one "{suite_id}" "{job_id}" "{rel}" "{stages}"')
     jobs_block = "\n".join(job_lines)
 

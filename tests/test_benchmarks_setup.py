@@ -15,6 +15,12 @@ def test_scaffold_and_analyze_benchmarks_end_to_end(tmp_path, monkeypatch):
     assert (dest / "run_benchmarks.sh").is_file()
     assert (dest / "analyze_results.py").is_file()
 
+    from dftfig import cli as CLI
+    runner_txt = (dest / "run_benchmarks.sh").read_text(encoding="utf-8")
+    for st in ("build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "nmr", "figures"):
+        assert st in CLI.STAGES
+        assert st in runner_txt
+
     # Verify mixed formal charges are preserved in 3A SDFs
     from dftfig import config as C
     from dftfig import molecules as M
