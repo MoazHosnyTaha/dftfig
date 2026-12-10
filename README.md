@@ -245,10 +245,19 @@ atom-condensed radical Fukui index f⁰ on each structure. These are reactivity 
 
 ![CNS MPO and Fukui labile sites](docs/assets/bench_mpo_metabolism.png)
 
-**Spectroscopy from the same run**: harmonic IR from the frequency job, TDDFT UV-Vis (ωB97X-D4/def2-TZVP, 10
-states) and GIAO ¹H NMR (PBE0/pcSseg-2) referenced to TMS computed at the same level.
+**Spectroscopy from the same run.** Harmonic IR spectra come free from the frequency jobs already run for the
+minimum check (r2SCAN-3c, unscaled):
 
-![IR, UV-Vis and 1H NMR spectra](docs/assets/bench_spectroscopy.png)
+![Harmonic IR spectra of eight approved drugs](docs/assets/bench_ir_spectra.png)
+
+TDDFT UV-Vis spectra (ωB97X-D4/def2-TZVP, 10 states, SMD water), with oscillator strengths as sticks:
+
+![TDDFT UV-Vis spectra of eight approved drugs](docs/assets/bench_uv_spectra.png)
+
+GIAO ¹H NMR spectra (PBE0/pcSseg-2) referenced to TMS computed at the same level; dashed lines mark exchangeable
+OH/NH protons:
+
+![GIAO 1H NMR spectra of eight approved drugs](docs/assets/bench_nmr_spectra.png)
 
 **Mixed charges in one batch.** Benzoate (−1), choline (+1), ethanol (0) and glycine (zwitterion) run together
 from their formal charges in SMD water, at ma-def2 basis sets; glycine stayed zwitterionic.
