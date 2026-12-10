@@ -18,6 +18,32 @@ It exists because the gap between "the calculation finished" and "the figure is 
 manuscript" is usually a week of manual Avogadro, GaussView, PyMOL and Illustrator work
 that nobody records, and that nobody can reproduce afterwards.
 
+## Why dftfig
+
+- **Structures in, figures out.** SDF, MOL, MOL2, PDB, XYZ, SMILES or CSV. Charge and multiplicity come from the
+  formal charges, so cations, anions, zwitterions and neutrals run in one batch and one solvent loop.
+- **Desktop-first, CLI when you need it.** `dft` opens the PySide6 Desktop Studio (guided settings with explanations
+  and cost estimates for all 128 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
+  MEP surfaces, Fukui colouring and normal modes). On a cluster or over SSH the same workflow runs headless.
+- **Ten stages, one command.** Optimization + frequencies, property single point, N±1 single points, cubes and
+  electrostatic potential, optional TDDFT UV-Vis, GIAO ¹H NMR, GOAT conformer ensembles with Boltzmann weighting,
+  descriptors, figures and a Word/Markdown report.
+- **It checks its own geometries.** Every optimization is followed by a frequency job. A saddle point is restarted
+  automatically (displacement along the imaginary mode, then a finer grid and tighter convergence), the best
+  attempt is kept, and a structure that is still not a minimum is stamped on the figure — never silently plotted.
+- **Drug-discovery layer included.** HOMO/LUMO, ΔSCF IE/EA, conceptual-DFT indices, condensed Fukui functions
+  (Hirshfeld, MBIS, CHELPG, RESP, Löwdin, Mulliken, Mayer), pKa (built-in SMARTS model or Uni-pKa/MolGpKa via
+  pKasso), speciation, logD₇.₄, TPSA, CNS MPO and radical-Fukui labile sites; MORFEUS steric and shape descriptors.
+- **Machine-learning ready tables.** `descriptors.csv` (one row per molecule × medium) and `atom_descriptors.csv`
+  (one row per atom) carry every number behind the figures, plus a `warnings` column.
+- **Honest figures.** Electrostatic-potential colour ranges are measured from the surfaces and shared across
+  molecules; an unbound (positive) LUMO is labelled "not an excitation energy"; predicted values are labelled as
+  predictions.
+- **Verifiable.** `manifest.json` records dftfig commit, ORCA and library versions, the settings hash, every ORCA
+  keyword line and a SHA-256 per file; `dft verify` re-checks them. `dft report` writes the methods paragraph and
+  the citations of every method that was actually used.
+- **Extensible.** A figure is a plugin: a `.py` file with `NAME`, `TITLE`, `REQUIRES` and `build(ctx)`.
+
 ## Install
 
 Three pieces: the Python package, PyMOL for the 3D panels, and ORCA itself. The first two
@@ -192,33 +218,42 @@ and RDKit, computed on the geometry ORCA already optimized — no extra quantum 
 and no external program. They describe that one optimized conformer, not a
 Boltzmann-weighted ensemble. Set `property.sterics: false` to skip them.
 
-## What the figures look like
+## What the figures look like (benchmark runs, unedited)
 
-Erlotinib and sorafenib, straight from their PubChem conformer SDFs, at
-r2SCAN-3c/def2-TZVP in SMD water. Nothing was edited afterwards; every number on these
-panels was parsed from the ORCA outputs, and the footnote carries the dftfig version and
-a hash of the settings that produced them.
+Every image below is the output of the benchmark projects described in the next section, produced by dftfig and
+not edited afterwards. Every number on the panels was parsed from the ORCA outputs; the footer stamps the method,
+the dftfig version and the settings hash. Suite 1 uses eight approved drugs (acetaminophen, caffeine, diazepam,
+fluoxetine, ibuprofen, lidocaine, metformin, propranolol) at r2SCAN-3c // ωB97X-D4/def2-TZVP in SMD water.
 
-![Optimized geometries, frontier orbitals and the electrostatic potential of erlotinib and sorafenib](docs/assets/example_frontier_orbitals.png)
+**Frontier orbitals and electrostatic potential.** Optimized geometry with the minimum check (acetaminophen and
+caffeine started as saddle points and were repaired by one automatic restart each), HOMO and LUMO, and V(r) on
+the 0.0004 a.u. density isosurface on a colour scale shared by all eight molecules.
 
-Geometry with the imaginary-frequency check, HOMO and LUMO with the gap
-(3.159 and 3.307 eV), and V(r) on the 0.0004 a.u. density isosurface. The colour scale is
-measured from the surfaces themselves and shared by both molecules, so the two panels can
-be compared.
+![Frontier orbitals and MEP of eight approved drugs](docs/assets/bench_frontier_orbitals.png)
 
-![Ionizable centres and net charge against pH](docs/assets/example_speciation.png)
+**Ionizable centres and net charge against pH**, here with pKa values from the optional trained model (pKasso,
+Uni-pKa), labelled as predictions.
 
-Hydrogen-bond donors and acceptors marked on the 2D structure, the predicted pKa on the
-site it belongs to, and net charge across pH 0–14.
+![Speciation of eight approved drugs](docs/assets/bench_speciation.png)
 
-![Crippen lipophilicity painted on the molecular surface](docs/assets/example_lipophilicity.png)
+**Lipophilicity painted on the molecular surface** (per-atom Crippen contributions), with TPSA and clogP.
 
-Per-atom logP contributions on the molecular surface, with TPSA and clogP beneath each.
+![Molecular lipophilicity potential](docs/assets/bench_lipophilicity.png)
 
-![CNS MPO space and predicted sites of metabolism](docs/assets/example_mpo_metabolism.png)
+**CNS MPO space and radical-Fukui labile sites.** clogD₇.₄ against TPSA coloured by CNS MPO score, and the
+atom-condensed radical Fukui index f⁰ on each structure. These are reactivity indices, not CYP predictions.
 
-logD against TPSA inside the CNS MPO desirable box, bubble area scaled by predicted
-permeability, and the most labile position from the radical Fukui index.
+![CNS MPO and Fukui labile sites](docs/assets/bench_mpo_metabolism.png)
+
+**Spectroscopy from the same run**: harmonic IR from the frequency job, TDDFT UV-Vis (ωB97X-D4/def2-TZVP, 10
+states) and GIAO ¹H NMR (PBE0/pcSseg-2) referenced to TMS computed at the same level.
+
+![IR, UV-Vis and 1H NMR spectra](docs/assets/bench_spectroscopy.png)
+
+**Mixed charges in one batch.** Benzoate (−1), choline (+1), ethanol (0) and glycine (zwitterion) run together
+from their formal charges in SMD water, at ma-def2 basis sets; glycine stayed zwitterionic.
+
+![Mixed-charge batch](docs/assets/bench_mixed_charges_mep.png)
 
 ## Commands
 
@@ -240,14 +275,41 @@ dft qvf             one .qvf archive per molecule for vibe-view (needs the QVF w
 dft report          write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
 ```
 
-## Benchmarks & Validation (v1.0.0)
+## Benchmarks & validation
 
-Reproducible 3-part benchmark scripts and post-run analyzers live in [benchmarks/](benchmarks/):
+Three suites, eight projects, run with ORCA 6.1.0 on one laptop (Intel Core i5-12450HX, 6 cores per job).
+Scripts, configurations, reference data and analyzers are in [benchmarks/](benchmarks/). The benchmark runs used
+commit `c4f93ed`; later commits do not change any number below. All **1,021 files** recorded in the eight
+manifests re-hash to the recorded SHA-256 values.
 
-- **8 FDA-Approved Drugs Showcase (`r2SCAN-3c // wB97X-D4/def2-TZVP`, `SMD water`):** 8/8 converged to verified minima (including automatic 1-restart saddle recovery on `Acetaminophen` and `Caffeine`), generating all 7 figure types, `pKasso` speciation/CNS MPO, MORFEUS sterics, and `.qvf` 3D archives.
-- **NIST WebBook Vertical IE & CCCBDB Dipoles (`N = 6`):** `r2SCAN-3c // wB97X-D4/def2-TZVP` achieved dipole MAE = `0.072 D` ($R^2 = 0.996$) and $\Delta$-SCF IE MAE = `0.199 eV` while running ~20% faster than full `wB97X-D4/def2-SVP` and 39% faster than `wB97X-D4/def2-SVP // 6-311++G(d,p)`.
-- **Solution-Phase GIAO $^1$H NMR in $\text{CDCl}_3$ (`PBE0/pcSseg-2` vs. Fulmer et al. 2010, `N = 11`):** MAE = `0.114 ppm`, RMSE = `0.182 ppm`, $R^2 = 0.9960$.
-- **Robustness:** Single-batch mixed formal charges (`+1`, `0`, `-1`, zwitterion) across `SMD water` and `1-octanol`, plus automatic 1-restart recovery from exact $D_{3h}$ planar `NH3` (`-831.89 cm^-1`) and eclipsed `C2H6` (`-301.21 cm^-1`) transition states.
+![Validation against NIST ionization energies, CCCBDB dipoles and Fulmer 1H shifts](docs/assets/bench_validation_nist_nmr.png)
+
+**Ionization energies and dipoles (gas phase, n = 6: benzene, phenol, aniline, fluorobenzene, pyridine, acetone).**
+Reference IEs from the NIST WebBook, dipoles from CCCBDB.
+
+| Level (optimization // property) | ΔSCF IE MAE (eV) | Koopmans IE MAE (eV) | Dipole MAE (D) | ORCA time per molecule (s) |
+|---|---|---|---|---|
+| r2SCAN-3c // ωB97X-D4/def2-TZVP | 0.20 | 0.26 | 0.072 | 172 |
+| B3LYP-D3(BJ)/def2-SVP // def2-TZVP | 0.18 | 2.38 | 0.096 | 167 |
+| **ωB97X-D4/def2-SVP // def2-TZVP (default)** | **0.18** | **0.23** | **0.084** | 214 |
+| ωB97X-D4/def2-SVP // 6-311++G(d,p) | 0.22 | 0.28 | 0.120 | 284 |
+
+ΔSCF IEs are equally good for all four levels. Only the range-separated hybrid also makes the HOMO eigenvalue a
+usable IE (B3LYP's Koopmans error is 2.4 eV). n = 6 is a sanity check, not a functional benchmark.
+
+**¹H NMR in CDCl₃ (8 solvents, 11 resonances, Fulmer et al. 2010).** GIAO PBE0/pcSseg-2 on ωB97X-D4/def2-SVP
+geometries, SMD chloroform: MAE 0.11 ppm, RMSE 0.18 ppm, largest error 0.48 ppm (benzene). No scaling or fitting.
+
+**Robustness.** 56 ordinary optimizations across the suites: 3 started as saddle points and all 3 reached minima
+after one automatic restart. Two deliberate transition-state inputs were also repaired: planar NH₃
+(−831.9 cm⁻¹ → pyramidal minimum) and eclipsed ethane (−301.2 cm⁻¹ → staggered minimum). All 58 final structures
+are minima.
+
+**Approved-drug showcase.** 8 drugs, 52 ORCA jobs, about 6 h of wall time on the laptop, all seven figure types
+and the report produced without manual steps.
+
+**Structure-only properties (12 drugs with measured values).** Built-in SMARTS pKa: MAE 0.67 on 11/12 centres
+(MAE 1.36 on the 4 centres not used to set the table). Uni-pKa via pKasso: MAE 0.21. Crippen logP: MAE 0.62.
 
 ## Documentation
 
