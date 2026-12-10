@@ -55,6 +55,43 @@ def global_descriptors(ie: float, ea: float) -> dict:
     return out
 
 
+#: <S^2> above S(S+1) by more than this fraction marks a spin-contaminated solution.
+SPIN_CONTAMINATION_FRACTION = 0.10
+
+
+def _open_shell_and_ecp(sp, row: dict) -> list[str]:
+    """Columns and warnings that only exist for open-shell species or ECP elements.
+
+    Closed-shell organics get nothing from here, so their descriptors.csv is unchanged.
+    """
+    from . import elements as E
+    notes = []
+    osh = parsers.open_shell_orbitals(sp)
+    row.update(osh)
+    s2 = parsers.s_squared(sp) if osh else {}
+    if s2:
+        row.update(s2)
+        ideal = s2["S2_ideal"]
+        if ideal > 0 and s2["S2_excess"] > SPIN_CONTAMINATION_FRACTION * ideal:
+            notes.append(f"spin contamination: <S^2> = {s2['S2']:.3f} vs {ideal:.3f} ideal - "
+                         f"the unrestricted solution mixes in higher spin states")
+    syms = parsers.atom_symbols(sp)
+    try:
+        from rdkit import Chem
+        pt = Chem.GetPeriodicTable()
+        zs = [pt.GetAtomicNumber(x) for x in syms]
+    except Exception:
+        zs = []
+    if zs and max(zs) > 36:
+        core = E.ecp_core_electrons("def2", zs)
+        row["ecp_core_electrons"] = core
+        nel, q = parsers.n_electrons(sp), parsers.total_charge(sp)
+        if nel is not None and q is not None and nel != sum(zs) - q - core:
+            notes.append(f"electron count: ORCA treated {nel} electrons, expected "
+                         f"{sum(zs) - q - core} with the def2-ECP - check the basis/ECP assignment")
+    return notes
+
+
 def collect(cfg: dict) -> pd.DataFrame:
     """Build the descriptor table over every molecule x medium that completed."""
     work = Path(cfg["execution"]["work_dir"])
@@ -83,6 +120,7 @@ def collect(cfg: dict) -> pd.DataFrame:
                 "dipole_D": parsers.dipole(sp),
                 **hl,
             }
+            extra_notes = _open_shell_and_ecp(sp, row)
 
             # Steric and shape descriptors, from the same optimized geometry the single
             # point was run on - so they describe the structure the electronic numbers
@@ -118,7 +156,7 @@ def collect(cfg: dict) -> pd.DataFrame:
                     row.update({f"{key}_deltascf": v for key, v in k.items()})
 
             # --- sanity checks that decide whether the numbers mean anything ---------
-            notes = []
+            notes = list(extra_notes)
             if hl and hl.get("e_lumo_eV", -1) > 0:
                 notes.append("LUMO above vacuum level")
             k_ea = row.get("EA_eV_koopmans")

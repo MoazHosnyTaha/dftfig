@@ -94,6 +94,18 @@ TRACKED_SUFFIXES = (".inp", ".out", ".xyz", ".cube", ".csv", ".pml", ".pdb",
                     ".png", ".pdf", ".svg")
 
 
+#: Keys added after v1.0.0, with the value that reproduces the earlier behaviour. At that
+#: value they are left out of the hash, so every configuration written before they existed
+#: keeps its config_sha (and every published result stays matched to its settings). Set to
+#: anything else, they change the chemistry and are hashed like any other key.
+HASH_NEUTRAL_AT_DEFAULT = {
+    "molecules.charges": {},
+    "molecules.multiplicities": {},
+    "theory.stability_check": False,
+    "conformers.xtb_preopt": False,
+}
+
+
 # --------------------------------------------------------------------- configuration
 def hashable_config(cfg: dict) -> dict:
     """The part of the configuration that can change a number."""
@@ -104,8 +116,16 @@ def hashable_config(cfg: dict) -> dict:
         if not isinstance(params, dict):
             out[section] = params
             continue
-        out[section] = {k: v for k, v in params.items()
-                        if f"{section}.{k}" not in HASH_EXCLUDED_KEYS}
+        kept = {}
+        for k, v in params.items():
+            key = f"{section}.{k}"
+            if key in HASH_EXCLUDED_KEYS:
+                continue
+            if key in HASH_NEUTRAL_AT_DEFAULT and (v == HASH_NEUTRAL_AT_DEFAULT[key]
+                                                   or v in (None, "")):
+                continue
+            kept[k] = v
+        out[section] = kept
     return out
 
 

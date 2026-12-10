@@ -115,6 +115,10 @@ CITATIONS = {
         'Ditchfield R (1974) Self-consistent perturbation theory of diamagnetism. Molecular Physics 27:789-807. https://doi.org/10.1080/00268977400100711'),
     'wolinski1990': (
         'Wolinski K, Hinton JF, Pulay P (1990) Efficient implementation of the gauge-independent atomic orbital method for NMR chemical shift calculations. Journal of the American Chemical Society 112:8251-8260. https://doi.org/10.1021/ja00179a005'),
+    'andrae1990': (
+        'Andrae D, Häußermann U, Dolg M, Stoll H, Preuß H (1990) Energy-adjusted ab initio pseudopotentials for the second and third row transition elements. Theoretica Chimica Acta 77:123-141. https://doi.org/10.1007/BF01114537'),
+    'metz2000': (
+        'Metz B, Stoll H, Dolg M (2000) Small-core multiconfiguration-Dirac–Hartree–Fock-adjusted pseudopotentials for post-d main group elements: Application to PbH and PbO. The Journal of Chemical Physics 113:2563-2569. https://doi.org/10.1063/1.1305880'),
     'rdkit': (
         'RDKit: open-source cheminformatics. https://www.rdkit.org'),
     'pymol': (

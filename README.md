@@ -23,7 +23,7 @@ that nobody records, and that nobody can reproduce afterwards.
 - **Structures in, figures out.** SDF, MOL, MOL2, PDB, XYZ, SMILES or CSV. Charge and multiplicity come from the
   formal charges, so cations, anions, zwitterions and neutrals run in one batch and one solvent loop.
 - **Desktop-first, CLI when you need it.** `dft` opens the PySide6 Desktop Studio (guided settings with explanations
-  and cost estimates for all 128 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
+  and cost estimates for all 133 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
   MEP surfaces, Fukui colouring and normal modes). On a cluster or over SSH the same workflow runs headless.
 - **Ten stages, one command.** Optimization + frequencies, property single point, N±1 single points, cubes and
   electrostatic potential, optional TDDFT UV-Vis, GIAO ¹H NMR, GOAT conformer ensembles with Boltzmann weighting,
@@ -327,7 +327,7 @@ and the report produced without manual steps.
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 128 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 133 parameters |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending
@@ -339,14 +339,23 @@ dftfig. The seven built-ins are the reference implementations;
 
 ## Known limits
 
-Closed-shell organics. No ECPs or transition metals; TDDFT (`uvvis.enabled`) computes vertical
-singlet excitations without vibronic structure, and GIAO NMR (`nmr.enabled`) averages
-topologically equivalent nuclei without spin-spin coupling (exchangeable OH/NH/SH shifts are
-flagged because implicit solvation does not model explicit hydrogen bonding). The default pKa model is
-SMARTS class averages (about ±1 log unit, validated against 17 reference compounds in
-`tests/test_pka.py`, with one documented failure); `figures.pka_source: pkasso` uses a trained
-model instead (optional install, see docs/methods.md for the licence note). Permeability, clearance and protein
-binding have no structural estimate — supply them or the panels say so.
+Built for closed-shell organic molecules, with these extensions (branch
+`feature/beyond-closed-shell`, see [docs/methods.md](docs/methods.md#beyond-closed-shell-organics)):
+elements beyond Kr with def2 effective core potentials (lanthanides are not supported);
+open-shell molecules with unrestricted DFT, <S^2> checks and a spin-density figure (no NMR,
+pKa or logD for them); explicit microsolvation for exchangeable-proton NMR
+(`nmr.explicit_solvent`); and experimental support for transition-metal complexes (3D input,
+charge and spin set per molecule, xTB pre-optimization, no drug-property layer).
+
+TDDFT (`uvvis.enabled`) computes vertical singlet excitations without vibronic structure, and
+GIAO NMR (`nmr.enabled`) averages topologically equivalent nuclei without spin-spin coupling.
+Implicit solvation does not describe hydrogen bonding to the solvent unless
+`nmr.explicit_solvent` is used. A single conformer is computed unless the GOAT ensemble stage
+is enabled. The default pKa model is SMARTS class averages (about ±1 log unit, validated against
+17 reference compounds in `tests/test_pka.py`, with one documented failure);
+`figures.pka_source: pkasso` uses a trained model instead (optional install, see
+docs/methods.md for the licence note). Permeability, clearance and protein binding have no
+structural estimate — supply them or the panels say so.
 
 ## Citing dftfig
 

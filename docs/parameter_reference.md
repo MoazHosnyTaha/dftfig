@@ -106,6 +106,20 @@ Name-to-SMILES map, used when structure_source is 'smiles' or 'xyz'. Ignored for
 
 **How to choose.** Empty by default - this pipeline has no built-in compounds. Add your own as NAME: SMILES, or switch to SDF/auto folder input. Panel order in every figure follows the order given here. Keep names short: they become directory names and figure labels (or run `dft demo` to preview figures without ORCA).
 
+### `molecules.charges`
+**Per-molecule charge overrides** · type `kvlist` · default `{}`
+
+NAME: charge. Overrides the charge detected from formal charges for the named molecules only.
+
+**How to choose.** Leave empty for organic molecules drawn with their formal charges. Use it for metal complexes and other structures whose formal charges RDKit cannot express (dative bonds, delocalized ions).
+
+### `molecules.multiplicities`
+**Per-molecule spin multiplicity** · type `kvlist` · default `{}`
+
+NAME: 2S+1. Overrides the spin state for the named molecules only (1 singlet, 2 doublet, 3 triplet, ...).
+
+**How to choose.** Needed for open-shell transition-metal complexes and for any molecule whose ground state is not the lowest spin state (triplet carbenes and nitrenes, O2 written without radical electrons). Radicals drawn with explicit unpaired electrons ([O][O], nitroxides) are detected without it. Anything other than 1 switches ORCA to unrestricted DFT (UKS).
+
 ### `molecules.use_sdf_geometry`
 **Use 3D coordinates from the file** · type `bool` · default `True`
 
@@ -165,6 +179,15 @@ Seed for the ETKDG embedding. Fixing it makes the whole pipeline bit-reproducibl
 Maximum optimization steps per conformer at the force-field level.
 
 **How to choose.** 2000 converges essentially any drug-like molecule. Raise only if the log reports unconverged conformers.
+
+### `conformers.xtb_preopt`  *(advanced)*
+**GFN2-xTB pre-optimization** · type `bool` · default `False`
+
+Optimizes the starting geometry with GFN2-xTB (ORCA's otool_xtb) before the DFT optimization. Always used for structures the force fields cannot type.
+
+**How to choose.** Off for organic molecules: MMFF94s is fast and good for them. Molecules with metals or other elements MMFF and UFF do not parameterize get the xTB step automatically, because an untyped force field leaves the embedded geometry unoptimized. Turn on to use xTB for every molecule.
+
+**Cost.** seconds to a minute per molecule
 
 ## Level of theory (geometry optimization)  (`theory`)
 *The functional, basis set and convergence settings for the OPT+FREQ step.*
@@ -373,6 +396,15 @@ Temperature for the ideal-gas/rigid-rotor/harmonic-oscillator free-energy correc
 Uses Grimme's quasi-RRHO damping on low-frequency vibrations in ORCA thermochemistry (ORCA 6 default).
 
 **How to choose.** Keep ON (ORCA 6 default) for flexible organic molecules: pure harmonic RRHO diverges for very small frequencies (<100 cm^-1). Turn OFF only when matching legacy pure-RRHO numbers.
+
+### `theory.stability_check`  *(advanced)*
+**SCF stability analysis** · type `bool` · default `False`
+
+Asks ORCA to test the property single point for a lower-energy SCF solution (%scf StabPerform) and to re-converge to it if one exists.
+
+**How to choose.** Leave off for closed-shell organics. Turn on for radicals, diradicals, triplets and open-shell metal complexes, where the first SCF solution is often not the lowest one (broken symmetry, wrong orbital occupation).
+
+**Cost.** adds one response calculation to each property single point
 
 ## Implicit solvation  (`solvation`)
 *The continuum-solvent treatment, applied to every stage.*
@@ -685,6 +717,15 @@ Empty reuses property.basis_sp.
 The compound whose shielding defines 0 ppm; its geometry is optimized with the main settings and its shielding computed with the shielding settings.
 
 **How to choose.** TMS for 1H and 13C. Change it only to refer to another standard, and then read the shifts as relative to that compound.
+
+### `nmr.explicit_solvent`  *(advanced)*
+**Explicit solvent molecules (cluster-continuum)** · type `int` · default `0` · range `0–30`
+
+Number of explicit solvent molecules ORCA's SOLVATOR places around each solute before a second, cluster-continuum NMR calculation. 0 = implicit solvent only.
+
+**How to choose.** 0 for CH protons, which the continuum describes well. 3-8 when OH, NH or COOH shifts matter: those protons are set by the hydrogen bond they donate, which only explicit solvent provides. Results go to separate *_microsolv.csv tables next to the implicit-only ones. Needs xTB (ships with ORCA 6) and a non-gas solvent; placement is stochastic, so one cluster is one sample.
+
+**Cost.** one xTB placement, one cluster optimization and one larger GIAO job per molecule
 
 ### `nmr.use_ensemble`  *(advanced)*
 **Average over the conformer ensemble** · type `bool` · default `True`
@@ -1018,6 +1059,7 @@ Selects which figures are assembled. The four below are built in; any plugin dis
 | `mpo_metabolism` | CNS MPO space and metabolism maps | logD against TPSA with the CNS MPO score, plus site-of-metabolism maps weighted by the radical Fukui index. | `recommended` |
 | `ir_spectrum` | Infrared spectra | Harmonic IR spectrum of every molecule, broadened with Lorentzians, read from the frequency job the optimization already ran. Also writes ir_peaks.csv. Not drawn unless you select it. |  |
 | `uv_spectrum` | UV-Vis spectra | Spectrum from the TDDFT excitations (needs uvvis.enabled), Gaussian-broadened, with the oscillator strengths as sticks. Also writes uv_spectra.csv. Not drawn unless you select it. |  |
+| `spin_density` | Spin density of open-shell molecules | Loewdin spin populations (alpha minus beta) of radicals, triplets and other open-shell molecules on the 2D structure, with <S^2>. Closed-shell molecules are left out. Not drawn unless you select it. |  |
 | `nmr_spectrum` | 1H NMR spectra | Stick-and-line spectrum of the computed proton environments (needs nmr.enabled): one line per environment, area proportional to the proton count, no coupling. Also writes nmr_spectra.csv. Not drawn unless you select it. |  |
 
 ### `figures.plugin_dir`  *(advanced)*

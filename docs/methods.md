@@ -418,6 +418,47 @@ awk -F, 'NR==1 || $NF != ""' runs/descriptors.csv
 ---
 
 
+## Beyond closed-shell organics
+
+dftfig was built for closed-shell organic molecules. These additions widen that, each with
+its limits stated.
+
+**Heavy elements and effective core potentials.** With any def2-type basis (and the `-3c`
+composites) ORCA puts the def2 effective core potential on every element from Rb on: 28 core
+electrons for Rb-Xe, 46 for Cs-La, 60 for Hf-Rn. dftfig leaves those electrons out of the
+orbital numbering for the HOMO/LUMO cubes and checks the count against ORCA's NEL. Basis sets
+that stop earlier (pcSseg-n and pcseg-n at Kr, 6-31G* at Zn, 6-311G* and Dunning sets without
+the 3d metals) get the def2 basis of matching zeta for the uncovered elements only, with the
+def2-ECP beyond Kr; the substitution is printed and written in the report. Lanthanides are
+refused (no def2 basis without 4f-in-core ECPs). The coverage table in `dftfig/elements.py` is
+conservative: an element marked uncovered only receives the def2 substitute.
+
+**Open-shell molecules.** Radicals drawn with explicit unpaired electrons get the matching
+multiplicity; anything else is set per molecule with `molecules.multiplicities`. Open-shell
+species run unrestricted (UKS). `descriptors.csv` keeps the alpha frontier orbitals in the
+usual columns (for a doublet the alpha HOMO is the SOMO) and adds the beta pair, the
+spin-unresolved HOMO/LUMO, <S^2> and a spin-contamination warning above 10% of S(S+1).
+Switch on `theory.stability_check` for diradicals, triplets and metal complexes, where the
+first SCF solution is often not the lowest. The `spin_density` figure maps Loewdin spin
+populations. Not provided: NMR of open-shell species (paramagnetic shifts need hyperfine
+terms), pKa/logD for radicals, broken-symmetry DFT and spin-state energetics.
+
+**Explicit solvent for exchangeable protons.** An implicit solvent has no hydrogen bonds,
+so OH, NH and COOH shifts are poorly described. `nmr.explicit_solvent: N` adds a
+cluster-continuum calculation: ORCA's SOLVATOR places N solvent molecules around the
+optimized solute (GFN2-xTB with ALPB), the cluster is re-optimized in the continuum without
+frequencies, and the solute's GIAO shifts are written to `nmr_environments_microsolv.csv`
+beside the implicit-only table. One cluster is one stochastic sample of the solvent shell;
+average several or report it as a single sample. Whether it improves a given shift is an
+empirical question - compare the two tables against experiment before relying on it.
+
+**Transition-metal complexes (experimental).** Supply a 3D structure (crystal or built), set
+the charge and spin with `molecules.charges` / `molecules.multiplicities`, and use a def2
+basis or a `-3c` method. The force fields do not describe metals, so the starting geometry is
+pre-optimized with GFN2-xTB automatically. pKa, logD and the CNS MPO score are not produced.
+Spin-state energetics depend strongly on the functional; dftfig computes the state you ask
+for and does not choose it.
+
 ## Provenance — tracing a number back to its calculation
 
 A figure in a manuscript is a claim. Six months later, a reviewer asks which functional produced

@@ -84,17 +84,19 @@ def build(ctx: FigureContext) -> list:
         r = ctx.descriptor_row(n, solvent)
         if r is None:
             continue
+        # Open shell: homo_lumo() gives the alpha set, so e_homo_eV is the alpha SOMO and
+        # e_lumo_eV the alpha LUMO - the two orbitals the cubes show (orca_io._plots_block).
+        open_shell = bool(r.get("open_shell")) if not pd.isna(r.get("open_shell", np.nan)) else False
+        homo_e, lumo_e = r.get("e_homo_eV"), r.get("e_lumo_eV")
         en[n] = {
-            "homo": r.get("e_homo_eV"), "lumo": r.get("e_lumo_eV"),
+            "homo": homo_e, "lumo": lumo_e, "open_shell": open_shell,
             "gap": r.get("gap_eV"),
             "n_imag": r.get("n_imaginary"),
             "is_min": r.get("is_minimum"),
             "restarts": int(r.get("saddle_restarts") or 0),
             "flat_mode": bool(r.get("flat_mode")),
             "lowest_freq": r.get("lowest_freq_cm-1"),
-            "lumo_unbound": (r.get("e_lumo_eV") is not None
-                             and not pd.isna(r.get("e_lumo_eV"))
-                             and r.get("e_lumo_eV") > 0),
+            "lumo_unbound": (lumo_e is not None and not pd.isna(lumo_e) and lumo_e > 0),
         }
 
     ncol = len(names)
@@ -184,10 +186,11 @@ def build(ctx: FigureContext) -> list:
     for j, n in enumerate(names):
         axl = fig.add_subplot(gs[1, j])
         e = en.get(n, {})
-        lab = "LUMO" if pd.isna(e.get("lumo", np.nan)) else f"LUMO  {e['lumo']:.3f} eV"
+        lname, hname = ("α-LUMO", "α-SOMO") if e.get("open_shell") else ("LUMO", "HOMO")
+        lab = lname if pd.isna(e.get("lumo", np.nan)) else f"{lname}  {e['lumo']:.3f} eV"
         show_image(axl, panels[n]["lumo"], title=lab, title_size=8)
 
-        hlab = "HOMO" if pd.isna(e.get("homo", np.nan)) else f"HOMO  {e['homo']:.3f} eV"
+        hlab = hname if pd.isna(e.get("homo", np.nan)) else f"{hname}  {e['homo']:.3f} eV"
         axh = fig.add_subplot(gs[2, j])
         show_image(axh, panels[n]["homo"], below=hlab, below_size=8)
 

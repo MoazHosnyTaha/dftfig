@@ -82,14 +82,25 @@ def final_energy(src) -> float | None:
     return float(hits[-1]) if hits else None
 
 
-def orbital_energies(src) -> list[dict]:
-    """Return the LAST 'ORBITAL ENERGIES' table as [{no, occ, eh, ev}, ...]."""
+def orbital_energies(src, spin: str | None = None) -> list[dict]:
+    """Return the LAST 'ORBITAL ENERGIES' table as [{no, occ, eh, ev}, ...].
+
+    Restricted (RKS) output has one table. Unrestricted (UKS) output has a SPIN UP and a
+    SPIN DOWN table; `spin` = "alpha" or "beta" selects one, and None returns the alpha
+    table (which is what a restricted-style reader got before open shells were handled).
+    """
     txt = _text(src)
     blocks = txt.split("ORBITAL ENERGIES")
     if len(blocks) < 2:
         return []
+    block = blocks[-1]
+    if "SPIN UP ORBITALS" in block[:400]:
+        up, _, down = block.partition("SPIN DOWN ORBITALS")
+        block = down if spin == "beta" else up
+    elif spin == "beta":
+        return []
     rows: list[dict] = []
-    for line in blocks[-1].splitlines():
+    for line in block.splitlines():
         m = re.match(r"\s*(\d+)\s+(\d+\.\d+)\s+(-?\d+\.\d+)\s+(-?\d+\.\d+)\s*$", line)
         if m:
             rows.append({"no": int(m.group(1)), "occ": float(m.group(2)),
@@ -99,8 +110,59 @@ def orbital_energies(src) -> list[dict]:
     return rows
 
 
+def is_unrestricted(src) -> bool:
+    """Was this an open-shell (UKS/UHF) calculation?"""
+    txt = _text(src)
+    blocks = txt.split("ORBITAL ENERGIES")
+    return len(blocks) > 1 and "SPIN UP ORBITALS" in blocks[-1][:400]
+
+
+def n_electrons(src) -> int | None:
+    """Electrons ORCA treated explicitly (NEL): ECP core electrons are not included."""
+    m = re.findall(r"Number of Electrons\s+NEL\s+\.+\s+(\d+)", _text(src))
+    return int(m[-1]) if m else None
+
+
+def total_charge(src) -> int | None:
+    """Total charge from ORCA's input summary ('Total Charge   Charge  ....  0')."""
+    m = re.findall(r"Total Charge\s+Charge\s+\.+\s+(-?\d+)", _text(src))
+    return int(m[-1]) if m else None
+
+
+def s_squared(src) -> dict:
+    """<S^2> and its ideal value S(S+1) from an unrestricted calculation ({} if absent)."""
+    txt = _text(src)
+    e = re.findall(r"Expectation value of <S\*\*2>\s*:\s*(-?\d+\.\d+)", txt)
+    i = re.findall(r"Ideal value S\*\(S\+1\) for S=(\d+(?:\.\d+)?)\s*:\s*(-?\d+\.\d+)", txt)
+    if not e or not i:
+        return {}
+    s2, ideal = float(e[-1]), float(i[-1][1])
+    return {"S2": s2, "S2_ideal": ideal, "S2_excess": s2 - ideal}
+
+
+def spin_populations(src, scheme: str = "Mulliken") -> dict[int, float]:
+    """Atomic spin populations {0-based atom index: alpha - beta} from Mulliken or Loewdin."""
+    header = {"Mulliken": "MULLIKEN ATOMIC CHARGES AND SPIN POPULATIONS",
+              "Loewdin": "LOEWDIN ATOMIC CHARGES AND SPIN POPULATIONS"}.get(scheme)
+    txt = _text(src)
+    if header is None or header not in txt:
+        return {}
+    out: dict[int, float] = {}
+    for line in txt.split(header)[-1].splitlines():
+        m = re.match(r"\s*(\d+)\s+([A-Za-z]{1,2})\s*:\s*(-?\d+\.\d+)\s+(-?\d+\.\d+)", line)
+        if m:
+            out[int(m.group(1))] = float(m.group(4))
+        elif out and ("Sum of atomic" in line or line.strip().startswith("--")):
+            break
+    return out
+
+
 def homo_lumo(src) -> dict:
-    """Frontier-orbital energies in eV, identified from the occupation column."""
+    """Frontier-orbital energies in eV, identified from the occupation column.
+
+    For an unrestricted (UKS) output this is the alpha (spin-up) set - see
+    open_shell_orbitals() for the beta set and the open-shell summary.
+    """
     rows = orbital_energies(src)
     if not rows:
         return {}
@@ -121,6 +183,32 @@ def homo_lumo(src) -> dict:
     if len(vir) >= 2:
         out["e_lumo_plus1_eV"] = vir[1]["ev"]
         out["lumo_degeneracy_eV"] = abs(vir[1]["ev"] - vir[0]["ev"])
+    return out
+
+
+def open_shell_orbitals(src) -> dict:
+    """Open-shell summary of a UKS output ({} for a restricted one).
+
+    homo_lumo() reports the alpha set, whose highest occupied orbital is the SOMO. Here
+    the beta frontier pair is added, and the highest occupied / lowest empty spin orbital
+    of either spin, which is what a spin-unresolved HOMO/LUMO would mean.
+    """
+    if not is_unrestricted(src):
+        return {}
+    a, b = orbital_energies(src), orbital_energies(src, "beta")
+    occ_a = [r for r in a if r["occ"] > 0.5]
+    vir_a = [r for r in a if r["occ"] <= 0.5]
+    occ_b = [r for r in b if r["occ"] > 0.5]
+    vir_b = [r for r in b if r["occ"] <= 0.5]
+    nan = float("nan")
+    out = {"open_shell": True,
+           "n_alpha": len(occ_a), "n_beta": len(occ_b),
+           "e_homo_beta_eV": occ_b[-1]["ev"] if occ_b else nan,
+           "e_lumo_beta_eV": vir_b[0]["ev"] if vir_b else nan}
+    if occ_a or occ_b:
+        out["e_homo_anyspin_eV"] = max(r["ev"] for r in occ_a + occ_b)
+    if vir_a or vir_b:
+        out["e_lumo_anyspin_eV"] = min(r["ev"] for r in vir_a + vir_b)
     return out
 
 

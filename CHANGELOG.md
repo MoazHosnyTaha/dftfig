@@ -4,6 +4,57 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/).
 
+## [Unreleased] - beyond closed-shell organics (branch `feature/beyond-closed-shell`)
+
+Not yet run against ORCA: every item below is covered by unit tests on stored outputs and
+generated inputs only, and must be checked on real jobs before release (see
+docs/methods.md, "Beyond closed-shell organics").
+
+### Fixed
+
+- **Elements beyond krypton (iodine, tin, platinum...)**: ORCA replaces their core electrons
+  by the def2 effective core potential whenever a def2-type basis is used, and numbers only
+  the electrons it treats explicitly. The orbital index of the HOMO/LUMO cubes was computed
+  from the sum of atomic numbers, so for any molecule with such an element the "HOMO" cube
+  was a virtual orbital. The count now leaves out the ECP core electrons (new
+  `dftfig/elements.py`), and `descriptors.csv` gains `ecp_core_electrons` plus a warning if
+  ORCA's own electron count (NEL) disagrees.
+- **Basis sets that stop at krypton or earlier** (pcSseg-n, pcseg-n, Pople, Dunning): an
+  element they do not cover now gets the def2 basis of matching zeta, with the def2-ECP
+  beyond Kr, through `%basis NewGTO/NewECP`, instead of an ORCA abort. The substitution is
+  printed when the molecules are loaded and stated in the report's methods text.
+  Lanthanides and elements beyond Rn are refused with a clear message.
+- **Spin state from the drawn structure**: unpaired electrons drawn explicitly (`[O][O]`,
+  carbenes, nitrenes) now set the multiplicity (O2 was run as a singlet). Structures without
+  radical electrons are unchanged.
+
+### Added
+
+- `molecules.charges` and `molecules.multiplicities`: per-molecule overrides (needed for
+  metal complexes and non-lowest spin states).
+- Open-shell support: `parsers.open_shell_orbitals` (beta frontier orbitals, spin-unresolved
+  HOMO/LUMO), `parsers.s_squared` and `parsers.spin_populations`; `descriptors.csv` gains
+  `open_shell`, `S2`, `S2_ideal`, `S2_excess` and a spin-contamination warning
+  (<S^2> more than 10% above S(S+1)); the open-shell cubes are the alpha SOMO, alpha LUMO and
+  the spin density, and `frontier_orbitals` labels them as such; new figure `spin_density`
+  (Loewdin spin populations on the 2D structure, with <S^2>); `theory.stability_check`
+  (`%scf StabPerform`). NMR is skipped for open-shell species (paramagnetic shifts need
+  hyperfine terms), and pKa/logD are not predicted for radicals or metal complexes.
+- `nmr.explicit_solvent` (0 = off): cluster-continuum NMR. ORCA's SOLVATOR places N explicit
+  solvent molecules (GFN2-xTB, ALPB, stochastic), the cluster is re-optimized in the continuum
+  and GIAO shifts of the solute atoms are written to `nmr_*_microsolv.csv` beside the
+  implicit-only tables (new `dftfig/microsolv.py`).
+- `conformers.xtb_preopt`: GFN2-xTB pre-optimization of the starting geometry, applied
+  automatically to transition-metal complexes and to structures UFF cannot type.
+- Citations for the def2-ECPs (Metz et al. 2000; Andrae et al. 1990), checked in Crossref.
+
+### Unchanged on purpose
+
+- Every new key is left out of the configuration hash at its default
+  (`provenance.HASH_NEUTRAL_AT_DEFAULT`): all nine benchmark configurations keep their
+  recorded `config_sha`, and closed-shell organic runs write the same inputs and the same
+  `descriptors.csv` columns as before.
+
 ## [1.0.0] - 2026-12-10
 
 ### Added

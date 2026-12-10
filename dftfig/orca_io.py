@@ -81,6 +81,21 @@ def is_double_hybrid(functional: str) -> bool:
     return any(tok in u for tok in ("B2PLYP", "DSD-", "WB97X-2", "PWPB95"))
 
 
+def stage_basis(cfg: dict, stage: str) -> str:
+    """The orbital basis one stage runs with (a '-3c' composite's name stands for its own)."""
+    func = stage_functional(cfg, stage)
+    if "3c" in func:
+        return func
+    if stage == "nmr" and str(cfg.get("nmr", {}).get("basis") or ""):
+        return str(cfg["nmr"]["basis"])
+    return str(cfg["property"]["basis_sp"] if stage in PROPERTY_STAGES else cfg["theory"]["basis_opt"])
+
+
+def atomic_numbers(spec) -> list[int]:
+    mol = getattr(spec, "mol", None)
+    return [a.GetAtomicNum() for a in mol.GetAtoms()] if mol is not None else []
+
+
 def keyword_line(cfg: dict, stage: str, solvent: str, multiplicity: int = 1) -> str:
     """Assemble the ORCA '!' keyword line for one stage."""
     t = cfg["theory"]
@@ -93,9 +108,7 @@ def keyword_line(cfg: dict, stage: str, solvent: str, multiplicity: int = 1) -> 
     # A composite method such as r2SCAN-3c carries its own basis set; naming a second
     # one is an error. Decided per stage, because the two stages may differ in kind.
     if "3c" not in func:
-        nmr_basis = str(cfg.get("nmr", {}).get("basis") or "") if stage == "nmr" else ""
-        parts.append(nmr_basis or str(cfg["property"]["basis_sp"] if stage in PROPERTY_STAGES
-                                      else t["basis_opt"]))
+        parts.append(stage_basis(cfg, stage))
 
     # GIAO shieldings are evaluated with exact integrals; asking for RIJCOSX as well only
     # makes the keyword line say something the calculation does not do.
@@ -153,6 +166,11 @@ def _blocks(cfg: dict, stage: str, solvent: str, spec=None) -> list[str]:
         else:
             out.append(f"%freq  Temp {temp}  end")
 
+    if stage == "sp" and cfg["theory"].get("stability_check"):
+        # Ask ORCA to test the converged SCF for a lower-energy (usually broken-symmetry or
+        # unrestricted) solution and to re-converge to it if one exists.
+        out.append("%scf\n  StabPerform true\nend")
+
     if stage in ("sp", "cat", "ani"):
         pop_name = str(cfg["property"]["population"])
         lines = ["%output"]
@@ -174,6 +192,14 @@ def _blocks(cfg: dict, stage: str, solvent: str, spec=None) -> list[str]:
             tddft_lines.append("  cpcmeq true")
         tddft_lines.append("end")
         out.append("\n".join(tddft_lines))
+
+    if spec is not None:
+        # Elements the stage's basis does not cover get a def2 basis of matching zeta (and
+        # the def2-ECP beyond Kr) instead of an ORCA abort; see elements.py.
+        from . import elements as E
+        block = E.basis_block(stage_basis(cfg, stage), atomic_numbers(spec))
+        if block:
+            out.append(block)
 
     if stage == "sp" and cfg["cubes"]["enabled"] and spec is not None:
         block = _plots_block(cfg, spec)
@@ -200,20 +226,24 @@ def _plots_block(cfg: dict, spec) -> str:
     ORCA 6 has no ElPot entry in %plots - the electrostatic potential is evaluated
     separately by orca_vpot on the grid of the density cube (see cubes.py).
     """
+    from . import elements as E
+    core = E.ecp_core_electrons(stage_basis(cfg, "sp"), atomic_numbers(spec))
+    n = int(cfg["cubes"]["grid_points"])
     try:
-        h = spec.homo_index()
+        h = spec.homo_index(ecp_core=core)
     except ValueError:
-        # Open shell: alpha and beta frontier orbitals differ, so a single HOMO/LUMO
-        # pair is not well defined. The density cube is still produced below.
-        from .theme import warn
-        warn(f"{spec.name}: open-shell species (multiplicity {spec.multiplicity}) - "
-             "frontier-orbital cubes skipped; the density and MEP are still generated")
-        n = int(cfg["cubes"]["grid_points"])
+        # Open shell: alpha and beta orbitals differ. The pictures are the alpha SOMO (the
+        # highest singly occupied orbital) and the alpha LUMO - op 0 in ORCA's MO() - plus
+        # the spin density, which is what an open-shell structure is usually read from.
+        ne = spec.n_electrons - core
+        n_alpha = (ne + spec.multiplicity - 1) // 2
         return ("%plots\n"
                 f"  dim1 {n}\n  dim2 {n}\n  dim3 {n}\n  Format Gaussian_Cube\n"
-                '  ElDens("eldens.cube");\nend')
+                f'  MO("homo.cube", {n_alpha - 1}, 0);\n'
+                f'  MO("lumo.cube", {n_alpha}, 0);\n'
+                '  ElDens("eldens.cube");\n'
+                '  SpinDens("spindens.cube");\nend')
     span = {"homo_lumo": 0, "homo_lumo_pm1": 1, "homo_lumo_pm2": 2}[cfg["cubes"]["orbitals"]]
-    n = int(cfg["cubes"]["grid_points"])
     lines = ["%plots", f"  dim1 {n}", f"  dim2 {n}", f"  dim3 {n}", "  Format Gaussian_Cube"]
     for d in range(span, -1, -1):
         idx = h - d

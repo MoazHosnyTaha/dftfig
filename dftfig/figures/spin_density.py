@@ -1,0 +1,97 @@
+"""Atomic spin populations of open-shell molecules, mapped on the 2D structure.
+
+Where the unpaired electron sits is the first thing one reads from a radical or a triplet:
+it decides which atom reacts, where a hydrogen is abstracted and what an EPR spectrum
+shows. ORCA prints Mulliken and Loewdin spin populations (alpha minus beta electrons per
+atom) for every unrestricted calculation; this figure maps the Loewdin values, with each
+hydrogen folded onto the atom it is bonded to, on one signed colour scale shared by all
+panels. Closed-shell molecules have no spin density and are left out with a note.
+"""
+from __future__ import annotations
+
+import io
+
+import matplotlib.pyplot as plt
+import numpy as np
+from rdkit import Chem
+from rdkit.Chem import rdDepictor
+from rdkit.Chem.Draw import SimilarityMaps, rdMolDraw2D
+
+from .. import parsers
+from ..figureapi import REQ_DESCRIPTORS, FigureContext
+from ..molecules import heavy_atom_mol
+
+NAME = "spin_density"
+TITLE = "Atomic spin populations of open-shell molecules"
+REQUIRES = (REQ_DESCRIPTORS,)
+
+
+def folded_spin(mol: Chem.Mol, spin: dict[int, float]) -> np.ndarray | None:
+    """Per-heavy-atom spin population (hydrogen values added to their heavy atom)."""
+    n = mol.GetNumAtoms()
+    if not spin or max(spin) >= n:
+        return None
+    full = np.array([spin.get(i, 0.0) for i in range(n)])
+    heavy = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
+    folded = {i: full[i] for i in heavy}
+    for a in mol.GetAtoms():
+        if a.GetAtomicNum() == 1:
+            for nb in a.GetNeighbors():
+                if nb.GetIdx() in folded:
+                    folded[nb.GetIdx()] += full[a.GetIdx()]
+    return np.array([folded[i] for i in heavy])
+
+
+def _image(mol: Chem.Mol, weights: np.ndarray, size=(420, 340)):
+    m = heavy_atom_mol(mol)
+    rdDepictor.Compute2DCoords(m)
+    d = rdMolDraw2D.MolDraw2DCairo(*size)
+    d.drawOptions().baseFontSize = 0.6
+    # Signed weights: RdBu-like default colouring of similarity maps (red positive = alpha
+    # excess, blue negative = beta excess).
+    SimilarityMaps.GetSimilarityMapFromWeights(m, list(weights), draw2d=d)
+    d.FinishDrawing()
+    import PIL.Image
+    return np.array(PIL.Image.open(io.BytesIO(d.GetDrawingText())))
+
+
+def build(ctx: FigureContext) -> list:
+    ctx.apply_style()
+    solvent = ctx.reference_solvent
+    panels = []
+    for name in ctx.names:
+        sp = ctx.run_dir(name, solvent) / f"{name}_{solvent}_sp.out"
+        if not sp.exists() or not parsers.is_unrestricted(sp):
+            continue
+        spin = parsers.spin_populations(sp, "Loewdin") or parsers.spin_populations(sp, "Mulliken")
+        comp = ctx.compound(name)
+        if comp is None:
+            continue
+        w = folded_spin(comp.mol, spin)
+        if w is None:
+            continue
+        s2 = parsers.s_squared(sp)
+        panels.append((name, comp.mol, w, s2))
+    if not panels:
+        return []          # no open-shell molecule in this run; nothing to draw
+
+    n = len(panels)
+    fig, axes = plt.subplots(1, n, figsize=(2.7 * n + 0.6, 3.4), squeeze=False)
+    for k, (ax, (name, mol, w, s2)) in enumerate(zip(axes[0], panels)):
+        ax.imshow(_image(mol, w))
+        ax.set_axis_off()
+        heavy = [a for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
+        top = int(np.argmax(np.abs(w)))
+        label = f"{heavy[top].GetSymbol()}{heavy[top].GetIdx() + 1}"
+        ax.set_title(f"{'ABCDEFGHIJKL'[k % 12]}  {ctx.label(name)}", fontsize=9, loc="left")
+        cap = f"largest: {label} ({w[top]:+.2f})"
+        if s2:
+            cap += f"\n<S²> {s2['S2']:.3f} (ideal {s2['S2_ideal']:.3f})"
+        ax.text(0.5, -0.04, cap, transform=ax.transAxes, ha="center", va="top", fontsize=7)
+    fig.suptitle(f"Loewdin spin populations (α − β) in {solvent}; hydrogens folded onto their "
+                 f"heavy atom; red = α excess, blue = β excess", fontsize=8.5, x=0.02, ha="left")
+    fig.text(0.02, 0.005, f"{ctx.level_of_theory()}   |   dftfig {ctx.provenance['dftfig_version']}"
+                          f"   |   config {ctx.provenance['config_sha']}",
+             fontsize=6.5, color="#707070", ha="left", va="bottom")
+    fig.tight_layout(rect=(0, 0.05, 1, 0.92))
+    return ctx.save(fig, NAME)

@@ -154,5 +154,66 @@ def build_all(cfg: dict, specs: dict) -> dict:
                           f"ETKDGv3/{cfg['conformers']['forcefield']}")
         Chem.MolToMolFile(mol, str(outdir / f"{name}.mol"))
 
+    for name, spec in specs.items():
+        why = needs_xtb_preopt(cfg, spec)
+        if why:
+            xtb_preoptimize(cfg, spec, work / name, why)
+
     ok(f"built {len(specs)} starting geometries in {work}")
     return specs
+
+
+def needs_xtb_preopt(cfg: dict, spec) -> str:
+    """Why this molecule's starting geometry should be relaxed with GFN2-xTB ('' if not)."""
+    from rdkit.Chem import AllChem
+    from . import elements as E
+    if spec.source == "xyz" and not cfg["conformers"].get("xtb_preopt"):
+        return ""                      # a supplied geometry is used as given unless asked
+    if cfg["conformers"].get("xtb_preopt"):
+        return "conformers.xtb_preopt is on"
+    zs = [a.GetAtomicNum() for a in spec.mol.GetAtoms()]
+    if E.has_transition_metal(zs):
+        return "contains a transition metal, which the force fields do not describe"
+    try:
+        if not AllChem.UFFHasAllMoleculeParams(spec.mol):
+            return "UFF cannot type every atom, so the force-field geometry is not optimized"
+    except Exception:
+        return "the force fields cannot type this molecule"
+    return ""
+
+
+def xtb_preoptimize(cfg: dict, spec, outdir: Path, why: str) -> bool:
+    """Relax <name>_start.xyz with GFN2-xTB through ORCA; keep the force-field one beside it."""
+    from . import runner
+    name = spec.name
+    start = outdir / f"{name}_start.xyz"
+    if not start.exists():
+        return False
+    d = outdir / "xtb_preopt"
+    d.mkdir(exist_ok=True)
+    final = d / f"{name}_xtb.xyz"
+    if not (cfg["execution"].get("resume") and final.exists()):
+        (d / f"{name}_ff.xyz").write_text(start.read_text())
+        solvents = [x for x in cfg["solvation"]["solvents"] if x != "gas"]
+        kw = "! XTB Opt"
+        from .microsolv import ALPB_NAME
+        if solvents and solvents[0] in ALPB_NAME:
+            kw += f" ALPB({ALPB_NAME[solvents[0]]})"
+        inp = d / f"{name}_xtb.inp"
+        inp.write_text(f"{kw}\n%pal nprocs {int(cfg['execution']['nprocs'])} end\n"
+                       f"* xyzfile {spec.charge} {spec.multiplicity} {name}_ff.xyz\n")
+        step(f"{name}: GFN2-xTB pre-optimization ({why})")
+        if cfg["execution"].get("dry_run"):
+            ok(f"input written (dry run): {inp.name}")
+            return False
+        res = runner.run_job(cfg, inp, f"{name} / GFN2-xTB pre-optimization")
+        if not (res.get("ok") and final.exists()):
+            warn(f"{name}: xTB pre-optimization failed - the DFT optimization starts from the "
+                 "force-field/embedded geometry")
+            return False
+    syms, xyz = read_xyz(final)
+    lines = [str(len(syms)), f"{name} charge {spec.charge:+d} mult {spec.multiplicity} GFN2-xTB"]
+    lines += [f"{e} {x:.6f} {y:.6f} {z:.6f}" for e, (x, y, z) in zip(syms, xyz)]
+    start.write_text("\n".join(lines) + "\n")
+    ok(f"{name}: starting geometry from GFN2-xTB ({final.name})")
+    return True

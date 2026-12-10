@@ -60,9 +60,14 @@ class MoleculeSpec:
     def n_atoms(self) -> int:
         return self.mol.GetNumAtoms()
 
-    def homo_index(self) -> int:
-        """0-based index of the highest occupied MO (closed shell only)."""
-        ne = self.n_electrons
+    def homo_index(self, ecp_core: int = 0) -> int:
+        """0-based index of the highest occupied MO (closed shell only).
+
+        `ecp_core` is the number of core electrons replaced by effective core potentials
+        (elements beyond Kr with def2-type basis sets). ORCA numbers only the electrons it
+        treats explicitly, so they must be left out of the count.
+        """
+        ne = self.n_electrons - int(ecp_core)
         if self.multiplicity != 1 or ne % 2:
             raise ValueError(f"{self.name}: frontier-orbital index is defined here for "
                              f"closed-shell species only (multiplicity {self.multiplicity}, "
@@ -92,7 +97,18 @@ def _is_3d(mol: Chem.Mol) -> bool:
     return False
 
 
+def _override(cfg: dict, key: str, name: str):
+    """Per-molecule override from molecules.charges / molecules.multiplicities, or None."""
+    table = cfg["molecules"].get(key) or {}
+    if name in table and str(table[name]).strip() != "":
+        return int(str(table[name]).strip())
+    return None
+
+
 def _charge_for(mol: Chem.Mol, cfg: dict, name: str) -> tuple[int, str]:
+    own = _override(cfg, "charges", name)
+    if own is not None:
+        return own, "set for this molecule (molecules.charges)"
     mode = cfg["molecules"]["charge_mode"]
     if mode == "fixed":
         return int(cfg["molecules"]["charge"]), "fixed in config"
@@ -100,18 +116,35 @@ def _charge_for(mol: Chem.Mol, cfg: dict, name: str) -> tuple[int, str]:
     return q, "detected from formal charges"
 
 
+def _check_parity(name: str, m: int, ne: int, auto: int) -> None:
+    if m < 1 or (ne % 2 == 0) != (m % 2 == 1):
+        raise ValueError(
+            f"{name}: multiplicity {m} is impossible for {ne} electrons. "
+            f"An even electron count needs an odd multiplicity (1, 3, 5...) and an odd "
+            f"count needs an even one (2, 4...). The structure implies {auto}."
+        )
+
+
 def _multiplicity_for(mol: Chem.Mol, charge: int, cfg: dict, name: str) -> tuple[int, str]:
     ne = sum(a.GetAtomicNum() for a in mol.GetAtoms()) - charge
     auto = lowest_multiplicity(ne)
+    own = _override(cfg, "multiplicities", name)
+    if own is not None:
+        _check_parity(name, own, ne, auto)
+        return own, "set for this molecule (molecules.multiplicities)"
     if cfg["molecules"]["multiplicity_mode"] == "fixed":
         m = int(cfg["molecules"]["multiplicity"])
-        if m < 1 or (ne % 2 == 0) != (m % 2 == 1):
-            raise ValueError(
-                f"{name}: multiplicity {m} is impossible for {ne} electrons. "
-                f"An even electron count needs an odd multiplicity (1, 3, 5...) and an odd "
-                f"count needs an even one (2, 4...). The structure implies {auto}."
-            )
+        _check_parity(name, m, ne, auto)
         return m, "fixed in config"
+    # Unpaired electrons drawn explicitly in the structure ([O][O], a carbene, a nitrene,
+    # a nitroxide) say how many electrons are unpaired; the high-spin coupling of two or
+    # more is the usual ground state for such organic diradicals and for O2. Structures
+    # without radical electrons keep the lowest spin state, as before.
+    nrad = sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
+    if nrad > 0 and (nrad + 1) % 2 == auto % 2:
+        if nrad + 1 != auto:
+            return nrad + 1, f"{nrad} unpaired electrons drawn in the structure (high spin)"
+        return auto, f"{nrad} unpaired electron drawn in the structure"
     return auto, f"lowest spin state for {ne} electrons"
 
 
@@ -265,7 +298,32 @@ def load_molecules(cfg: dict) -> dict[str, MoleculeSpec]:
     elif limit > len(specs):
         warn(f"molecules.limit = {limit} but only {len(specs)} molecule(s) were found")
 
+    _check_elements(cfg, specs)
     return {s.name: s for s in specs}
+
+
+_ELEMENT_NOTES_SHOWN: set = set()
+
+
+def _check_elements(cfg: dict, specs: list) -> None:
+    """Refuse unsupported elements; say once which basis gets a def2 substitute for what."""
+    from . import elements as E
+    from . import orca_io
+    stages = ["opt", "sp"] + (["nmr"] if cfg.get("nmr", {}).get("enabled") else [])
+    for spec in specs:
+        zs = [a.GetAtomicNum() for a in spec.mol.GetAtoms()]
+        E.check_supported(zs)
+        for st in stages:
+            msg = E.describe_substitution(orca_io.stage_basis(cfg, st), zs)
+            key = (spec.name, st, msg)
+            if msg and key not in _ELEMENT_NOTES_SHOWN:
+                _ELEMENT_NOTES_SHOWN.add(key)
+                warn(f"{spec.name} ({st}): {msg}")
+        if E.has_transition_metal(zs) and (spec.name, "tm") not in _ELEMENT_NOTES_SHOWN:
+            _ELEMENT_NOTES_SHOWN.add((spec.name, "tm"))
+            warn(f"{spec.name}: transition-metal complex - experimental support. Check charge and "
+                 "spin (molecules.charges / molecules.multiplicities), prefer a 3D input "
+                 "structure, and expect no pKa/logD/CNS MPO for it")
 
 
 _REPORTED: set = set()

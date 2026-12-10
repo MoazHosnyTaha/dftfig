@@ -82,7 +82,15 @@ def _run_nmr_jobs(cfg: dict, specs: dict, label: str, manifest_tag: str = "nmr")
     from .theme import warn
     work = Path(cfg["execution"]["work_dir"])
     jobs = []
-    for name, spec in specs.items():
+    for name, spec in list(specs.items()):
+        if spec.multiplicity != 1:
+            # A paramagnetic shift has contact and pseudocontact terms that a GIAO shielding
+            # of the open-shell wavefunction does not give; reporting it as a 1H spectrum would
+            # be wrong rather than approximate.
+            warn(f"{name}: open-shell species (multiplicity {spec.multiplicity}) - NMR skipped; "
+                 "paramagnetic shifts need hyperfine terms this stage does not compute")
+            specs = {k: v for k, v in specs.items() if k != name}
+            continue
         for solvent in cfg["solvation"]["solvents"]:
             optxyz = work / name / solvent / f"{name}_{solvent}_opt.xyz"
             if not optxyz.exists():
@@ -231,4 +239,18 @@ def stage(cfg: dict, specs: dict):
     atoms_df.to_csv(work / "nmr_shieldings.csv", index=False, float_format="%.4f")
     envs_df.to_csv(work / "nmr_environments.csv", index=False, float_format="%.4f")
     ok(f"{len(envs_df)} environments -> nmr_shieldings.csv, nmr_environments.csv")
+
+    # Optional cluster-continuum shifts (explicit solvent shell), in separate tables.
+    if int(cfg["nmr"].get("explicit_solvent") or 0) > 0:
+        from . import microsolv
+
+        def _refs(solvent):
+            out = {}
+            for el in elements:
+                try:
+                    out[el] = reference_shielding(refs[solvent], el)
+                except (KeyError, ValueError):
+                    pass
+            return out
+        microsolv.run(cfg, specs, refs, _refs)
     return atoms_df, envs_df

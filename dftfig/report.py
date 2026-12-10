@@ -288,6 +288,23 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         if fu.get("enabled", True):
             s += (f" Condensed Fukui functions were obtained by finite differences of the {pop} charges "
                   f"of the N, N+1 and N-1 electron species {cite('yang1986')}.")
+        if desc is not None and "ecp_core_electrons" in desc and desc["ecp_core_electrons"].fillna(0).gt(0).any():
+            heavy = sorted(desc.loc[desc["ecp_core_electrons"].fillna(0) > 0, "molecule"].unique())
+            s += (f" For elements beyond krypton ({_join(heavy)}) the def2 effective core potentials "
+                  f"{cite('weigend2005', 'metz2000')} replaced the core electrons; "
+                  f"elements not covered by a chosen basis set received the def2 basis of matching "
+                  f"zeta (recorded in the ORCA inputs).")
+            cite.todo.append("if a 4d/5d transition metal is present, also cite the def2-ECP "
+                             "paper for those elements (Andrae et al. 1990, citations.andrae1990)")
+        if desc is not None and "open_shell" in desc and desc["open_shell"].fillna(False).astype(bool).any():
+            osh = desc[desc["open_shell"].fillna(False).astype(bool)].drop_duplicates("molecule")
+            s2 = ""
+            if "S2" in osh:
+                s2 = "; <S²> was " + ", ".join(f"{r.molecule} {r.S2:.3f} (ideal {r.S2_ideal:.3f})"
+                                              for r in osh.itertuples() if pd.notna(r.S2))
+            s += (f" Open-shell species ({_join(list(osh['molecule']))}) were treated with "
+                  f"unrestricted Kohn-Sham theory{s2}. Their frontier orbitals are reported per "
+                  f"spin (alpha SOMO and LUMO in the figures).")
         if desc is not None and "e_lumo_eV" in desc:
             pos = int((desc.drop_duplicates('molecule')["e_lumo_eV"] > 0).sum())
             if pos:

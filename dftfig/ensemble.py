@@ -363,6 +363,13 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
     for old in (root / "structures").glob("*.sdf"):          # drop conformers of an earlier run
         if old.stem not in rel_xtb:
             old.unlink()
+    # Per-molecule charge/spin overrides are keyed by name; the conformers carry new names,
+    # so hand each one its parent's values (otherwise a triplet parent's conformers would
+    # silently run as singlets).
+    for key in ("charges", "multiplicities"):
+        table = dict(cfg["molecules"].get(key) or {})
+        if table:
+            sub["molecules"][key] = {c: table[p] for p, cs in picked.items() if p in table for c in cs}
     cfg_path = root / "config.yaml"
     cfg_path.write_text(yaml.safe_dump(sub, sort_keys=False))
 

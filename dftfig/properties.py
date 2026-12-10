@@ -163,6 +163,17 @@ OPTIONAL_NUMERIC = ["logP", "logD74", "TPSA", "MW", "HBD", "pKa_basic_main",
                     "Pgp_substrate"]
 
 
+def outside_drug_domain(mol) -> str:
+    """Why structure-based pKa does not apply to this molecule ('' when it does)."""
+    from . import elements as E
+    zs = [a.GetAtomicNum() for a in mol.GetAtoms()]
+    if E.has_transition_metal(zs):
+        return "transition-metal complex"
+    if sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
+        return "open-shell structure"
+    return ""
+
+
 def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
                     mols: dict | None = None) -> pd.DataFrame:
     """Read the properties CSV and fill structure-derived columns from RDKit."""
@@ -247,6 +258,15 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
         basic = parse_pka_list(row.get("pKa_basic"))
         have_csv = bool(acidic or basic)
         df.at[i, "pKa_source"] = "csv" if have_csv else "none"
+        if mol is not None and not have_csv and outside_drug_domain(mol):
+            # SMARTS classes and the trained models were built on closed-shell organic
+            # molecules: a pKa for a metal complex or a radical would be a guess presented
+            # as a prediction. Measured values in the CSV are still used.
+            why = outside_drug_domain(mol)
+            df.at[i, "pKa_source"] = f"not predicted ({why})"
+            if pd.isna(row.get("logD74")):
+                df.at[i, "logD74_source"] = f"not derived ({why})"
+            continue
 
         if pka_source == "predict" and not have_csv and mol is not None:
             pred = pka.predict(mol)

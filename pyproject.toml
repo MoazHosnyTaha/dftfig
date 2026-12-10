@@ -79,6 +79,7 @@ speciation = "dftfig.figures.speciation"
 lipophilicity = "dftfig.figures.lipophilicity"
 mpo_metabolism = "dftfig.figures.mpo_metabolism"
 ir_spectrum = "dftfig.figures.ir_spectrum"
+spin_density = "dftfig.figures.spin_density"
 uv_spectrum = "dftfig.figures.uv_spectrum"
 nmr_spectrum = "dftfig.figures.nmr_spectrum"
 

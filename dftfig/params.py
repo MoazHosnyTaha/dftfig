@@ -265,6 +265,24 @@ G_MOLECULES = Group(
                      "figure labels (or run `dft demo` to preview figures without ORCA).",
         ),
         Param(
+            "molecules.charges", "Per-molecule charge overrides", "kvlist", {},
+            help="NAME: charge. Overrides the charge detected from formal charges for the named "
+                 "molecules only.",
+            guidance="Leave empty for organic molecules drawn with their formal charges. Use it for "
+                     "metal complexes and other structures whose formal charges RDKit cannot "
+                     "express (dative bonds, delocalized ions).",
+        ),
+        Param(
+            "molecules.multiplicities", "Per-molecule spin multiplicity", "kvlist", {},
+            help="NAME: 2S+1. Overrides the spin state for the named molecules only "
+                 "(1 singlet, 2 doublet, 3 triplet, ...).",
+            guidance="Needed for open-shell transition-metal complexes and for any molecule whose "
+                     "ground state is not the lowest spin state (triplet carbenes and nitrenes, "
+                     "O2 written without radical electrons). Radicals drawn with explicit unpaired "
+                     "electrons ([O][O], nitroxides) are detected without it. Anything other than 1 "
+                     "switches ORCA to unrestricted DFT (UKS).",
+        ),
+        Param(
             "molecules.use_sdf_geometry", "Use 3D coordinates from the file", "bool", True,
             help="When an SDF record already contains a 3D conformer, start the DFT optimization "
                  "from it instead of generating a new one.",
@@ -340,6 +358,17 @@ G_CONFORMERS = Group(
             help="Maximum optimization steps per conformer at the force-field level.",
             guidance="2000 converges essentially any drug-like molecule. Raise only if the log reports "
                      "unconverged conformers.",
+            advanced=True,
+        ),
+        Param(
+            "conformers.xtb_preopt", "GFN2-xTB pre-optimization", "bool", False,
+            help="Optimizes the starting geometry with GFN2-xTB (ORCA's otool_xtb) before the DFT "
+                 "optimization. Always used for structures the force fields cannot type.",
+            guidance="Off for organic molecules: MMFF94s is fast and good for them. Molecules with "
+                     "metals or other elements MMFF and UFF do not parameterize get the xTB step "
+                     "automatically, because an untyped force field leaves the embedded geometry "
+                     "unoptimized. Turn on to use xTB for every molecule.",
+            cost="seconds to a minute per molecule",
             advanced=True,
         ),
     ],
@@ -584,6 +613,16 @@ G_THEORY = Group(
                  "(ORCA 6 default).",
             guidance="Keep ON (ORCA 6 default) for flexible organic molecules: pure harmonic RRHO diverges "
                      "for very small frequencies (<100 cm^-1). Turn OFF only when matching legacy pure-RRHO numbers.",
+            advanced=True,
+        ),
+        Param(
+            "theory.stability_check", "SCF stability analysis", "bool", False,
+            help="Asks ORCA to test the property single point for a lower-energy SCF solution "
+                 "(%scf StabPerform) and to re-converge to it if one exists.",
+            guidance="Leave off for closed-shell organics. Turn on for radicals, diradicals, triplets "
+                     "and open-shell metal complexes, where the first SCF solution is often not the "
+                     "lowest one (broken symmetry, wrong orbital occupation).",
+            cost="adds one response calculation to each property single point",
             advanced=True,
         ),
     ],
@@ -946,6 +985,19 @@ G_NMR = Group(
                  "main settings and its shielding computed with the shielding settings.",
             guidance="TMS for 1H and 13C. Change it only to refer to another standard, and then "
                      "read the shifts as relative to that compound.",
+            advanced=True,
+        ),
+        Param(
+            "nmr.explicit_solvent", "Explicit solvent molecules (cluster-continuum)", "int", 0,
+            help="Number of explicit solvent molecules ORCA's SOLVATOR places around each solute "
+                 "before a second, cluster-continuum NMR calculation. 0 = implicit solvent only.",
+            guidance="0 for CH protons, which the continuum describes well. 3-8 when OH, NH or COOH "
+                     "shifts matter: those protons are set by the hydrogen bond they donate, which "
+                     "only explicit solvent provides. Results go to separate *_microsolv.csv tables "
+                     "next to the implicit-only ones. Needs xTB (ships with ORCA 6) and a non-gas "
+                     "solvent; placement is stochastic, so one cluster is one sample.",
+            cost="one xTB placement, one cluster optimization and one larger GIAO job per molecule",
+            minimum=0, maximum=30,
             advanced=True,
         ),
         Param(
@@ -1424,6 +1476,10 @@ G_FIGURES = Group(
                        "Spectrum from the TDDFT excitations (needs uvvis.enabled), Gaussian-broadened, "
                        "with the oscillator strengths as sticks. Also writes uv_spectra.csv. Not drawn "
                        "unless you select it.", ()),
+                Choice("spin_density", "Spin density of open-shell molecules",
+                       "Loewdin spin populations (alpha minus beta) of radicals, triplets and other "
+                       "open-shell molecules on the 2D structure, with <S^2>. Closed-shell molecules "
+                       "are left out. Not drawn unless you select it.", ()),
                 Choice("nmr_spectrum", "1H NMR spectra",
                        "Stick-and-line spectrum of the computed proton environments (needs "
                        "nmr.enabled): one line per environment, area proportional to the proton "
