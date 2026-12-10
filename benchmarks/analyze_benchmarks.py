@@ -98,8 +98,8 @@ def analyze_fda_showcase(root: Path, out_dir: Path, timings: dict[str, float]) -
                 pr = p_hit.iloc[0]
                 mw = float(pr.get("MW", float("nan")))
                 tpsa = float(pr.get("TPSA", float("nan")))
-                clogp = float(pr.get("clogP", float("nan")))
-                logd = float(pr.get("logD_7.4", pr.get("logD", float("nan"))))
+                clogp = float(pr.get("clogP_rdkit", pr.get("logP", float("nan"))))
+                logd = float(pr.get("logD74", pr.get("logD_7.4", pr.get("logD", float("nan")))))
                 mpo = float(pr.get("cns_mpo", float("nan")))
 
         top_som = ""
@@ -378,19 +378,31 @@ def build_summary_figure(
     ax.set_ylabel("Calculated Dipole Moment (D)")
     ax.grid(alpha=0.22)
 
-    # Panel C: LUMO energy comparison (bound def2-TZVP vs unbound diffuse 6-311++G(d,p))
+    # Panel C: LUMO energy comparison (bound def2-TZVP vs diffuse 6-311++G(d,p))
     ax = axes[1, 0]
     if not nist_det.empty and {"tier3_wb97xd4", "tier4_diffuse_6311ppgdp"} <= set(nist_det["Tier"]):
+        t2 = (
+            nist_det[nist_det["Tier"] == "tier2_b3lyp_d3bj"].set_index("Molecule")
+            if "tier2_b3lyp_d3bj" in set(nist_det["Tier"])
+            else None
+        )
         t3 = nist_det[nist_det["Tier"] == "tier3_wb97xd4"].set_index("Molecule")
-        t4 = nist_det[nist_det["Tier"] == "tier4_diffuse_6311ppgdp"].reindex(t3.index)
+        t4 = nist_det[nist_det["Tier"] == "tier4_diffuse_6311ppgdp"].set_index("Molecule").reindex(t3.index)
         x = np.arange(len(t3))
-        w = 0.36
-        ax.bar(x - w / 2, t3["Calc_LUMO_eV"], width=w, color="#2563EB", label="def2-TZVP (bound valence pi*)")
-        ax.bar(x + w / 2, t4["Calc_LUMO_eV"], width=w, color="#DC2626", label="6-311++G(d,p) (diffuse continuum)")
+        if t2 is not None:
+            t2 = t2.reindex(t3.index)
+            w = 0.27
+            ax.bar(x - w, t2["Calc_LUMO_eV"], width=w, color="#D97706", label="B3LYP-D3(BJ) // def2-TZVP")
+            ax.bar(x, t3["Calc_LUMO_eV"], width=w, color="#2563EB", label="wB97X-D4 // def2-TZVP")
+            ax.bar(x + w, t4["Calc_LUMO_eV"], width=w, color="#DC2626", label="wB97X-D4 // 6-311++G(d,p)")
+        else:
+            w = 0.36
+            ax.bar(x - w / 2, t3["Calc_LUMO_eV"], width=w, color="#2563EB", label="def2-TZVP (bound valence pi*)")
+            ax.bar(x + w / 2, t4["Calc_LUMO_eV"], width=w, color="#DC2626", label="6-311++G(d,p) (diffuse continuum)")
         ax.axhline(0.0, color="#0F172A", lw=1.1, ls=":")
         ax.set_xticks(x)
         ax.set_xticklabels(list(t3.index), rotation=25, ha="right", fontsize=8.5)
-        ax.legend(fontsize=8, frameon=True)
+        ax.legend(fontsize=7.6, frameon=True)
     elif not nist_sum.empty:
         ax.bar(nist_sum["Tier"], nist_sum["IE_dSCF_MAE_eV"], color="#0F766E")
         ax.tick_params(axis="x", rotation=20)
@@ -404,12 +416,23 @@ def build_summary_figure(
         lo, hi = 1.2, 8.6
         ax.plot([lo, hi], [lo, hi], "--", color="#64748B", lw=1.2)
         ax.scatter(nmr_df["Exp_1H_ppm"], nmr_df["Calc_1H_ppm"], c="#0F766E", s=54, edgecolor="white", lw=0.7, zorder=3)
+        offsets = {
+            "DMF (N-CH3 cis (s))": (6, -9),
+            "DMF (N-CH3 trans (s))": (-48, 8),
+            "Acetone (CH3 (s))": (-54, 7),
+            "Acetonitrile (CH3 (s))": (6, -6),
+            "THF (CH2-3,4 (m))": (6, -8),
+            "Benzene (Ar-H (s))": (-48, 7),
+            "DMF (CHO (s))": (-46, 6),
+        }
         for _, nr in nmr_df.iterrows():
+            tag = f"{nr['Molecule']} ({nr['Group']})"
+            dx, dy = offsets.get(tag, (5, 3))
             ax.annotate(
-                f"{nr['Molecule']} ({nr['Group']})",
+                tag,
                 (float(nr["Exp_1H_ppm"]), float(nr["Calc_1H_ppm"])),
                 textcoords="offset points",
-                xytext=(4, 3),
+                xytext=(dx, dy),
                 fontsize=6.8,
                 color="#334155",
             )
