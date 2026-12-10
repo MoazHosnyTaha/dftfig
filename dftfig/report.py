@@ -28,11 +28,68 @@ FIGURE_TITLES = {
 }
 
 _FUNCTIONAL_REFS = {
+    # Range-separated hybrids
+    "wb97x-d4": ("chai2008", "najibi2020", "caldeweyher2019"),
+    "wb97m-d4": ("mardirossian2016", "najibi2020", "caldeweyher2019"),
+    "wb97m-v": ("mardirossian2016", "najibi2018"),
+    "wb97x-d3": ("chai2008", "grimme2010"),
+    "wb97x-v": ("chai2008", "najibi2018"),
+    "cam-b3lyp d3bj": ("yanai2004", "grimme2010", "grimme2011"),
+    "cam-b3lyp": ("yanai2004",),
+    "lc-blyp": ("becke1988", "lyp1988"),
+    # Global hybrids & meta-hybrids
+    "b3lyp d3bj": ("becke1993", "lyp1988", "stephens1994", "grimme2010", "grimme2011"),
     "b3lyp": ("becke1993", "lyp1988", "stephens1994"),
-    "wb97x-d4": ("najibi2020", "caldeweyher2019"),
+    "pbe0 d3bj": ("adamo1999", "grimme2010", "grimme2011"),
+    "pbe0": ("adamo1999",),
+    "m062x": ("zhao2008",),
+    "tpssh d3bj": ("tao2003", "grimme2010", "grimme2011"),
+    "tpssh": ("tao2003",),
+    # Fast -3c composites
+    "r2scan-3c": ("r2scan3c",),
+    "pbeh-3c": ("pbeh3c",),
+    "b97-3c": ("b973c",),
+    "hf-3c": ("hf3c",),
+    # Pure meta-GGAs & GGAs
+    "r2scan d4": ("furness2020", "caldeweyher2019"),
+    "r2scan": ("furness2020",),
+    "tpss d3bj": ("tao2003", "grimme2010", "grimme2011"),
+    "revtpss": ("tao2003",),
+    "bp86 d3bj": ("becke1988", "grimme2010", "grimme2011"),
+    "pbe d3bj": ("perdew1996", "grimme2010", "grimme2011"),
+    "pbe": ("perdew1996",),
+    # Double hybrids
+    "b2plyp d3bj": ("grimme2006", "grimme2010", "grimme2011"),
+    "revdsd-pbep86-d4/2021": ("santra2019", "caldeweyher2019"),
+    "wb97x-2": ("chai2008",),
 }
 _DISPERSION_REFS = {"d3bj": ("grimme2010", "grimme2011"), "d3zero": ("grimme2010",),
                     "d3": ("grimme2010",), "d4": ("caldeweyher2019",)}
+_POPULATION_REFS = {
+    "hirshfeld": ("hirshfeld1977",),
+    "mbis": ("verstraelen2016",),
+    "chelpg": ("breneman1990",),
+    "resp": ("bayly1993",),
+}
+
+
+def _basis_refs(basis: str) -> tuple[str, ...]:
+    b = str(basis).lower().strip()
+    if b.startswith("ma-def2"):
+        return ("weigend2005", "zheng2011")
+    if b.startswith("def2"):
+        return ("weigend2005",)
+    if "pcsseg" in b:
+        return ("jensen2015",)
+    if "pcseg" in b:
+        return ("jensen2014",)
+    if "cc-pv" in b:
+        return ("dunning1989",)
+    if b.startswith("6-311"):
+        return ("krishnan1980",)
+    if b.startswith("6-31"):
+        return ("hariharan1973",)
+    return ()
 
 
 class Cites:
@@ -148,8 +205,9 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
             cite.todo.append(f"add the citation for the dispersion correction {disp}")
     basis = th["basis_opt"]
     if "3c" not in str(fn):
-        if basis.lower().startswith("def2"):
-            text += f", the {basis} basis set {cite('weigend2005')}"
+        brefs = _basis_refs(basis)
+        if brefs:
+            text += f", the {basis} basis set {cite(*brefs)}"
         else:
             text += f", the {basis} basis set"
             cite.todo.append(f"add the citation for the basis set {basis}")
@@ -211,16 +269,18 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         if str(fsp).lower() not in _FUNCTIONAL_REFS:
             cite.todo.append(f"add the citation for the property functional {fsp}")
         if "3c" not in str(fsp):
-            if pr["basis_sp"].lower().startswith("def2"):
-                refs2.append("weigend2005")
+            brefs2 = _basis_refs(pr["basis_sp"])
+            if brefs2:
+                refs2.extend(brefs2)
             else:
                 cite.todo.append(f"add the citation for the property basis set {pr['basis_sp']}")
         pop = pr.get("population", "Hirshfeld")
+        pop_refs = _POPULATION_REFS.get(str(pop).lower(), ())
         cite_str = f" {cite(*refs2)}" if refs2 else ""
         s = (f"Electronic properties were taken from single-point calculations at "
              f"{_method_basis(fsp, pr['basis_sp'])}{cite_str} on the optimized geometries, "
              f"with {pop} atomic populations"
-             + (f" {cite('hirshfeld1977')}" if pop == "Hirshfeld" else "") + ".")
+             + (f" {cite(*pop_refs)}" if pop_refs else "") + ".")
         if desc is not None and "IE_eV_deltascf" in desc and desc["IE_eV_deltascf"].notna().any():
             s += (f" Ionization energies and electron affinities are reported as Koopmans values "
                   f"(the negative orbital energies) {cite('koopmans1934')} and as delta-SCF values from "
@@ -278,11 +338,22 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         nm_ = c.get("nmr") or cfg.get("nmr", {})
         fn = orca_io_stage_functional(c, "nmr")
         basis = nm_.get("basis") or pr["basis_sp"]
+        nmr_refs = list(_FUNCTIONAL_REFS.get(str(fn).lower(), ()))
+        if str(fn).lower() not in _FUNCTIONAL_REFS:
+            cite.todo.append(f"add the citation for the NMR functional {fn}")
+        if "3c" not in str(fn):
+            nbrefs = _basis_refs(basis)
+            if nbrefs:
+                nmr_refs.extend(nbrefs)
+            else:
+                cite.todo.append(f"add the citation for the NMR basis set {basis}")
+        nmr_lvl_cite = f" {cite(*nmr_refs)}" if nmr_refs else ""
         src = sorted({str(x).split(" over ")[0] for x in data["nmr_env"]["source"].dropna()})
         paras.append(
             f"NMR isotropic shieldings were calculated with the gauge-including atomic orbital (GIAO) "
-            f"method {cite('ditchfield1974', 'wolinski1990')} at {_method_basis(fn, basis)} on the optimized geometries "
-            f"in {_join(so['solvents'])} in ORCA {orca_v}. Chemical shifts are delta = sigma(ref) - sigma, "
+            f"method {cite('ditchfield1974', 'wolinski1990')} at {_method_basis(fn, basis)}{nmr_lvl_cite} "
+            f"on the optimized geometries in {_join(so['solvents'])} in ORCA {orca_v}. Chemical shifts are "
+            f"delta = sigma(ref) - sigma, "
             f"with the reference ({nm_.get('reference_smiles', 'C[Si](C)(C)C')}) optimized and its "
             f"shielding calculated at the same level. Nuclei equivalent by connectivity were averaged "
             f"(fast exchange), so each environment is one line, and no spin-spin coupling is modelled. "
@@ -291,9 +362,13 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
     if data.get("uv_summary") is not None and len(data["uv_summary"]):
         u = c.get("uvvis") or cfg.get("uvvis", {})
         fn = orca_io_stage_functional(c, "uv")
+        uv_refs = list(_FUNCTIONAL_REFS.get(str(fn).lower(), ()))
+        if "3c" not in str(fn):
+            uv_refs.extend(_basis_refs(pr["basis_sp"]))
+        uv_lvl_cite = f" {cite(*uv_refs)}" if uv_refs else ""
         paras.append(
             f"Vertical excitation energies and oscillator strengths were calculated by time-dependent "
-            f"density functional theory at {_method_basis(fn, pr['basis_sp'])} on the optimized geometries in "
+            f"density functional theory at {_method_basis(fn, pr['basis_sp'])}{uv_lvl_cite} on the optimized geometries in "
             f"{_join(so['solvents'])}, with {u.get('nroots', '')} singlet states"
             + (f" in the Tamm-Dancoff approximation {cite('tda1999')}" if u.get("tda", True) else "")
             + f" in ORCA {orca_v}. These are vertical transitions: they carry no vibronic structure, "

@@ -33,6 +33,54 @@ CITATIONS = {
         'Najibi A, Goerigk L (2018) The Nonlocal Kernel in van der Waals Density Functionals as an Additive Correction: An Extensive Analysis with Special Emphasis on the B97M-V and ωB97M-V Approaches. Journal of Chemical Theory and Computation 14:5725-5738. https://doi.org/10.1021/acs.jctc.8b00842'),
     'najibi2020': (
         'Najibi A, Goerigk L (2020) DFT-D4 Counterparts of Leading Meta-Generalized-Gradient Approximation and Hybrid Density Functionals for Energetics and Geometries. Journal of Computational Chemistry 41:2562-2576. https://doi.org/10.1002/jcc.26411'),
+    'chai2008': (
+        'Chai J-D, Head-Gordon M (2008) Long-range corrected hybrid density functionals with damped atom-atom dispersion corrections. Physical Chemistry Chemical Physics 10:6615-6620. https://doi.org/10.1039/b810189b'),
+    'mardirossian2016': (
+        'Mardirossian N, Head-Gordon M (2016) ωB97M-V: A combinatorially optimized, range-separated hybrid, meta-GGA density functional with VV10 nonlocal correlation. The Journal of Chemical Physics 144:214110. https://doi.org/10.1063/1.4952647'),
+    'yanai2004': (
+        'Yanai T, Tew DP, Handy NC (2004) A new hybrid exchange-correlation functional using the Coulomb-attenuating method (CAM-B3LYP). Chemical Physics Letters 393:51-57. https://doi.org/10.1016/j.cplett.2004.06.011'),
+    'adamo1999': (
+        'Adamo C, Barone V (1999) Toward reliable density functional methods without adjustable parameters: The PBE0 model. The Journal of Chemical Physics 110:6158-6170. https://doi.org/10.1063/1.478522'),
+    'zhao2008': (
+        'Zhao Y, Truhlar DG (2008) The M06 suite of density functionals for main group thermochemistry, thermochemical kinetics, noncovalent interactions, excited states, and transition elements: two new functionals and systematic testing of four M06-class functionals and 12 other functionals. Theoretical Chemistry Accounts 120:215-241. https://doi.org/10.1007/s00214-007-0310-x'),
+    'tao2003': (
+        'Tao J, Perdew JP, Staroverov VN, Scuseria GE (2003) Climbing the Density Functional Ladder: Nonempirical Meta-Generalized Gradient Approximation Designed for Molecules and Solids. Physical Review Letters 91:146401. https://doi.org/10.1103/PhysRevLett.91.146401'),
+    'furness2020': (
+        'Furness JW, Kaplan AD, Ning J, Perdew JP, Sun J (2020) Accurate and Numerically Efficient r2SCAN Meta-Generalized Gradient Approximation. The Journal of Physical Chemistry Letters 11:8208-8215. https://doi.org/10.1021/acs.jpclett.0c02405'),
+    'perdew1996': (
+        'Perdew JP, Burke K, Ernzerhof M (1996) Generalized Gradient Approximation Made Simple. Physical Review Letters 77:3865-3868. https://doi.org/10.1103/PhysRevLett.77.3865'),
+    'becke1988': (
+        'Becke AD (1988) Density-functional exchange-energy approximation with correct asymptotic behavior. Physical Review A 38:3098-3100. https://doi.org/10.1103/PhysRevA.38.3098'),
+    'r2scan3c': (
+        'Grimme S, Hansen A, Ehlert S, Mewes J-M (2021) r2SCAN-3c: A "Swiss army knife" composite electronic-structure method. The Journal of Chemical Physics 154:064103. https://doi.org/10.1063/5.0040021'),
+    'pbeh3c': (
+        'Grimme S, Brandenburg JG, Bannwarth C, Hansen A (2015) Consistent structures and interactions by density functional theory with small atomic orbital basis sets. The Journal of Chemical Physics 143:054107. https://doi.org/10.1063/1.4927476'),
+    'b973c': (
+        'Brandenburg JG, Bannwarth C, Hansen A, Grimme S (2018) B97-3c: A revised low-cost variant of the B97-D density functional method. The Journal of Chemical Physics 148:064104. https://doi.org/10.1063/1.5012601'),
+    'hf3c': (
+        'Sure R, Grimme S (2013) Corrected small basis set Hartree-Fock method for large systems. Journal of Computational Chemistry 34:1672-1685. https://doi.org/10.1002/jcc.23317'),
+    'grimme2006': (
+        'Grimme S (2006) Semiempirical hybrid density functional with perturbative second-order correlation. The Journal of Chemical Physics 124:034108. https://doi.org/10.1063/1.2148954'),
+    'santra2019': (
+        'Santra G, Sylvetsky N, Martin JML (2019) Minimally Empirical Double-Hybrid Functionals Trained against the GMTKN55 Database: revDSD-PBEP86-D4, revDOD-PBE-D4, and DOD-SCAN-D4. The Journal of Physical Chemistry A 123:5129-5143. https://doi.org/10.1021/acs.jpca.9b03157'),
+    'zheng2011': (
+        'Zheng J, Xu X, Truhlar DG (2011) Minimally augmented Karlsruhe basis sets. Theoretical Chemistry Accounts 128:295-305. https://doi.org/10.1007/s00214-010-0846-z'),
+    'jensen2014': (
+        'Jensen F (2014) Unifying General and Segmented Contracted Basis Sets. Segmented Polarization Consistent Basis Sets. Journal of Chemical Theory and Computation 10:1074-1085. https://doi.org/10.1021/ct401026a'),
+    'jensen2015': (
+        'Jensen F (2015) Segmented Contracted Basis Sets Optimized for Nuclear Magnetic Shielding. Journal of Chemical Theory and Computation 11:132-138. https://doi.org/10.1021/ct5009526'),
+    'dunning1989': (
+        'Dunning TH Jr (1989) Gaussian basis sets for use in correlated molecular calculations. I. The atoms boron through neon and hydrogen. The Journal of Chemical Physics 90:1007-1023. https://doi.org/10.1063/1.456153'),
+    'hariharan1973': (
+        'Hariharan PC, Pople JA (1973) The influence of polarization functions on molecular orbital hydrogenation energies. Theoretica Chimica Acta 28:213-222. https://doi.org/10.1007/BF00533485'),
+    'krishnan1980': (
+        'Krishnan R, Binkley JS, Seeger R, Pople JA (1980) Self-consistent molecular orbital methods. XX. A basis set for correlated wave functions. The Journal of Chemical Physics 72:650-654. https://doi.org/10.1063/1.438955'),
+    'verstraelen2016': (
+        'Verstraelen T, Vandenbrande S, Heidar-Zadeh F, Vanduyfhuys L, Van Speybroeck V, Waroquier M, et al. (2016) Minimal Basis Iterative Stockholder: Atoms in Molecules for Force-Field Development. Journal of Chemical Theory and Computation 12:3894-3912. https://doi.org/10.1021/acs.jctc.6b00456'),
+    'breneman1990': (
+        'Breneman CM, Wiberg KB (1990) Determining atom-centered monopoles from molecular electrostatic potentials. The need for high sampling density in formamide conformational analysis. Journal of Computational Chemistry 11:361-373. https://doi.org/10.1002/jcc.540110311'),
+    'bayly1993': (
+        'Bayly CI, Cieplak P, Cornell W, Kollman PA (1993) A well-behaved electrostatic potential based method using charge restraints for deriving atomic charges: the RESP model. The Journal of Physical Chemistry 97:10269-10280. https://doi.org/10.1021/j100142a004'),
     'caldeweyher2019': (
         'Caldeweyher E, Ehlert S, Hansen A, Neugebauer H, Spicher S, Bannwarth C, et al. (2019) A generally applicable atomic-charge dependent London dispersion correction. The Journal of Chemical Physics 150:154122. https://doi.org/10.1063/1.5090222'),
     'wildman1999': (

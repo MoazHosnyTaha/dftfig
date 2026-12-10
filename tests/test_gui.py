@@ -544,7 +544,7 @@ def _write_test_qvf_archive(path: Path) -> None:
     manifest = {
         "qvf_version": 1,
         "byte_order": "little",
-        "source": {"program": "dftfig", "version": "0.10.1", "calculation": "H2O_water"},
+        "source": {"program": "dftfig", "version": "1.0.0", "calculation": "H2O_water"},
         "provenance": {"functional": "wB97X-D4", "basis": "def2-TZVP",
                        "solvent": "water", "solvation_model": "SMD", "scf_energy_eh": -76.4321},
         "dipole_moment": {"total_debye": 1.85},

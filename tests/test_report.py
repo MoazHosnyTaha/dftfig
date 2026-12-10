@@ -112,13 +112,35 @@ def test_citation_numbers_match_the_reference_list(run):
 def test_an_unfamiliar_functional_leaves_a_visible_todo_not_an_invented_citation(run):
     cfg, work = run
     man = json.loads((work / "manifest.json").read_text())
-    man["config"]["theory"]["functional"] = "r2SCAN-3c"
+    man["config"]["theory"]["functional"] = "CustomFunc-X"
     man["config"]["theory"]["basis_opt"] = "def2-mTZVPP"
     (work / "manifest.json").write_text(json.dumps(man))
     blocks, cite, _ = _text(cfg)
     todo = next(b for b in blocks if b[0] == "h2" and b[1].startswith("To complete"))
     items = next(b for b in blocks[blocks.index(todo):] if b[0] == "list")[1]
-    assert any("r2SCAN-3c" in t for t in items)
+    assert any("CustomFunc-X" in t for t in items)
+
+
+def test_modern_functionals_bases_and_populations_cite_without_todos(run):
+    cfg, work = run
+    man = json.loads((work / "manifest.json").read_text())
+    man["config"]["theory"]["functional"] = "r2SCAN-3c"
+    man["config"]["theory"]["dispersion"] = "none"
+    man["config"]["property"]["functional_sp"] = "wB97X-D4"
+    man["config"]["property"]["basis_sp"] = "ma-def2-TZVP"
+    man["config"]["property"]["population"] = "MBIS"
+    man["config"]["nmr"]["functional"] = "PBE0"
+    man["config"]["nmr"]["basis"] = "pcSseg-2"
+    (work / "manifest.json").write_text(json.dumps(man))
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "water", "environment": "H1", "element": "H", "n_atoms": 3,
+         "exchangeable": False, "shift_ppm": 3.31, "atoms_0based": "1 2 3", "source": "single optimized structure"},
+    ]).to_csv(work / "nmr_environments.csv", index=False)
+
+    blocks, cite, text = _text(cfg)
+    assert not cite.todo
+    assert not any(b[0] == "h2" and b[1].startswith("To complete") for b in blocks)
+    assert "r2SCAN-3c" in text and "MBIS" in text and "pcSseg-2" in text
 
 
 def test_the_provenance_paragraph_reports_commit_hash_and_versions(run):
