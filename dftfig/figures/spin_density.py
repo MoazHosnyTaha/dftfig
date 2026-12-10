@@ -21,6 +21,7 @@ from .. import parsers
 from ..figureapi import REQ_DESCRIPTORS, FigureContext
 from ..molecules import heavy_atom_mol
 
+CMAP = "bwr"          # blue (negative) - white - red (positive), matplotlib name
 NAME = "spin_density"
 TITLE = "Atomic spin populations of open-shell molecules"
 REQUIRES = (REQ_DESCRIPTORS,)
@@ -42,14 +43,16 @@ def folded_spin(mol: Chem.Mol, spin: dict[int, float]) -> np.ndarray | None:
     return np.array([folded[i] for i in heavy])
 
 
-def _image(mol: Chem.Mol, weights: np.ndarray, size=(420, 340)):
+def _image(mol: Chem.Mol, weights: np.ndarray, scale: float | None = None, size=(420, 340)):
+    """Signed spin map: red = alpha excess, blue = beta excess, one scale for every panel."""
     m = heavy_atom_mol(mol)
     rdDepictor.Compute2DCoords(m)
     d = rdMolDraw2D.MolDraw2DCairo(*size)
     d.drawOptions().baseFontSize = 0.6
-    # Signed weights: RdBu-like default colouring of similarity maps (red positive = alpha
-    # excess, blue negative = beta excess).
-    SimilarityMaps.GetSimilarityMapFromWeights(m, list(weights), draw2d=d)
+    d.drawOptions().useBWAtomPalette()      # element colours (red O, blue N) would read as spin
+    SimilarityMaps.GetSimilarityMapFromWeights(
+        m, [float(x) for x in weights], draw2d=d, colorMap=CMAP, scale=float(scale or 0) or -1,
+        contourLines=0, alpha=0.65)
     d.FinishDrawing()
     import PIL.Image
     return np.array(PIL.Image.open(io.BytesIO(d.GetDrawingText())))
@@ -76,9 +79,10 @@ def build(ctx: FigureContext) -> list:
         return []          # no open-shell molecule in this run; nothing to draw
 
     n = len(panels)
-    fig, axes = plt.subplots(1, n, figsize=(2.7 * n + 0.6, 3.4), squeeze=False)
+    top = max(float(np.abs(w).max()) for _, _, w, _ in panels)        # one scale for all panels
+    fig, axes = plt.subplots(1, n, figsize=(2.7 * n + 0.6, 3.7), squeeze=False)
     for k, (ax, (name, mol, w, s2)) in enumerate(zip(axes[0], panels)):
-        ax.imshow(_image(mol, w))
+        ax.imshow(_image(mol, w, top))
         ax.set_axis_off()
         heavy = [a for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
         top = int(np.argmax(np.abs(w)))
@@ -93,5 +97,12 @@ def build(ctx: FigureContext) -> list:
     fig.text(0.02, 0.005, f"{ctx.level_of_theory()}   |   dftfig {ctx.provenance['dftfig_version']}"
                           f"   |   config {ctx.provenance['config_sha']}",
              fontsize=6.5, color="#707070", ha="left", va="bottom")
-    fig.tight_layout(rect=(0, 0.05, 1, 0.92))
+    fig.tight_layout(rect=(0, 0.12, 1, 0.92))
+    from matplotlib import cm
+    from matplotlib.colors import Normalize
+    cax = fig.add_axes((0.30, 0.075, 0.40, 0.022))
+    cb = fig.colorbar(cm.ScalarMappable(Normalize(-top, top), cmap=CMAP), cax=cax,
+                      orientation="horizontal")
+    cb.set_label("atomic spin population (α − β electrons), same scale in every panel", fontsize=7)
+    cb.ax.tick_params(labelsize=6.5)
     return ctx.save(fig, NAME)

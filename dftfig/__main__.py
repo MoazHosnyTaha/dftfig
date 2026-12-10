@@ -282,10 +282,14 @@ def stage_fukui(cfg, specs):
             if not optxyz.exists():
                 continue
             for stg, delta in (("cat", -1), ("ani", +1)):
-                q, mult = spec.ion(delta)
-                inp = orca_io.write_input(cfg, spec, solvent, stg, geom_xyz=optxyz.name)
                 what = "cation (one electron removed)" if delta < 0 else "anion (one electron added)"
-                jobs.append((inp, f"{name} / {solvent} / {what}, q={q:+d} m={mult}"))
+                # An open-shell neutral has two candidate ion spin states; run both, and
+                # descriptors keeps the lower-energy one (see descriptors.ion_file).
+                for alt in ((False, True) if spec.open_shell else (False,)):
+                    q, mult = spec.ion(delta, alt=alt)
+                    inp = orca_io.write_input(cfg, spec, solvent, stg, geom_xyz=optxyz.name,
+                                              spin_alt=alt)
+                    jobs.append((inp, f"{name} / {solvent} / {what}, q={q:+d} m={mult}"))
     res = runner.run_many(cfg, jobs)
     runner.write_manifest(cfg, res, "fukui")
     _summarize(res, "ion single points")

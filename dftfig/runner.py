@@ -115,6 +115,41 @@ def _strip_pal(inp: Path) -> None:
     inp.write_text(out + "\n")
 
 
+STABILITY_MARK = "# dftfig: stability analysis removed"
+
+
+def _has_stability_block(text: str) -> bool:
+    return "stabperform" in text.lower().replace(" ", "")
+
+
+def _drop_stability(inp: Path, why: str) -> bool:
+    """Take the SCF stability analysis out of an input (it is optional) and say so in it.
+
+    The output of the rerun still echoes the input, so the note travels with the result:
+    descriptors.csv turns it into a warning that the SCF solution was not verified.
+    """
+    lines = inp.read_text().splitlines()
+    out, i, dropped = [], 0, False
+    while i < len(lines):
+        if lines[i].strip().lower().startswith("%scf") and any(
+                "stabperform" in l.lower().replace(" ", "") for l in lines[i:i + 6]):
+            j = i
+            while j < len(lines) and lines[j].strip().lower() != "end":
+                j += 1
+            block = [l for l in lines[i + 1:j] if "stabperform" not in l.lower().replace(" ", "")]
+            if any(l.strip() for l in block):          # other %scf settings stay
+                out += [lines[i], *block, "end"]
+            dropped = True
+            i = j + 1
+            continue
+        out.append(lines[i])
+        i += 1
+    if dropped:
+        out.insert(0, f"{STABILITY_MARK} after: {why}")
+        inp.write_text("\n".join(out) + "\n")
+    return dropped
+
+
 def _set_pal(inp: Path, nprocs: int) -> None:
     """Rewrite the %pal line to a different process count."""
     if nprocs <= 1:
@@ -248,7 +283,8 @@ def run_job(cfg: dict, inp: Path, label: str = "") -> JobResult:
 
     timeout_s = int(cfg["execution"]["timeout_min"]) * 60
     t0 = time.time()
-    for attempt in ("parallel", "serial"):
+    stability_dropped = False
+    for attempt in ("parallel", "retry", "retry2"):
         if _CANCELLED.is_set():
             return JobResult(ok=False, input=str(inp), output=str(out), label=label,
                              error="cancelled before it started", wall_s=0.0, cancelled=True)
@@ -288,6 +324,16 @@ def run_job(cfg: dict, inp: Path, label: str = "") -> JobResult:
                  "Retrying this job serially.")
             _strip_pal(inp)
             continue
+        # The SCF stability analysis is an optional extra (theory.stability_check). If its
+        # solver diverges after the SCF has converged, the main result is still wanted: rerun
+        # once without it and record that the solution was not verified.
+        if (not stability_dropped and "Stability equations did not converge" in produced
+                and _has_stability_block(inp.read_text())):
+            warn(f"{label or inp.name}: the SCF stability analysis did not converge. Rerunning "
+                 "this job without it; the SCF solution will be marked as not verified.")
+            stability_dropped = _drop_stability(inp, "Stability equations did not converge")
+            if stability_dropped:
+                continue
         # Asking for more MPI slots than there are physical cores is a startup failure,
         # not a calculation failure: nothing has been computed, so retrying at the real
         # core count costs only the seconds already spent printing the banner.
@@ -310,6 +356,8 @@ def run_job(cfg: dict, inp: Path, label: str = "") -> JobResult:
 
     res = JobResult(ok=True, input=str(inp), output=str(out), wall_s=wall, label=label,
                     energy=parsers.final_energy(out))
+    if stability_dropped:
+        res["stability_skipped"] = True
     cutoff = float(cfg["theory"]["imaginary_cutoff"])
     imag = parsers.imaginary_modes(out, cutoff)
     if imag:

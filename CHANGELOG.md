@@ -48,6 +48,22 @@ docs/methods.md, "Beyond closed-shell organics").
   automatically to transition-metal complexes and to structures UFF cannot type.
 - Citations for the def2-ECPs (Metz et al. 2000; Andrae et al. 1990), checked in Crossref.
 
+### Fixed after the first Suite 5 run (still branch-only, still unrun on ORCA)
+
+- **A failing stability analysis no longer kills the property job.** `theory.stability_check`
+  is optional; on Methyl (4 atoms, 9 electrons, 6 MPI ranks) ORCA's stability solver diverged
+  after the SCF had converged and the job was lost. The job is now rerun once without
+  `StabPerform`, and `descriptors.csv` warns that the SCF solution was not verified.
+- **Open-shell ion spin states.** The ion of an open-shell neutral was always the lowest spin
+  state, which is the wrong ground state for the NO anion (a triplet) and impossible for
+  higher multiplicities. dftfig now runs both candidates (M-1 and M+1, the second as
+  `*_alt.inp`) and keeps the lower energy, for the delta-SCF IE/EA and for the Fukui charges;
+  `descriptors.csv` records `cation_multiplicity` / `anion_multiplicity`. Closed-shell
+  molecules run exactly the jobs they did before.
+- **`spin_density` figure**: the caption said red/blue but the map was drawn in green
+  contours, with element colours (red O, blue N) that read as spin. It now draws a signed
+  blue-white-red map on one scale for all panels, black atom labels and a colour bar.
+
 ### Unchanged on purpose
 
 - Every new key is left out of the configuration hash at its default

@@ -74,11 +74,24 @@ class MoleculeSpec:
                              f"{ne} electrons)")
         return ne // 2 - 1
 
-    def ion(self, delta: int) -> tuple[int, int]:
-        """(charge, multiplicity) for the species with `delta` electrons added."""
+    @property
+    def open_shell(self) -> bool:
+        return self.multiplicity != 1
+
+    def ion(self, delta: int, alt: bool = False) -> tuple[int, int]:
+        """(charge, multiplicity) for the species with `delta` electrons added.
+
+        A closed-shell neutral gives a doublet ion, as always. For an open-shell neutral the
+        ion is not the lowest spin state by default but M-1 (the electron comes out of, or
+        pairs into, the singly occupied orbital); `alt=True` gives the other candidate, M+1
+        (an electron removed from a paired orbital, or added with parallel spin - the NO
+        anion is a triplet). dftfig runs both and keeps the lower energy.
+        """
         charge = self.charge - delta
-        ne = sum(a.GetAtomicNum() for a in self.mol.GetAtoms()) - charge
-        return charge, lowest_multiplicity(ne)
+        if self.multiplicity == 1:
+            ne = sum(a.GetAtomicNum() for a in self.mol.GetAtoms()) - charge
+            return charge, lowest_multiplicity(ne)
+        return charge, self.multiplicity + 1 if alt else self.multiplicity - 1
 
 
 def lowest_multiplicity(n_electrons: int) -> int:

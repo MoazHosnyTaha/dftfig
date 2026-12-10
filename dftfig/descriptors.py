@@ -59,6 +59,22 @@ def global_descriptors(ie: float, ea: float) -> dict:
 SPIN_CONTAMINATION_FRACTION = 0.10
 
 
+def ion_file(d: Path, name: str, solvent: str, stage: str) -> Path:
+    """The output of the N+-1 species to use: the lower-energy spin state when two were run.
+
+    Closed-shell molecules have one ion job. An open-shell neutral has the M-1 job and an
+    `_alt` (M+1) job; the one with the lower converged energy is the ground state of that ion.
+    """
+    main = d / f"{name}_{solvent}_{stage}.out"
+    alt = d / f"{name}_{solvent}_{stage}_alt.out"
+    if not (alt.exists() and parsers.terminated_normally(alt)):
+        return main
+    if not (main.exists() and parsers.terminated_normally(main)):
+        return alt
+    e_main, e_alt = parsers.final_energy(main), parsers.final_energy(alt)
+    return alt if (e_alt is not None and e_main is not None and e_alt < e_main) else main
+
+
 def _open_shell_and_ecp(sp, row: dict) -> list[str]:
     """Columns and warnings that only exist for open-shell species or ECP elements.
 
@@ -75,6 +91,10 @@ def _open_shell_and_ecp(sp, row: dict) -> list[str]:
         if ideal > 0 and s2["S2_excess"] > SPIN_CONTAMINATION_FRACTION * ideal:
             notes.append(f"spin contamination: <S^2> = {s2['S2']:.3f} vs {ideal:.3f} ideal - "
                          f"the unrestricted solution mixes in higher spin states")
+    inp = Path(str(sp)).with_suffix(".inp")
+    if inp.exists() and "# dftfig: stability analysis removed" in inp.read_text(errors="replace"):
+        notes.append("SCF stability analysis failed and was skipped; the SCF solution is not "
+                     "verified to be the lowest")
     syms = parsers.atom_symbols(sp)
     try:
         from rdkit import Chem
@@ -145,7 +165,11 @@ def collect(cfg: dict) -> pd.DataFrame:
 
             # --- delta-SCF ---------------------------------------------------------------
             e_n = parsers.final_energy(sp)
-            cat, ani = d / f"{name}_{solvent}_cat.out", d / f"{name}_{solvent}_ani.out"
+            cat, ani = ion_file(d, name, solvent, "cat"), ion_file(d, name, solvent, "ani")
+            for tag, f_ in (("cation", cat), ("anion", ani)):
+                m_ion = parsers.multiplicity(f_) if f_.exists() else None
+                if m_ion is not None and row.get("open_shell"):
+                    row[f"{tag}_multiplicity"] = m_ion
             have_ions = all(p.exists() and parsers.terminated_normally(p) for p in (cat, ani))
             if mode in ("delta_scf", "both") and have_ions and e_n is not None:
                 e_cat, e_ani = parsers.final_energy(cat), parsers.final_energy(ani)
@@ -237,7 +261,8 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
 
     for name in _M.names(cfg):
         d = work / name / ref
-        files = {s: d / f"{name}_{ref}_{s}.out" for s in ("sp", "cat", "ani")}
+        files = {"sp": d / f"{name}_{ref}_sp.out", "cat": ion_file(d, name, ref, "cat"),
+                 "ani": ion_file(d, name, ref, "ani")}
         if not all(p.exists() and parsers.terminated_normally(p) for p in files.values()):
             warn(f"{name}: Fukui needs completed sp/cat/ani single points in {ref} - skipped")
             continue

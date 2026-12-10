@@ -123,6 +123,12 @@ def n_electrons(src) -> int | None:
     return int(m[-1]) if m else None
 
 
+def multiplicity(src) -> int | None:
+    """Spin multiplicity ORCA ran with ('Multiplicity  Mult  ....  3')."""
+    m = re.findall(r"Multiplicity\s+Mult\s+\.+\s+(\d+)", _text(src))
+    return int(m[-1]) if m else None
+
+
 def total_charge(src) -> int | None:
     """Total charge from ORCA's input summary ('Total Charge   Charge  ....  0')."""
     m = re.findall(r"Total Charge\s+Charge\s+\.+\s+(-?\d+)", _text(src))

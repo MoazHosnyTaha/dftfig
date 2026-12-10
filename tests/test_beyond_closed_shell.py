@@ -220,3 +220,101 @@ def test_spin_density_is_registered():
     from dftfig import figureapi
     assert "spin_density" in figureapi.BUILTIN_MODULES
     assert any(c.value == "spin_density" for c in P.ALL_PARAMS["figures.which"].choices)
+
+
+
+# ===================================================== fixes after the first Suite 5 run
+def test_stability_block_is_removed_and_noted(tmp_path):
+    from dftfig import runner
+    inp = tmp_path / "a.inp"
+    inp.write_text("! UKS SP\n%pal nprocs 6 end\n%scf\n  StabPerform true\nend\n%output\n  Print[P_Mulliken] 1\nend\n* xyzfile 0 2 a.xyz\n")
+    assert runner._drop_stability(inp, "test") is True
+    txt = inp.read_text()
+    assert "StabPerform" not in txt
+    assert txt.startswith(runner.STABILITY_MARK) and "%output" in txt and "* xyzfile 0 2 a.xyz" in txt
+    inp.write_text("%scf\n  MaxIter 200\n  StabPerform true\nend\n")
+    runner._drop_stability(inp, "test")
+    assert "MaxIter 200" in inp.read_text() and "StabPerform true" not in inp.read_text()
+    assert runner._drop_stability(tmp_path / "a.inp", "again") is False      # nothing left to drop
+
+
+def test_job_is_rerun_without_stability_when_that_step_diverges(tmp_path):
+    import stat
+
+    from dftfig import runner
+    fake = tmp_path / "orca"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "if grep -qi StabPerform \"$1\"; then\n"
+        "  echo 'Error (ORCA_LEANSCF/STAB): Stability equations did not converge!'\n"
+        "  echo 'ORCA finished by error termination in LEANSCF'\n"
+        "else\n"
+        "  echo 'FINAL SINGLE POINT ENERGY      -39.123456789'\n"
+        "  echo '                             ****ORCA TERMINATED NORMALLY****'\n"
+        "fi\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    cfg = _cfg(execution__orca_path=str(fake), execution__scratch_dir=str(tmp_path / "s"),
+               execution__resume=False)
+    inp = tmp_path / "m.inp"
+    inp.write_text("! UKS SP\n%scf\n  StabPerform true\nend\n* xyzfile 0 2 m.xyz\n")
+    res = runner.run_job(cfg, inp, "Methyl")
+    assert res["ok"] and res.get("stability_skipped") is True
+    assert "stability analysis removed" in inp.read_text()
+    # a job that fails for another reason is not retried
+    inp2 = tmp_path / "n.inp"
+    inp2.write_text("! SP\n* xyzfile 0 1 n.xyz\n")
+    fake.write_text("#!/bin/sh\necho 'something else broke'\n")
+    assert not runner.run_job(cfg, inp2, "N")["ok"]
+
+
+def test_stability_skip_becomes_a_warning():
+    import tempfile
+    from pathlib import Path
+
+    from dftfig import descriptors as D
+    from dftfig import runner
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        (t / "x_sp.out").write_text("nothing\n")
+        (t / "x_sp.inp").write_text(runner.STABILITY_MARK + " after: x\n! SP\n")
+        notes = D._open_shell_and_ecp(t / "x_sp.out", {})
+        assert any("stability analysis failed" in n for n in notes)
+
+
+def test_ion_spin_states_of_open_shell_molecules():
+    cfg = _cfg()
+    no = _spec("[N]=O", cfg)                 # doublet
+    assert no.ion(-1) == (1, 1) and no.ion(-1, alt=True) == (1, 3)
+    assert no.ion(+1) == (-1, 1) and no.ion(+1, alt=True) == (-1, 3)   # NO- is a triplet
+    o2 = _spec("[O][O]", cfg)                # triplet
+    assert o2.ion(-1) == (1, 2) and o2.ion(-1, alt=True) == (1, 4)
+    benzene = _spec("c1ccccc1", cfg)
+    assert benzene.ion(-1) == (1, 2) and benzene.ion(+1) == (-1, 2) and not benzene.open_shell
+
+
+def test_alt_ion_input_and_choice_of_the_lower_energy(tmp_path):
+    from dftfig import descriptors as D
+    cfg = _cfg(execution__work_dir=str(tmp_path))
+    no = _spec("[N]=O", cfg, "NO")
+    inp = orca_io.write_input(cfg, no, "gas", "ani", spin_alt=True)
+    assert inp.name == "NO_gas_ani_alt.inp" and "* xyzfile -1 3" in inp.read_text()
+    prim = orca_io.write_input(cfg, no, "gas", "ani")
+    assert prim.name == "NO_gas_ani.inp" and "* xyzfile -1 1" in prim.read_text()
+    d = inp.parent
+    ok = "****ORCA TERMINATED NORMALLY****\n"
+    (d / "NO_gas_ani.out").write_text(f"FINAL SINGLE POINT ENERGY   -129.800000\n{ok}")
+    (d / "NO_gas_ani_alt.out").write_text(f"FINAL SINGLE POINT ENERGY   -129.900000\n{ok}")
+    assert D.ion_file(d, "NO", "gas", "ani").name == "NO_gas_ani_alt.out"
+    (d / "NO_gas_ani_alt.out").write_text(f"FINAL SINGLE POINT ENERGY   -129.700000\n{ok}")
+    assert D.ion_file(d, "NO", "gas", "ani").name == "NO_gas_ani.out"
+    (d / "NO_gas_ani_alt.out").write_text("crashed\n")                # alt failed: use the main
+    assert D.ion_file(d, "NO", "gas", "ani").name == "NO_gas_ani.out"
+
+
+def test_spin_map_uses_a_signed_scale_and_plain_labels():
+    mol = Chem.AddHs(Chem.MolFromSmiles("[O][O]"))
+    img = spin_density._image(mol, np.array([1.0, 1.0]), 1.0)
+    reds = (img[..., 0].astype(int) - img[..., 2].astype(int) > 60).sum()    # red-dominant pixels
+    blues = (img[..., 2].astype(int) - img[..., 0].astype(int) > 60).sum()
+    assert reds > 500 and blues == 0         # alpha excess is red; no element-colour blue
+    assert spin_density.CMAP == "bwr"

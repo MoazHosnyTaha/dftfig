@@ -260,7 +260,7 @@ def _plots_block(cfg: dict, spec) -> str:
 
 def write_input(cfg: dict, spec, solvent: str, stage: str,
                 geom_xyz: str | None = None, extra_keywords=(),
-                basename: str | None = None) -> Path:
+                basename: str | None = None, spin_alt: bool = False) -> Path:
     """Write one ORCA input file for one molecule and return its path.
 
     Charge and multiplicity come from the molecule, not from the run, so a neutral and a
@@ -273,12 +273,12 @@ def write_input(cfg: dict, spec, solvent: str, stage: str,
     name = spec.name
     work = Path(cfg["execution"]["work_dir"]) / name / solvent
     work.mkdir(parents=True, exist_ok=True)
-    base = basename or f"{name}_{solvent}_{stage}"
+    base = basename or f"{name}_{solvent}_{stage}" + ("_alt" if spin_alt else "")
 
     if stage == "cat":
-        charge, mult = spec.ion(-1)      # one electron removed
+        charge, mult = spec.ion(-1, alt=spin_alt)      # one electron removed
     elif stage == "ani":
-        charge, mult = spec.ion(+1)      # one electron added
+        charge, mult = spec.ion(+1, alt=spin_alt)      # one electron added
     else:
         charge, mult = spec.charge, spec.multiplicity
 
