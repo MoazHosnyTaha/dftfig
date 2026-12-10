@@ -9,6 +9,8 @@ from benchmarks import analyze_benchmarks, setup_benchmarks
 
 
 def test_scaffold_and_analyze_benchmarks_end_to_end(tmp_path, monkeypatch):
+    # Simulate a headless CI runner with no ORCA or PyMOL installed.
+    monkeypatch.setattr("dftfig.discover.report", lambda: {"orca": "", "pymol": ""})
     dest = tmp_path / "bench"
     jobs = setup_benchmarks.scaffold_benchmarks(dest, nprocs=2, maxcore_mb=300)
     assert len(jobs) == 8

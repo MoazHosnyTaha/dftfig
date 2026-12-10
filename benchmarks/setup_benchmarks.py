@@ -181,8 +181,6 @@ def scaffold_benchmarks(
     dest = Path(dest).expanduser().resolve()
     dest.mkdir(parents=True, exist_ok=True)
     pkasso_ready, _ = pka_pkasso.status("unipka")
-    rep = discover.report()
-    has_pymol = bool(rep.get("pymol"))
 
     jobs: list[tuple[str, str, Path]] = []
 
@@ -213,7 +211,7 @@ def scaffold_benchmarks(
     cfg1["cubes"]["enabled"] = True
     cfg1["cubes"]["grid_points"] = 60
     cfg1["cubes"]["esp"] = True
-    cfg1["render"]["engine"] = "pymol" if has_pymol else "none"
+    cfg1["render"]["engine"] = "pymol"
     cfg1["figures"]["pka_source"] = "pkasso" if pkasso_ready else "predict"
     cfg1["figures"]["pka_model"] = "unipka"
     cfg1["figures"]["which"] = [
@@ -317,7 +315,7 @@ def scaffold_benchmarks(
     mc["cubes"]["enabled"] = True
     mc["cubes"]["grid_points"] = 50
     mc["cubes"]["esp"] = True
-    mc["render"]["engine"] = "pymol" if has_pymol else "none"
+    mc["render"]["engine"] = "pymol"
     mc["render"]["esp_scale"] = "auto_shared"
     mc["figures"]["reference_solvent"] = "water"
     mc["figures"]["which"] = ["frontier_orbitals", "speciation", "lipophilicity", "mpo_metabolism"]
