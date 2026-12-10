@@ -4,7 +4,22 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-10
+
+### Added
+
+- **GUI-first Desktop Studio (`dftfig/gui/`):** Launching `dft` (or `dftfig` / `dftfig-gui`) opens the PySide6 desktop interface automatically when a display and `PySide6` are available, falling back to the guided CLI on headless/HPC systems. Includes `dft install-desktop` for Linux application-menu integration, Dark (Calm) and Light (Clean) themes (`Ctrl+T`), drag-and-drop molecule loading with live 2D RDKit previews, searchable 128-parameter reference with presets and live gating, live pipeline execution monitor, and one-click missing package installation in **Diagnostics**.
+- **Interactive 3D QVF Viewer (`dftfig/gui/qvf_viewer.py`):** Dedicated 3D viewer tab and icon inside **Results & Figures** that reads `.qvf` archives directly, extracts Marching-Tetrahedra isosurfaces with volume-preserving Taubin smoothing (**Smoothness** `0%–100%`), renders HOMO/LUMO lobes and continuous red–white–blue MEP surfaces, supports Hirshfeld/Fukui atom coloring and distance inspection, and animates harmonic vibrational modes.
+- **Researcher Guide & DFT Method Primer (`dftfig/gui/guide_page.py`):** Built-in five-tab handbook explaining drug-discovery applications, step-by-step usage, `theory.functional`, `theory.dispersion`, and basis sets (`theory.basis_opt`, `property.basis_sp`, `nmr.basis`, `theory.aux_basis`) with direct jumps into Settings.
+- **Expanded ORCA 6 Method Catalog:** 23 exchange–correlation functionals (range-separated hybrids, `-3c` composites, global/meta-hybrids, pure GGAs/meta-GGAs, and double hybrids with automatic `AutoAux`), 18 optimization / 17 property basis sets, 18 `SMD`/`CPCM` solvents, `MBIS`/`CHELPG`/`RESP` population schemes, `theory.quasi_rrho`, `uvvis.triplets`, and `uvvis.solvent_eq`.
+- **Full Verified DOI Citations (`dftfig/citations.py`, `dftfig/report.py`):** Expanded Crossref-verified references covering all ORCA 6 functionals, basis-set families (`def2`, `ma-def2`, `pcseg`, `pcSseg`, `cc-pVXZ`, `6-31G*`, `6-311G*`), and population methods (`Hirshfeld`, `MBIS`, `CHELPG`, `RESP`).
+- **Reproducible 3-Part Manuscript Benchmark Suite (`benchmarks/`):** Automated setup, runner, and 600-DPI analyzer validated across 8 FDA-approved drugs, NIST IE/dipole tiers, Fulmer 2010 `1H` NMR shifts, mixed-charge batches, and $D_{3h}$ saddle-point recovery.
+
+### Changed
+
+- Modernized default level of theory to `wB97X-D4` (`def2-SVP` opt // `def2-TZVP` property, `SMD` solvation, `rwb` MEP, `conventional` MLP) and removed all legacy paper/reference-set scaffolding.
+
+## [0.10.1] - 2026-12-08
 
 ### Added
 

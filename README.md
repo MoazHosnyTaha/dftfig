@@ -240,6 +240,15 @@ dft qvf             one .qvf archive per molecule for vibe-view (needs the QVF w
 dft report          write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
 ```
 
+## Benchmarks & Validation (v1.0.0)
+
+Reproducible 3-part benchmark scripts and post-run analyzers live in [benchmarks/](benchmarks/):
+
+- **8 FDA-Approved Drugs Showcase (`r2SCAN-3c // wB97X-D4/def2-TZVP`, `SMD water`):** 8/8 converged to verified minima (including automatic 1-restart saddle recovery on `Acetaminophen` and `Caffeine`), generating all 7 figure types, `pKasso` speciation/CNS MPO, MORFEUS sterics, and `.qvf` 3D archives.
+- **NIST WebBook Vertical IE & CCCBDB Dipoles (`N = 6`):** `r2SCAN-3c // wB97X-D4/def2-TZVP` achieved dipole MAE = `0.072 D` ($R^2 = 0.996$) and $\Delta$-SCF IE MAE = `0.199 eV` while running ~20% faster than full `wB97X-D4/def2-SVP` and 39% faster than `wB97X-D4/def2-SVP // 6-311++G(d,p)`.
+- **Solution-Phase GIAO $^1$H NMR in $\text{CDCl}_3$ (`PBE0/pcSseg-2` vs. Fulmer et al. 2010, `N = 11`):** MAE = `0.114 ppm`, RMSE = `0.182 ppm`, $R^2 = 0.9960$.
+- **Robustness:** Single-batch mixed formal charges (`+1`, `0`, `-1`, zwitterion) across `SMD water` and `1-octanol`, plus automatic 1-restart recovery from exact $D_{3h}$ planar `NH3` (`-831.89 cm^-1`) and eclipsed `C2H6` (`-301.21 cm^-1`) transition states.
+
 ## Documentation
 
 | | |
@@ -277,7 +286,7 @@ be added when the accompanying paper is published; until then, cite the version 
 @software{hassanein_dftfig_2026,
   author    = {Hassanein, Moaz H. T.},
   title     = {{dftfig}: an automated ORCA DFT and figure pipeline for molecular structures},
-  version   = {0.10.1},
+  version   = {1.0.0},
   year      = {2026},
   url       = {https://github.com/MoazHosnyTaha/dftfig},
   note      = {ORCID 0009-0001-1389-9305}
