@@ -327,3 +327,22 @@ def test_spin_map_for_a_single_heavy_atom_does_not_fail():
     img = spin_density._image(mol, w, 1.0)
     reds = (img[..., 0].astype(int) - img[..., 2].astype(int) > 60).sum()
     assert img.ndim == 3 and reds > 500
+
+
+def test_spin_figure_uses_one_shared_scale_and_a_fitting_layout():
+    import matplotlib
+    matplotlib.use("Agg")
+
+    def panel(smi, idx, vals, name):
+        m = Chem.AddHs(Chem.MolFromSmiles(smi))
+        full = dict.fromkeys(range(m.GetNumAtoms()), 0.0)
+        full.update(dict(zip(idx, vals)))
+        return (name, m, spin_density.folded_spin(m, full), {"S2": 0.76, "S2_ideal": 0.75})
+    two = [panel("O=O", [0, 1], [1.0, 1.0], "A"), panel("[N]=O", [0, 1], [0.3, 0.1], "B")]
+    fig = spin_density.compose(two, lambda x: x, "gas", "footer")
+    cbar = fig.axes[-1]
+    assert cbar.get_xlim() == (-1.0, 1.0)            # the colour bar spans the largest |spin| of all panels
+    one = [panel("Cl[Cu]Cl", [1, 0, 2], [0.58, 0.2, 0.2], "CuCl2")]
+    fig1 = spin_density.compose(one, lambda x: x, "gas", "a long footer " * 6)
+    assert fig1.axes[-1].get_xlim() == (-0.58, 0.58)
+    assert fig1.get_figwidth() >= 7.4                # a single panel still has room for title and bar

@@ -71,6 +71,44 @@ def _image(mol: Chem.Mol, weights: np.ndarray, scale: float | None = None, size=
     return np.array(PIL.Image.open(io.BytesIO(d.GetDrawingText())))
 
 
+def compose(panels, label_of, solvent: str, footer: str):
+    """The figure: one signed spin map per open-shell molecule, one scale, one colour bar.
+
+    `panels` is a list of (name, mol, heavy-atom weights, <S^2> dict).
+    """
+    import textwrap
+
+    from matplotlib import cm
+    from matplotlib.colors import Normalize
+    n = len(panels)
+    scale = max(float(np.abs(w).max()) for _, _, w, _ in panels)       # shared by all panels
+    width = max(2.9 * n + 0.8, 7.4)                                      # room for title and bar
+    fig, axes = plt.subplots(1, n, figsize=(width, 4.6), squeeze=False)
+    for k, (ax, (name, mol, w, s2)) in enumerate(zip(axes[0], panels)):
+        ax.imshow(_image(mol, w, scale))
+        ax.set_axis_off()
+        heavy = [a for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
+        big = int(np.argmax(np.abs(w)))
+        atom = f"{heavy[big].GetSymbol()}{heavy[big].GetIdx() + 1}"
+        ax.set_title(f"{'ABCDEFGHIJKL'[k % 12]}  {label_of(name)}", fontsize=9, loc="left")
+        cap = f"largest: {atom} ({w[big]:+.2f})"
+        if s2:
+            cap += f"\n<S²> {s2['S2']:.3f} (ideal {s2['S2_ideal']:.3f})"
+        ax.text(0.5, -0.03, cap, transform=ax.transAxes, ha="center", va="top", fontsize=7)
+    title = (f"Loewdin spin populations (α − β) in {solvent}; each hydrogen is added to its heavy "
+             f"atom; red = α excess, blue = β excess")
+    fig.suptitle(textwrap.fill(title, int(width * 13)), fontsize=8.5, x=0.02, ha="left")
+    fig.text(0.02, 0.012, textwrap.fill(footer, int(width * 17)), fontsize=6.5, color="#707070",
+             ha="left", va="bottom")
+    fig.tight_layout(rect=(0, 0.27, 1, 0.90))
+    cax = fig.add_axes((0.30, 0.17, 0.40, 0.022))
+    cb = fig.colorbar(cm.ScalarMappable(Normalize(-scale, scale), cmap=CMAP), cax=cax,
+                      orientation="horizontal")
+    cb.set_label("atomic spin population (α − β electrons), same scale in every panel", fontsize=7)
+    cb.ax.tick_params(labelsize=6.5)
+    return fig
+
+
 def build(ctx: FigureContext) -> list:
     ctx.apply_style()
     solvent = ctx.reference_solvent
@@ -91,31 +129,7 @@ def build(ctx: FigureContext) -> list:
     if not panels:
         return []          # no open-shell molecule in this run; nothing to draw
 
-    n = len(panels)
-    top = max(float(np.abs(w).max()) for _, _, w, _ in panels)        # one scale for all panels
-    fig, axes = plt.subplots(1, n, figsize=(2.7 * n + 0.6, 3.7), squeeze=False)
-    for k, (ax, (name, mol, w, s2)) in enumerate(zip(axes[0], panels)):
-        ax.imshow(_image(mol, w, top))
-        ax.set_axis_off()
-        heavy = [a for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
-        top = int(np.argmax(np.abs(w)))
-        label = f"{heavy[top].GetSymbol()}{heavy[top].GetIdx() + 1}"
-        ax.set_title(f"{'ABCDEFGHIJKL'[k % 12]}  {ctx.label(name)}", fontsize=9, loc="left")
-        cap = f"largest: {label} ({w[top]:+.2f})"
-        if s2:
-            cap += f"\n<S²> {s2['S2']:.3f} (ideal {s2['S2_ideal']:.3f})"
-        ax.text(0.5, -0.04, cap, transform=ax.transAxes, ha="center", va="top", fontsize=7)
-    fig.suptitle(f"Loewdin spin populations (α − β) in {solvent}; hydrogens folded onto their "
-                 f"heavy atom; red = α excess, blue = β excess", fontsize=8.5, x=0.02, ha="left")
-    fig.text(0.02, 0.005, f"{ctx.level_of_theory()}   |   dftfig {ctx.provenance['dftfig_version']}"
-                          f"   |   config {ctx.provenance['config_sha']}",
-             fontsize=6.5, color="#707070", ha="left", va="bottom")
-    fig.tight_layout(rect=(0, 0.12, 1, 0.92))
-    from matplotlib import cm
-    from matplotlib.colors import Normalize
-    cax = fig.add_axes((0.30, 0.075, 0.40, 0.022))
-    cb = fig.colorbar(cm.ScalarMappable(Normalize(-top, top), cmap=CMAP), cax=cax,
-                      orientation="horizontal")
-    cb.set_label("atomic spin population (α − β electrons), same scale in every panel", fontsize=7)
-    cb.ax.tick_params(labelsize=6.5)
+    fig = compose(panels, ctx.label, solvent,
+                  f"{ctx.level_of_theory()}   |   dftfig {ctx.provenance['dftfig_version']}"
+                  f"   |   config {ctx.provenance['config_sha']}")
     return ctx.save(fig, NAME)
