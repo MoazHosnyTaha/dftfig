@@ -50,6 +50,19 @@ def _image(mol: Chem.Mol, weights: np.ndarray, scale: float | None = None, size=
     d = rdMolDraw2D.MolDraw2DCairo(*size)
     d.drawOptions().baseFontSize = 0.6
     d.drawOptions().useBWAtomPalette()      # element colours (red O, blue N) would read as spin
+    if m.GetNumAtoms() < 2:
+        # RDKit's similarity map needs at least two atoms (a methyl radical has one heavy
+        # atom): draw the atom with a disc coloured from the same signed scale.
+        from matplotlib import colormaps
+        top = float(scale or 0) or max(abs(float(weights[0])), 1e-9)
+        rgba = colormaps[CMAP](0.5 + 0.5 * float(weights[0]) / top)
+        d.drawOptions().setHighlightColour(tuple(rgba[:3]))
+        rdMolDraw2D.PrepareAndDrawMolecule(d, m, highlightAtoms=[0],
+                                           highlightAtomColors={0: tuple(rgba[:3])},
+                                           highlightAtomRadii={0: 0.4})
+        d.FinishDrawing()
+        import PIL.Image
+        return np.array(PIL.Image.open(io.BytesIO(d.GetDrawingText())))
     SimilarityMaps.GetSimilarityMapFromWeights(
         m, [float(x) for x in weights], draw2d=d, colorMap=CMAP, scale=float(scale or 0) or -1,
         contourLines=0, alpha=0.65)

@@ -318,3 +318,12 @@ def test_spin_map_uses_a_signed_scale_and_plain_labels():
     blues = (img[..., 2].astype(int) - img[..., 0].astype(int) > 60).sum()
     assert reds > 500 and blues == 0         # alpha excess is red; no element-colour blue
     assert spin_density.CMAP == "bwr"
+
+
+def test_spin_map_for_a_single_heavy_atom_does_not_fail():
+    # RDKit's similarity map refuses fewer than two atoms; a methyl radical has one.
+    mol = Chem.AddHs(Chem.MolFromSmiles("[CH3]"))
+    w = spin_density.folded_spin(mol, {0: 0.99, 1: 0.0, 2: 0.0, 3: 0.0})
+    img = spin_density._image(mol, w, 1.0)
+    reds = (img[..., 0].astype(int) - img[..., 2].astype(int) > 60).sum()
+    assert img.ndim == 3 and reds > 500
