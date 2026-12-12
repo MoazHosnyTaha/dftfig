@@ -152,6 +152,8 @@ def gather(cfg: dict) -> dict:
         "ens_summary": _read_csv(work / "ensemble_summary.csv"),
         "uv_summary": _read_csv(work / "uvvis_summary.csv"),
         "nmr_env": _read_csv(work / "nmr_environments.csv"),
+        "nmr_env_microsolv": _read_csv(work / "nmr_environments_microsolv.csv"),
+        "cluster_opt": _read_csv(work / "cluster_opt_microsolv.csv"),
         "ens_conformers": _read_csv(work / "ensemble_conformers.csv"),
         "figures": figures,
     }
@@ -285,6 +287,11 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
             s += (f" Ionization energies and electron affinities are reported as Koopmans values "
                   f"(the negative orbital energies) {cite('koopmans1934')} and as delta-SCF values from "
                   f"single points with one electron removed or added at the same geometry.")
+            if "IE_eV_adiabatic" in desc and desc["IE_eV_adiabatic"].notna().any():
+                s += (f" Adiabatic ionization energies and electron affinities were obtained from ions "
+                      f"re-optimized at the geometry-optimization level, each followed by a single point "
+                      f"at the property level; they are electronic energy differences without "
+                      f"zero-point correction.")
         if fu.get("enabled", True):
             s += (f" Condensed Fukui functions were obtained by finite differences of the {pop} charges "
                   f"of the N, N+1 and N-1 electron species {cite('yang1986')}.")
@@ -376,6 +383,30 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
             f"(fast exchange), so each environment is one line, and no spin-spin coupling is modelled. "
             f"Shifts of OH, NH and SH protons are not reliable in an implicit solvent. The shifts are "
             f"from the {_join(src) or 'single optimized structure'}.")
+        ms = data.get("nmr_env_microsolv")
+        if ms is not None and len(ms):
+            n_solv = int(nm_.get("explicit_solvent") or 0)
+            co = data.get("cluster_opt")
+            pre = bool(nm_.get("cluster_xtb_preopt", True))
+            s = (f"For the cluster-continuum shifts, ORCA's SOLVATOR placed {n_solv} explicit "
+                 f"{_join(sorted({str(x) for x in ms['medium'].dropna()})) if 'medium' in ms else 'solvent'} molecules "
+                 f"around each optimized solute (stochastic placement with GFN2-xTB {cite('gfn2')} and the "
+                 f"ALPB continuum {cite('alpb')}). ")
+            if pre:
+                s += ("Each cluster was pre-relaxed with GFN2-xTB/ALPB, and its numerical xTB Hessian was "
+                      "used as the initial Hessian of the subsequent cluster optimization at the same DFT level "
+                      "and with the same continuum as the isolated solutes (no frequencies). ")
+            else:
+                s += ("Each cluster was optimized at the same DFT level and with the same continuum as the "
+                      "isolated solutes (no frequencies). ")
+            if co is not None and len(co) and "converged" in co:
+                conv = co["converged"].astype(str).str.lower().eq("true")
+                s += (f"{int(conv.sum())} of {len(co)} cluster optimizations converged to ORCA's default "
+                      f"criteria; only converged clusters were used. ")
+            s += ("Shieldings were computed for the whole cluster at the NMR level and only the solute "
+                  "atoms were kept, referenced to the same TMS shielding. Each cluster is a single "
+                  "stochastic sample of the solvent shell.")
+            paras.append(s)
     if data.get("uv_summary") is not None and len(data["uv_summary"]):
         u = c.get("uvvis") or cfg.get("uvvis", {})
         fn = orca_io_stage_functional(c, "uv")

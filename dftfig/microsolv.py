@@ -7,8 +7,11 @@ outside them:
 
   1. ORCA's SOLVATOR places nmr.explicit_solvent explicit molecules of the run's solvent
      around the optimized solute (GFN2-xTB with ALPB, stochastic placement).
-  2. The cluster is re-optimized at the main optimization level in the continuum (no
-     frequencies: a loose cluster has soft modes that say nothing about the solute).
+  2. The cluster is pre-relaxed with GFN2-xTB/ALPB (nmr.cluster_xtb_preopt), and its xTB
+     Hessian seeds a re-optimization at the main optimization level in the continuum (no
+     frequencies: a loose cluster has soft modes that say nothing about the solute). Only a
+     cluster whose optimization converged goes on to NMR; cluster_opt_microsolv.csv says
+     which did.
   3. GIAO shieldings are computed for the cluster at the NMR level; only the solute's atoms
      are kept, referenced to the same TMS as the implicit-only shifts.
 
@@ -45,6 +48,39 @@ def solvator_input(name: str, xyz_name: str, charge: int, mult: int, solvent: st
     return "\n".join(lines)
 
 
+def xtb_preopt_input(xyz_name: str, charge: int, mult: int, solvent: str, nprocs: int) -> str:
+    """GFN2-xTB/ALPB optimization of a cluster plus its numerical xTB Hessian.
+
+    The DFT cluster optimization starts from the relaxed geometry and reads the Hessian
+    (%geom InHess Read), which is what lets a floppy hydrogen-bonded cluster converge.
+    """
+    alpb = ALPB_NAME[solvent]
+    lines = [f"! XTB ALPB({alpb}) Opt NumFreq"]
+    if nprocs > 1:
+        lines.append(f"%pal nprocs {nprocs} end")
+    lines += ["%geom", "  MaxIter 500", "end", f"* xyzfile {charge} {mult} {xyz_name}", ""]
+    return "\n".join(lines)
+
+
+def cluster_opt_status(out) -> dict:
+    """{'cycles', 'converged', 'state'} of one cluster optimization output."""
+    import re
+
+    from . import parsers
+    out = Path(out)
+    if not out.exists():
+        return {"cycles": 0, "converged": False, "state": "missing"}
+    txt = out.read_text(errors="replace")
+    cycles = len(re.findall(r"GEOMETRY OPTIMIZATION CYCLE", txt))
+    if not parsers.terminated_normally(out):
+        return {"cycles": cycles, "converged": False, "state": "failed"}
+    if parsers.convergence_failed(out):
+        return {"cycles": cycles, "converged": False, "state": "not converged (step limit)"}
+    if "HURRAY" not in txt:
+        return {"cycles": cycles, "converged": False, "state": "no convergence message"}
+    return {"cycles": cycles, "converged": True, "state": "converged"}
+
+
 def cluster_spec(spec, symbols: list[str], name: str):
     """A MoleculeSpec for the cluster: atoms only (no bonds), same charge and spin."""
     from rdkit import Chem
@@ -72,7 +108,7 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
     import copy
 
     from . import nmr as N
-    from . import orca_io, runner
+    from . import orca_io, parsers, runner
     from .geom import read_xyz
     from .theme import banner, ok, warn
 
@@ -111,9 +147,14 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         return None
 
     # 2. cluster optimization in the continuum, no frequencies ----------------------------
+    #    2a. GFN2-xTB/ALPB pre-relaxation + xTB Hessian (nmr.cluster_xtb_preopt)
+    #    2b. DFT optimization from the xTB geometry, reading the xTB Hessian
+    #    2c. convergence gate: an unconverged cluster is reported and gets no NMR
     c_opt = copy.deepcopy(cfg)
     c_opt["theory"]["run_freq"] = False
-    clusters, opt_jobs = {}, []
+    preopt = bool(cfg["nmr"].get("cluster_xtb_preopt", True))
+    maxiter = int(cfg["nmr"].get("cluster_opt_maxiter") or 0)
+    clusters, xtb_jobs = {}, []
     for (name, solvent), xyz in placed.items():
         if not xyz.exists():
             warn(f"{name}/{solvent}: SOLVATOR wrote no {xyz.name} - see its output")
@@ -129,10 +170,71 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         cdir.mkdir(parents=True, exist_ok=True)
         (cdir / f"{cname}_start.xyz").write_text(xyz.read_text())
         (work / cname / f"{cname}_start.xyz").write_text(xyz.read_text())
-        opt_jobs.append((orca_io.write_input(c_opt, cspec, solvent, "opt"),
-                         f"{name} / {solvent} / cluster optimization"))
+        if preopt:
+            inp = cdir / f"{cname}_{solvent}_xtbopt.inp"
+            inp.write_text(xtb_preopt_input(f"{cname}_start.xyz", cspec.charge, cspec.multiplicity,
+                                            solvent, nprocs))
+            xtb_jobs.append((inp, f"{name} / {solvent} / cluster xTB pre-relaxation"))
         clusters[(name, solvent)] = (cspec, len(solute_syms), len(syms))
-    runner.run_many(c_opt, opt_jobs)
+    if xtb_jobs:
+        runner.run_many(cfg, xtb_jobs)
+
+    opt_jobs, opt_of = [], {}
+    for (name, solvent), (cspec, _, _) in clusters.items():
+        cdir = work / cspec.name / solvent
+        stem = f"{cspec.name}_{solvent}"
+        out = cdir / f"{stem}_opt.out"
+        # An earlier optimization that stopped at the step limit "terminated normally", so
+        # resume would reuse it. Keep it for the record and run the optimization again.
+        if out.exists() and parsers.convergence_failed(out):
+            out.rename(cdir / f"{stem}_opt.unconverged.out")
+            warn(f"{name}/{solvent}: earlier cluster optimization did not converge - rerunning")
+        geom, blocks = None, []
+        geom_lines = []
+        if preopt:
+            xout, xxyz, xhess = (cdir / f"{stem}_xtbopt.{e}" for e in ("out", "xyz", "hess"))
+            if xxyz.exists() and xout.exists() and parsers.terminated_normally(xout):
+                if parsers.convergence_failed(xout):
+                    warn(f"{name}/{solvent}: xTB pre-relaxation did not converge - "
+                         "starting DFT from its last geometry")
+                geom = xxyz.name
+                if xhess.exists():
+                    geom_lines += ["  InHess Read", f'  InHessName "{xhess.name}"']
+            else:
+                warn(f"{name}/{solvent}: xTB pre-relaxation failed - DFT starts from the SOLVATOR cluster")
+        if maxiter > 0:
+            geom_lines.append(f"  MaxIter {maxiter}")
+        if geom_lines:
+            blocks.append("\n".join(["%geom", *geom_lines, "end"]))
+        inp = orca_io.write_input(c_opt, cspec, solvent, "opt", geom_xyz=geom, extra_blocks=blocks)
+        opt_jobs.append((inp, f"{name} / {solvent} / cluster optimization"))
+        opt_of[str(inp)] = (name, solvent)
+    res = runner.run_many(c_opt, opt_jobs)
+    for r in res:
+        # A cluster whose geometry was (re)computed must not keep a GIAO result from the old one.
+        if not r.get("reused") and str(r.get("input")) in opt_of:
+            name, solvent = opt_of[str(r.get("input"))]
+            cname = f"{name}_{SUFFIX}"
+            stale = work / cname / solvent / f"{cname}_{solvent}_nmr.out"
+            if stale.exists() and not cfg["execution"].get("dry_run"):
+                stale.rename(stale.with_name(stale.stem + ".stale.out"))
+
+    status = []
+    for (name, solvent), (cspec, n_solute, n_total) in list(clusters.items()):
+        out = work / cspec.name / solvent / f"{cspec.name}_{solvent}_opt.out"
+        row = cluster_opt_status(out)
+        row.update({"molecule": name, "solvent": solvent, "n_atoms": n_total,
+                    "xtb_preopt": preopt})
+        status.append(row)
+        if not row["converged"]:
+            warn(f"{name}/{solvent}: cluster optimization {row['state']} - left out of the cluster NMR")
+            del clusters[(name, solvent)]
+    if status:
+        cols = ["molecule", "solvent", "n_atoms", "xtb_preopt", "cycles", "converged", "state"]
+        pd.DataFrame(status)[cols].to_csv(work / f"cluster_opt_{SUFFIX}.csv", index=False)
+        n_ok = sum(r["converged"] for r in status)
+        (ok if n_ok == len(status) else warn)(
+            f"{n_ok}/{len(status)} cluster optimizations converged -> cluster_opt_{SUFFIX}.csv")
 
     # 3. GIAO on the clusters --------------------------------------------------------------
     got = N._run_nmr_jobs(cfg, {cs.name: cs for cs, _, _ in clusters.values()},

@@ -1001,6 +1001,27 @@ G_NMR = Group(
             advanced=True,
         ),
         Param(
+            "nmr.cluster_xtb_preopt", "Pre-relax clusters with GFN2-xTB", "bool", True,
+            help="Optimizes each SOLVATOR cluster with GFN2-xTB (ALPB continuum) and computes its "
+                 "xTB Hessian before the DFT cluster optimization, which then starts from the "
+                 "relaxed cluster and reads that Hessian.",
+            guidance="Keep on. A freshly placed cluster has many soft hydrogen-bond modes; without "
+                     "a pre-relaxed start and a real Hessian the DFT optimization can wander until it "
+                     "reaches ORCA's step limit without converging.",
+            cost="one xTB optimization and numerical xTB Hessian per cluster (seconds to minutes)",
+            advanced=True,
+        ),
+        Param(
+            "nmr.cluster_opt_maxiter", "Step limit for the DFT cluster optimization", "int", 0,
+            help="Maximum geometry steps for the DFT cluster optimization. 0 keeps ORCA's default "
+                 "(3 x number of atoms).",
+            guidance="Lower it to bound the run time. A cluster that does not converge within the "
+                     "limit is reported and left out of the cluster NMR rather than used as if it "
+                     "were a minimum.",
+            minimum=0, maximum=1000,
+            advanced=True,
+        ),
+        Param(
             "nmr.use_ensemble", "Average over the conformer ensemble", "bool", True,
             help="When the ensemble stage has run, shieldings are computed for every weighted "
                  "conformer and Boltzmann-averaged atom by atom.",

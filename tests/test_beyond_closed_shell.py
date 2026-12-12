@@ -346,3 +346,126 @@ def test_spin_figure_uses_one_shared_scale_and_a_fitting_layout():
     fig1 = spin_density.compose(one, lambda x: x, "gas", "a long footer " * 6)
     assert fig1.axes[-1].get_xlim() == (-0.58, 0.58)
     assert fig1.get_figwidth() >= 7.4                # a single panel still has room for title and bar
+
+
+# ================================ cluster convergence and adiabatic ions (Suite 5 fixes 2)
+_DONE = "\n                             ****ORCA TERMINATED NORMALLY****\n"
+
+
+def test_xtb_preopt_input_and_cluster_status(tmp_path):
+    from dftfig import microsolv as MS
+    text = MS.xtb_preopt_input("W_start.xyz", 0, 1, "dmso", 6)
+    assert text.splitlines()[0] == "! XTB ALPB(dmso) Opt NumFreq"
+    assert "* xyzfile 0 1 W_start.xyz" in text
+    out = tmp_path / "a.out"
+    assert MS.cluster_opt_status(out)["state"] == "missing"
+    out.write_text("GEOMETRY OPTIMIZATION CYCLE\n" * 3 + "The optimization did not converge" + _DONE)
+    st = MS.cluster_opt_status(out)
+    assert st == {"cycles": 3, "converged": False, "state": "not converged (step limit)"}
+    out.write_text("GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE)
+    assert MS.cluster_opt_status(out)["converged"]
+
+
+def _fake_orca(results_for):
+    """runner.run_many stand-in: writes an output (and .xyz/.hess) for every job."""
+    def run_many(cfg, jobs):
+        res = []
+        for inp, label in jobs:
+            inp = Path(inp)
+            out = inp.with_suffix(".out")
+            reused = out.exists()
+            if not reused:
+                out.write_text(results_for(inp))
+                inp.with_suffix(".xyz").write_text(
+                    "3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n" if "solvator" not in inp.name else "")
+                if "xtbopt" in inp.name:
+                    inp.with_suffix(".hess").write_text("$orca_hessian_file\n")
+            res.append({"ok": True, "input": str(inp), "output": str(out), "reused": reused,
+                        "label": label})
+        return res
+    return run_many
+
+
+def test_microsolv_gates_unconverged_clusters_and_reads_xtb_hessian(tmp_path, monkeypatch):
+    from dftfig import microsolv as MS
+    from dftfig import nmr as N
+    from dftfig import runner
+    cfg = _cfg(solvation__solvents=["dmso"], nmr__explicit_solvent=1, nmr__cluster_opt_maxiter=80)
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["execution"]["dry_run"] = False
+    spec = _spec("O", cfg, name="W")
+    d = tmp_path / "W" / "dmso"
+    d.mkdir(parents=True)
+    (d / "W_dmso_opt.xyz").write_text("3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n")
+    sdir = d / "microsolv"
+    sdir.mkdir()
+    (sdir / "W_dmso_solvator.solvator.xyz").write_text(
+        "6\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\nO 3 0 0\nH 3 0 1\nH 3 1 0\n")
+    # An earlier, unconverged cluster optimization and the GIAO run made on it.
+    cdir = tmp_path / "W_microsolv" / "dmso"
+    cdir.mkdir(parents=True)
+    (cdir / "W_microsolv_dmso_opt.out").write_text("The optimization did not converge" + _DONE)
+    (cdir / "W_microsolv_dmso_nmr.out").write_text("old" + _DONE)
+
+    converge = {"value": True}
+
+    def results_for(inp):
+        if inp.name.endswith("_opt.inp") and "W_microsolv" in inp.name:
+            return ("GEOMETRY OPTIMIZATION CYCLE\n" + ("HURRAY" if converge["value"]
+                    else "The optimization did not converge") + _DONE)
+        return "HURRAY" + _DONE
+    monkeypatch.setattr(runner, "run_many", _fake_orca(results_for))
+    seen = {}
+
+    def fake_nmr(cfg_, specs, label, manifest_tag="nmr"):
+        seen["specs"] = sorted(specs)
+        return {}
+    monkeypatch.setattr(N, "_run_nmr_jobs", fake_nmr)
+
+    MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.0})
+    opt_inp = (cdir / "W_microsolv_dmso_opt.inp").read_text()
+    assert "* xyzfile 0 1 W_microsolv_dmso_xtbopt.xyz" in opt_inp
+    assert 'InHessName "W_microsolv_dmso_xtbopt.hess"' in opt_inp and "MaxIter 80" in opt_inp
+    assert (cdir / "W_microsolv_dmso_opt.unconverged.out").exists()
+    assert (cdir / "W_microsolv_dmso_nmr.stale.out").exists()       # old GIAO set aside
+    assert not (cdir / "W_microsolv_dmso_nmr.out").exists()
+    assert seen["specs"] == ["W_microsolv"]
+    import pandas as pd
+    st = pd.read_csv(tmp_path / "cluster_opt_microsolv.csv")
+    assert bool(st.loc[0, "converged"]) and st.loc[0, "xtb_preopt"]
+
+    # Second pass: the new optimization also hits the step limit -> no NMR for it.
+    (cdir / "W_microsolv_dmso_opt.out").unlink()
+    converge["value"] = False
+    MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.0})
+    assert seen["specs"] == []
+    st = pd.read_csv(tmp_path / "cluster_opt_microsolv.csv")
+    assert not bool(st.loc[0, "converged"])
+
+
+def test_relaxed_fukui_writes_ion_optimizations_and_adiabatic_ie(tmp_path, monkeypatch):
+    from dftfig import __main__ as MAIN
+    from dftfig import descriptors as D
+    from dftfig import runner
+    cfg = _cfg(solvation__solvents=["gas"], fukui__geometry="relaxed")
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["execution"]["dry_run"] = False
+    cfg["theory"]["run_freq"] = True
+    spec = _spec("[CH3]", cfg, name="Me")
+    d = tmp_path / "Me" / "gas"
+    d.mkdir(parents=True)
+    (d / "Me_gas_opt.xyz").write_text("4\n\nC 0 0 0\nH 0 0 1\nH 0 1 0\nH 1 0 0\n")
+
+    def results_for(inp):
+        e = {"cat_adiab": -39.5, "cat_adiab_alt": -39.2}.get(inp.stem.split("Me_gas_")[-1], -39.0)
+        return f"HURRAY\nFINAL SINGLE POINT ENERGY {e}" + _DONE
+    monkeypatch.setattr(runner, "run_many", _fake_orca(results_for))
+    monkeypatch.setattr(runner, "write_manifest", lambda *a, **k: None)
+    MAIN.stage_fukui(cfg, {"Me": spec})
+    relax = (d / "Me_gas_cat_relax.inp").read_text()
+    assert relax.startswith("! ") and " Opt" in relax and "FREQ" not in relax
+    assert "* xyzfile 1 1 Me_gas_opt.xyz" in relax                 # CH3+ singlet
+    assert "* xyzfile 1 3 Me_gas_opt.xyz" in (d / "Me_gas_cat_relax_alt.inp").read_text()
+    sp = (d / "Me_gas_cat_adiab.inp").read_text()
+    assert "Me_gas_cat_relax.xyz" in sp and " SP " in sp
+    assert D.ion_file(d, "Me", "gas", "cat_adiab").name == "Me_gas_cat_adiab.out"
