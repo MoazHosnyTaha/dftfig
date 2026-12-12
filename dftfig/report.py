@@ -288,10 +288,10 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                   f"(the negative orbital energies) {cite('koopmans1934')} and as delta-SCF values from "
                   f"single points with one electron removed or added at the same geometry.")
             if "IE_eV_adiabatic" in desc and desc["IE_eV_adiabatic"].notna().any():
-                s += (f" Adiabatic ionization energies and electron affinities were obtained from ions "
-                      f"re-optimized at the geometry-optimization level, each followed by a single point "
-                      f"at the property level; they are electronic energy differences without "
-                      f"zero-point correction.")
+                s += (" Adiabatic ionization energies and electron affinities were obtained from ions "
+                      "re-optimized at the geometry-optimization level, each followed by a single point "
+                      "at the property level; they are electronic energy differences without "
+                      "zero-point correction.")
         if fu.get("enabled", True):
             s += (f" Condensed Fukui functions were obtained by finite differences of the {pop} charges "
                   f"of the N, N+1 and N-1 electron species {cite('yang1986')}.")

@@ -220,7 +220,7 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
                 stale.rename(stale.with_name(stale.stem + ".stale.out"))
 
     status = []
-    for (name, solvent), (cspec, n_solute, n_total) in list(clusters.items()):
+    for (name, solvent), (cspec, _n_solute, n_total) in list(clusters.items()):
         out = work / cspec.name / solvent / f"{cspec.name}_{solvent}_opt.out"
         row = cluster_opt_status(out)
         row.update({"molecule": name, "solvent": solvent, "n_atoms": n_total,
