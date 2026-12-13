@@ -291,9 +291,58 @@ def stage_fukui(cfg, specs):
                                               spin_alt=alt)
                     jobs.append((inp, f"{name} / {solvent} / {what}, q={q:+d} m={mult}"))
     res = runner.run_many(cfg, jobs)
+    if cfg["fukui"].get("geometry") == "relaxed":
+        res += _adiabatic_ions(cfg, specs)
     runner.write_manifest(cfg, res, "fukui")
     _summarize(res, "ion single points")
     return res
+
+
+def _adiabatic_ions(cfg, specs):
+    """fukui.geometry = relaxed: re-optimize each ion, then a property-level single point on it.
+
+    The vertical ion single points above stay as they are (Fukui functions are defined at the
+    neutral geometry); these jobs add *_cat_adiab / *_ani_adiab outputs from which
+    descriptors.py reports adiabatic IE and EA beside the vertical ones.
+    """
+    import copy
+    import dataclasses
+
+    from . import parsers
+    banner("fukui", "relaxed ions: optimization + single point for adiabatic IE/EA")
+    c_opt = copy.deepcopy(cfg)
+    c_opt["theory"]["run_freq"] = False
+    opt_jobs, sp_todo = [], []
+    for name, spec in specs.items():
+        for solvent in cfg["solvation"]["solvents"]:
+            d = Path(cfg["execution"]["work_dir"]) / name / solvent
+            optxyz = d / f"{name}_{solvent}_opt.xyz"
+            if not optxyz.exists():
+                continue
+            for stg, delta in (("cat", -1), ("ani", +1)):
+                for alt in ((False, True) if spec.open_shell else (False,)):
+                    q, mult = spec.ion(delta, alt=alt)
+                    ion = dataclasses.replace(spec, charge=q, multiplicity=mult)
+                    tag = "_alt" if alt else ""
+                    base = f"{name}_{solvent}_{stg}_relax{tag}"
+                    inp = orca_io.write_input(c_opt, ion, solvent, "opt", geom_xyz=optxyz.name,
+                                              basename=base)
+                    opt_jobs.append((inp, f"{name} / {solvent} / {stg} relaxation, q={q:+d} m={mult}"))
+                    sp_todo.append((spec, solvent, stg, alt, d / f"{base}.xyz", d / f"{base}.out",
+                                    f"{name}_{solvent}_{stg}_adiab{tag}"))
+    res = runner.run_many(c_opt, opt_jobs)
+    sp_jobs = []
+    for spec, solvent, stg, alt, xyz, out, base in sp_todo:
+        if not (xyz.exists() and out.exists() and parsers.terminated_normally(out)):
+            warn(f"{spec.name}/{solvent}: {stg} relaxation failed - no adiabatic value")
+            continue
+        if parsers.convergence_failed(out):
+            warn(f"{spec.name}/{solvent}: {stg} relaxation did not converge - no adiabatic value")
+            continue
+        inp = orca_io.write_input(cfg, spec, solvent, stg, geom_xyz=xyz.name, basename=base,
+                                  spin_alt=alt)
+        sp_jobs.append((inp, f"{spec.name} / {solvent} / relaxed {stg} single point"))
+    return res + runner.run_many(cfg, sp_jobs)
 
 
 def stage_uvvis(cfg, specs):

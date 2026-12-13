@@ -12,6 +12,19 @@ docs/methods.md, "Beyond closed-shell organics").
 
 ### Fixed
 
+- **Cluster-continuum NMR on unconverged clusters**: the SOLVATOR cluster optimizations of
+  Suite 5c all stopped at ORCA's step limit, and their geometries went on to GIAO without a
+  warning. Each cluster is now pre-relaxed with GFN2-xTB/ALPB and its numerical xTB Hessian
+  seeds the DFT optimization (`nmr.cluster_xtb_preopt`, default on); `nmr.cluster_opt_maxiter`
+  bounds the DFT steps. Only converged clusters get NMR, `cluster_opt_microsolv.csv` records
+  each one, an earlier unconverged optimization is kept as `*_opt.unconverged.out` and
+  rerun, and a GIAO result made on a replaced geometry is set aside as `*_nmr.stale.out`.
+  The report's methods text now describes the cluster protocol.
+- **`fukui.geometry = relaxed` did nothing**: the setting was offered but the ions were always
+  computed at the neutral geometry. It now re-optimizes each ion (both candidate spin states
+  for open-shell molecules) at the optimization level and adds a property-level single point,
+  giving `IE_eV_adiabatic` / `EA_eV_adiabatic` in `descriptors.csv` beside the vertical values.
+  The vertical ion single points used for the Fukui functions are unchanged.
 - **Elements beyond krypton (iodine, tin, platinum...)**: ORCA replaces their core electrons
   by the def2 effective core potential whenever a def2-type basis is used, and numbers only
   the electrons it treats explicitly. The orbital index of the HOMO/LUMO cubes was computed
