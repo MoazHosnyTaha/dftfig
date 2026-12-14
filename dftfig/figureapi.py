@@ -197,6 +197,9 @@ class FigureContext:
 
         opt = level(str(t["functional"]), str(t["basis_opt"]))
         solv = self.config["solvation"]["model"]
+        # A gas job gets no solvent block in its input, whatever solvation.model says.
+        if solv == "none" or self.reference_solvent == "gas":
+            solv = "gas phase"
         if self.config["property"]["enabled"]:
             sp = level(stage_functional(self.config, "sp"),
                        str(self.config["property"]["basis_sp"]))

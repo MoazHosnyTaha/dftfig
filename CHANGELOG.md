@@ -25,6 +25,10 @@ Run against ORCA 6.1.0 in benchmark Suite 5 (limits of each addition: docs/metho
 
 ### Fixed
 
+- **Gas-phase runs were labelled with a solvation model**: figure footnotes printed the
+  configured model (e.g. `SMD`) and `dft report` wrote "in gas ... using the SMD implicit
+  solvent model". The ORCA inputs never had a solvent block for gas, so no number changes;
+  redraw figures and regenerate reports of gas-phase runs made before this fix.
 - **A changed cluster-continuum setting reused the old cluster**: after changing
   `nmr.explicit_solvent` a rerun kept the previous SOLVATOR output. `%SOLVATOR` changes are
   now detected, and when the cluster changes, the optimization and GIAO outputs computed for

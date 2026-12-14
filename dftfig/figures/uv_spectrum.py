@@ -70,7 +70,8 @@ def build(ctx: FigureContext) -> list:
     fig.subplots_adjust(left=0.07, right=0.97, top=0.93, bottom=0.2 if nrow > 1 else 0.32,
                         hspace=0.55, wspace=0.55)
     nroots = int(ctx.param("uvvis.nroots", 0) or 0)
-    note = [f"TDDFT vertical excitations, {ctx.level_of_theory().split(' opt // ')[-1]}, in {medium}"
+    note = [f"TDDFT vertical excitations, {ctx.level_of_theory().split(' opt // ')[-1]}"
+            + ("" if medium == "gas" else f", in {medium}")       # the level already says so
             + (f", {nroots} states" if nroots else "")
             + f"; Gaussian width {fwhm:g} eV; grey sticks: oscillator strength (right axis)",
             "no vibronic structure; TDDFT excitation energies typically differ from experiment by a few tenths of an eV"]

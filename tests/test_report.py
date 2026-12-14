@@ -234,3 +234,28 @@ def test_nmr_results_appear_in_the_methods_and_as_a_table(run):
     assert "single optimized structure" in text
     table = next(b for b in blocks if b[0] == "table" and b[1][-1].startswith("Computed 1H"))
     assert table[2][0][1] == "3.31 (3H); 0.25 (1H, exchangeable)"
+
+
+def _ran_with(work, model, solvents):
+    """Rewrite the manifest, which is where the report reads the run's settings from."""
+    manifest = json.loads((work / "manifest.json").read_text())
+    manifest["config"]["solvation"].update(model=model, solvents=solvents)
+    manifest["config"]["figures"]["reference_solvent"] = solvents[0]
+    (work / "manifest.json").write_text(json.dumps(manifest))
+
+
+@pytest.mark.parametrize("model", ["SMD", "CPCM", "none"])
+def test_a_gas_phase_run_is_not_described_as_using_a_solvation_model(run, model):
+    cfg, work = run
+    _ran_with(work, model, ["gas"])
+    _, _, text = _text(cfg)
+    assert "calculated in the gas phase with" in text
+    assert "implicit solvent" not in text
+
+
+def test_a_run_in_gas_and_water_names_the_model_for_water_only(run):
+    cfg, work = run
+    _ran_with(work, "SMD", ["gas", "water"])
+    _, _, text = _text(cfg)
+    assert "in the gas phase and in water with" in text
+    assert "using the SMD implicit solvent model in water" in text
