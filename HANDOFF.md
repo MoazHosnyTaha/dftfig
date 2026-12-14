@@ -33,12 +33,11 @@ cluster-continuum NMR, metals) and validates that in benchmark Suite 5 for the p
 
 1. **Paper:** the cluster helps O-H only, and each molecule has one SOLVATOR sample. State
    that limit. No Suite 5 text was in the manuscript when last checked here.
-2. **Extra solvent-shell seeds were stopped** (too slow). `$SUITE5/5c_seeds/` holds only
-   unfinished runs. Do not restart them unless asked.
+2. **Extra solvent-shell seeds were stopped** (too slow) and the unfinished runs moved to
+   the Trash. Do not restart them unless asked.
 3. **GUI:** the Results tab shows `descriptors.csv` only, not the cluster NMR tables.
 4. Not tested: restarting a cluster optimization that was killed partway.
-5. Optional cleanup: the `*.orig-20261214` backups in `$SUITE5`, `$SUITE5/5c_seeds/`, and
-   the worktree `.claude/worktrees/inspiring-varahamihira-9a7c40` (its commit is merged).
+5. Optional cleanup: the `*.orig-20261214` backups in `$SUITE5`.
 
 ## Key files
 
