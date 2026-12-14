@@ -373,7 +373,7 @@ def _fake_orca(results_for):
         for inp, label in jobs:
             inp = Path(inp)
             out = inp.with_suffix(".out")
-            reused = out.exists()
+            reused = out.exists() and parsers.terminated_normally(out)     # as runner.run_job
             if not reused:
                 out.write_text(results_for(inp))
                 inp.with_suffix(".xyz").write_text(
@@ -441,6 +441,103 @@ def test_microsolv_gates_unconverged_clusters_and_reads_xtb_hessian(tmp_path, mo
     assert seen["specs"] == []
     st = pd.read_csv(tmp_path / "cluster_opt_microsolv.csv")
     assert not bool(st.loc[0, "converged"])
+
+
+# ---------------------------------------------- continuing an unfinished cluster optimization
+_STEP_LIMIT = "GEOMETRY OPTIMIZATION CYCLE\nThe optimization did not converge" + _DONE
+_INTERRUPTED = "GEOMETRY OPTIMIZATION CYCLE\n"                    # killed: no end message
+_STEM = "W_microsolv_dmso"
+_START = "6\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\nO 3 0 0\nH 3 0 1\nH 3 1 0\n"
+_LAST = _START.replace("O 3 0 0", "O 2.8 0 0")
+
+
+def _run_cluster(tmp_path, monkeypatch, files, **over):
+    """MS.run on a water + 1 solvent cluster whose directory already holds `files`.
+
+    Returns (cluster directory, DFT optimization input, what ORCA saw when it was launched).
+    """
+    from dftfig import microsolv as MS
+    from dftfig import nmr as N
+    from dftfig import runner
+    cfg = _cfg(solvation__solvents=["dmso"], nmr__explicit_solvent=1, **over)
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["execution"]["dry_run"] = False
+    d = tmp_path / "W" / "dmso"
+    (d / "microsolv").mkdir(parents=True)
+    (d / "W_dmso_opt.xyz").write_text("3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n")
+    (d / "microsolv" / "W_dmso_solvator.solvator.xyz").write_text(_START)
+    cdir = tmp_path / "W_microsolv" / "dmso"
+    cdir.mkdir(parents=True)
+    for suffix, text in files.items():
+        (cdir / f"{_STEM}_{suffix}").write_text(text)
+
+    launched = {}
+
+    def results_for(inp):
+        if inp.name == f"{_STEM}_opt.inp":
+            hess = inp.with_suffix(".carthess")
+            launched["carthess"] = hess.read_text() if hess.exists() else None
+            hess.write_text("hessian of the new run")          # ORCA overwrites both files
+            return "GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE
+        return "HURRAY" + _DONE
+    monkeypatch.setattr(runner, "run_many", _fake_orca(results_for))
+    monkeypatch.setattr(N, "_run_nmr_jobs", lambda *a, **k: {})
+    MS.run(cfg, {"W": _spec("O", cfg, name="W")}, {}, lambda s: {"H": 31.0})
+    return cdir, (cdir / f"{_STEM}_opt.inp").read_text(), launched
+
+
+@pytest.mark.parametrize("output", [_STEP_LIMIT, _INTERRUPTED], ids=["step_limit", "interrupted"])
+def test_unfinished_cluster_optimization_continues_where_it_stopped(tmp_path, monkeypatch, output):
+    cdir, inp, launched = _run_cluster(tmp_path, monkeypatch, {
+        "opt.out": output, "opt.xyz": _LAST, "opt.carthess": "updated hessian"})
+    assert f"* xyzfile 0 1 {_STEM}_restart.xyz" in inp
+    assert "InHess Read" in inp and f'InHessName "{_STEM}_restart.carthess"' in inp
+    assert (cdir / f"{_STEM}_restart.xyz").read_text() == _LAST             # survive the new run
+    assert (cdir / f"{_STEM}_restart.carthess").read_text() == "updated hessian"
+    assert launched["carthess"] == "updated hessian"      # ORCA may open <jobname>.carthess itself
+
+
+def test_cluster_restart_without_updated_hessian_keeps_the_xtb_one(tmp_path, monkeypatch):
+    _, inp, _ = _run_cluster(tmp_path, monkeypatch, {"opt.out": _STEP_LIMIT, "opt.xyz": _LAST})
+    assert f"* xyzfile 0 1 {_STEM}_restart.xyz" in inp
+    assert f'InHessName "{_STEM}_xtbopt.hess"' in inp
+
+
+def test_cluster_restart_without_xtb_preopt(tmp_path, monkeypatch):
+    _, inp, _ = _run_cluster(tmp_path, monkeypatch, {"opt.out": _STEP_LIMIT, "opt.xyz": _LAST},
+                             nmr__cluster_xtb_preopt=False)
+    assert f"* xyzfile 0 1 {_STEM}_restart.xyz" in inp and "InHess" not in inp
+
+
+def test_cluster_restart_that_never_started_is_not_lost(tmp_path, monkeypatch):
+    # The step-limit output was already set aside, then the run stopped before this job began.
+    _, inp, _ = _run_cluster(tmp_path, monkeypatch, {
+        "opt.unconverged.out": _STEP_LIMIT, "opt.xyz": _LAST, "opt.carthess": "updated hessian"})
+    assert f"* xyzfile 0 1 {_STEM}_restart.xyz" in inp
+    assert f'InHessName "{_STEM}_restart.carthess"' in inp
+
+
+@pytest.mark.parametrize("last", [None, "", "6\n\nO 0 0 0\n", "3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n"],
+                         ids=["missing", "empty", "truncated", "other_cluster"])
+def test_cluster_without_usable_last_geometry_starts_from_xtb(tmp_path, monkeypatch, last):
+    files = {"opt.out": _INTERRUPTED, "opt.carthess": "hessian of another geometry"}
+    if last is not None:
+        files["opt.xyz"] = last
+    cdir, inp, launched = _run_cluster(tmp_path, monkeypatch, files)
+    assert f"* xyzfile 0 1 {_STEM}_xtbopt.xyz" in inp
+    assert f'InHessName "{_STEM}_xtbopt.hess"' in inp
+    assert launched["carthess"] is None            # or ORCA could read it instead of the xTB one
+    assert (cdir / f"{_STEM}_opt.stale.carthess").read_text() == "hessian of another geometry"
+
+
+def test_converged_cluster_optimization_is_reused_not_restarted(tmp_path, monkeypatch):
+    cdir, inp, launched = _run_cluster(tmp_path, monkeypatch, {
+        "opt.out": "GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE, "opt.xyz": _LAST,
+        "opt.carthess": "final hessian", "opt.unconverged.out": _STEP_LIMIT})
+    assert launched == {}
+    assert "restart" not in inp and not (cdir / f"{_STEM}_restart.xyz").exists()
+    assert (cdir / f"{_STEM}_opt.xyz").read_text() == _LAST
+    assert (cdir / f"{_STEM}_opt.carthess").read_text() == "final hessian"
 
 
 def test_relaxed_fukui_writes_ion_optimizations_and_adiabatic_ie(tmp_path, monkeypatch):

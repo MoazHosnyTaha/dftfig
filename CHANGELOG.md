@@ -6,12 +6,25 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased] - beyond closed-shell organics (branch `feature/beyond-closed-shell`)
 
-Not yet run against ORCA: every item below is covered by unit tests on stored outputs and
-generated inputs only, and must be checked on real jobs before release (see
-docs/methods.md, "Beyond closed-shell organics").
+Run against ORCA 6.1.0 in benchmark Suite 5 (limits of each addition: docs/methods.md,
+"Beyond closed-shell organics"):
+
+- Heavy halogens (I, Br): adiabatic delta-SCF IE MAE 0.130 eV (n = 4).
+- Radicals: adiabatic delta-SCF IE MAE 0.213 eV (n = 5), all spin states as expected.
+- Cluster-continuum 1H NMR in DMSO, one SOLVATOR cluster per molecule: O-H/N-H MAE 1.55 ppm
+  against 3.11 ppm implicit (n = 5); C-H 0.36 ppm against 0.30 ppm (n = 6), so no gain for
+  C-H. Two of the five clusters (ethanol, pyrrole) did not converge within the step limit
+  and were continued by hand.
+- Metals: smoke test only (4 of 4 optimized to minima); no accuracy claim.
 
 ### Fixed
 
+- **A rerun of an unfinished cluster optimization started over**: after ORCA's step limit or an
+  interrupted run it began again from the xTB geometry and Hessian. It now continues from the
+  last geometry (`*_opt.xyz`) and, where ORCA wrote one, the updated Hessian
+  (`*_opt.carthess`), copied to `*_restart.xyz` / `*_restart.carthess` before the new run
+  overwrites them. Delete `*_opt.xyz` to start from the xTB geometry again; a `*_opt.carthess`
+  that is not being continued from is then set aside as `*_opt.stale.carthess`.
 - **Cluster-continuum NMR on unconverged clusters**: the SOLVATOR cluster optimizations of
   Suite 5c all stopped at ORCA's step limit, and their geometries went on to GIAO without a
   warning. Each cluster is now pre-relaxed with GFN2-xTB/ALPB and its numerical xTB Hessian
