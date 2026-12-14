@@ -23,7 +23,7 @@ that nobody records, and that nobody can reproduce afterwards.
 - **Structures in, figures out.** SDF, MOL, MOL2, PDB, XYZ, SMILES or CSV. Charge and multiplicity come from the
   formal charges, so cations, anions, zwitterions and neutrals run in one batch and one solvent loop.
 - **Desktop-first, CLI when you need it.** `dft` opens the PySide6 Desktop Studio (guided settings with explanations
-  and cost estimates for all 133 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
+  and cost estimates for all 135 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
   MEP surfaces, Fukui colouring and normal modes). On a cluster or over SSH the same workflow runs headless.
 - **Ten stages, one command.** Optimization + frequencies, property single point, N±1 single points, cubes and
   electrostatic potential, optional TDDFT UV-Vis, GIAO ¹H NMR, GOAT conformer ensembles with Boltzmann weighting,
@@ -327,7 +327,7 @@ and the report produced without manual steps.
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 133 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 135 parameters |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending

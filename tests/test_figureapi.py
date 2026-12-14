@@ -261,7 +261,7 @@ def test_a_plugin_asking_for_a_future_contract_is_refused(project, plugin_dir, c
     (plugin_dir / "future.py").write_text(
         TOY_PLUGIN + f"\nAPI_VERSION = {figureapi.API_VERSION + 1}\n")
     assert "toy" not in figureapi.available(cfg)
-    assert "figure API" in capsys.readouterr().out
+    assert "figure API" in " ".join(capsys.readouterr().out.split())
 
 
 def test_an_unknown_requirement_name_is_refused(project, plugin_dir, capsys):
