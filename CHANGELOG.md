@@ -19,6 +19,12 @@ Run against ORCA 6.1.0 in benchmark Suite 5 (limits of each addition: docs/metho
 
 ### Fixed
 
+- **A rerun of an unfinished cluster optimization started over**: after ORCA's step limit or an
+  interrupted run it began again from the xTB geometry and Hessian. It now continues from the
+  last geometry (`*_opt.xyz`) and, where ORCA wrote one, the updated Hessian
+  (`*_opt.carthess`), copied to `*_restart.xyz` / `*_restart.carthess` before the new run
+  overwrites them. Delete `*_opt.xyz` to start from the xTB geometry again; a `*_opt.carthess`
+  that is not being continued from is then set aside as `*_opt.stale.carthess`.
 - **Cluster-continuum NMR on unconverged clusters**: the SOLVATOR cluster optimizations of
   Suite 5c all stopped at ORCA's step limit, and their geometries went on to GIAO without a
   warning. Each cluster is now pre-relaxed with GFN2-xTB/ALPB and its numerical xTB Hessian
