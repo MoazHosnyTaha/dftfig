@@ -6,9 +6,16 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased] - beyond closed-shell organics (branch `feature/beyond-closed-shell`)
 
-Not yet run against ORCA: every item below is covered by unit tests on stored outputs and
-generated inputs only, and must be checked on real jobs before release (see
-docs/methods.md, "Beyond closed-shell organics").
+Run against ORCA 6.1.0 in benchmark Suite 5 (limits of each addition: docs/methods.md,
+"Beyond closed-shell organics"):
+
+- Heavy halogens (I, Br): adiabatic delta-SCF IE MAE 0.130 eV (n = 4).
+- Radicals: adiabatic delta-SCF IE MAE 0.213 eV (n = 5), all spin states as expected.
+- Cluster-continuum 1H NMR in DMSO, one SOLVATOR cluster per molecule: O-H/N-H MAE 1.55 ppm
+  against 3.11 ppm implicit (n = 5); C-H 0.36 ppm against 0.30 ppm (n = 6), so no gain for
+  C-H. Two of the five clusters (ethanol, pyrrole) did not converge within the step limit
+  and were continued by hand.
+- Metals: smoke test only (4 of 4 optimized to minima); no accuracy claim.
 
 ### Fixed
 
