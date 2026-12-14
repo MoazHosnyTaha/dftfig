@@ -10,8 +10,11 @@ cluster-continuum NMR, metals) and validates that in benchmark Suite 5 for the p
 
 ## Done
 
-- The code and follow-ups are on `main` (pull requests #3 and #4). A rerun now continues an
-  unfinished cluster optimization from its last geometry and Hessian.
+- The code and follow-ups are on `main` (pull requests #3 to #5). A rerun continues an
+  unfinished cluster optimization from its last geometry and Hessian, checked against ORCA
+  6.1.0 on a water cluster.
+- `nmr.solvator_random` draws a new solvent shell (pull request #6). The same change fixes
+  reruns that reused the old cluster after `nmr.explicit_solvent` changed.
 - Suite 5 is complete and `dft verify` is clean for 5c:
   - 5a heavy halogens: IE MAE 0.130 eV (n = 4).
   - 5b radicals: IE MAE 0.213 eV (n = 5), all spin states as expected.
@@ -24,19 +27,18 @@ cluster-continuum NMR, metals) and validates that in benchmark Suite 5 for the p
     | C-H (6) | 0.30 | 0.36 |
 
   - 5d metals: smoke test only (4 of 4 minima), no accuracy claim.
-- Checked locally on the merged code: ruff, tests on Python 3.10 to 3.13 and with PyMOL,
-  wheel build with `twine check --strict`.
+- GitHub Actions runs again, macOS included.
 
 ## Left
 
-1. **GitHub Actions is blocked by billing.** No job starts, so `main` shows red. Fix under
-   Settings, Billing & plans, then rerun. macOS has not been tested on the current code.
-2. **The restart fix has never run against ORCA.** On the first real restart, check the output
-   for `Cartesian Hessian read successfully`.
-3. **Paper:** replace any older 5c numbers. The cluster helps O-H only, and each molecule has
-   one SOLVATOR sample; average several seeds before claiming more.
-4. Optional cleanup: the `*.orig-20261214` backups in `$SUITE5`, and the worktree
-   `.claude/worktrees/inspiring-varahamihira-9a7c40` (its commit is merged).
+1. **Paper:** the cluster helps O-H only, and each molecule has one SOLVATOR sample. State
+   that limit. No Suite 5 text was in the manuscript when last checked here.
+2. **Extra solvent-shell seeds were stopped** (too slow). `$SUITE5/5c_seeds/` holds only
+   unfinished runs. Do not restart them unless asked.
+3. **GUI:** the Results tab shows `descriptors.csv` only, not the cluster NMR tables.
+4. Not tested: restarting a cluster optimization that was killed partway.
+5. Optional cleanup: the `*.orig-20261214` backups in `$SUITE5`, `$SUITE5/5c_seeds/`, and
+   the worktree `.claude/worktrees/inspiring-varahamihira-9a7c40` (its commit is merged).
 
 ## Key files
 
@@ -51,10 +53,14 @@ cluster-continuum NMR, metals) and validates that in benchmark Suite 5 for the p
 
 ## Commands
 
-Tests and lint, from the repo root:
+Tests and lint, from the repo root. The PyMOL tests need the project's PyMOL first on
+`PATH`, not the system one:
 
 ```bash
-MPLBACKEND=Agg ~/micromamba/envs/cabs/bin/python3 -m pytest -q -m "not orca"
+PATH="$HOME/micromamba/envs/dftfig/bin:$PATH" MPLBACKEND=Agg ~/micromamba/envs/cabs/bin/python3 -m pytest -m "not orca"
+```
+
+```bash
 ~/micromamba/envs/cabs/bin/python3 -m ruff check .
 ```
 
@@ -65,11 +71,4 @@ which once filled the disk; do not remove it.
 ```bash
 cd ~/Desktop/DFTFIG_Paper/benchmarks/05_beyond_closed_shell
 ./run_suite5.sh --only 5c
-```
-
-Rerun CI on `main` after fixing billing:
-
-```bash
-gh run rerun 49249656202 --repo MoazHosnyTaha/dftfig
-gh run rerun 49249656252 --repo MoazHosnyTaha/dftfig
 ```

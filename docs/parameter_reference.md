@@ -728,7 +728,7 @@ Number of explicit solvent molecules ORCA's SOLVATOR places around each solute b
 **Cost.** one xTB placement, one cluster optimization and one larger GIAO job per molecule
 
 ### `nmr.solvator_random`  *(advanced)*
-**Draw a new solvent shell (random SOLVATOR seed)** · type `bool` · default `False`
+**New solvent shell (random seed)** · type `bool` · default `False`
 
 Runs SOLVATOR with RANDOMSOLV TRUE. By default ORCA uses a fixed seed, so the same solute always gets the same cluster; with this on, each new project (or work directory) gets a different one.
 

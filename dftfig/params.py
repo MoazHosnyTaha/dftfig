@@ -1002,7 +1002,7 @@ G_NMR = Group(
             advanced=True,
         ),
         Param(
-            "nmr.solvator_random", "Draw a new solvent shell (random SOLVATOR seed)", "bool", False,
+            "nmr.solvator_random", "New solvent shell (random seed)", "bool", False,
             help="Runs SOLVATOR with RANDOMSOLV TRUE. By default ORCA uses a fixed seed, so the "
                  "same solute always gets the same cluster; with this on, each new project (or "
                  "work directory) gets a different one.",
