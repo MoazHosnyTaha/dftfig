@@ -186,7 +186,7 @@ def _keyword_line_of(path: Path) -> str | None:
 
 
 def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
-    """Chemistry-affecting %blocks (%cpcm, %tddft, %eprnmr, %freq, %plots), normalized."""
+    """Chemistry-affecting %blocks (%cpcm, %tddft, %eprnmr, %freq, %plots, %solvator), normalized."""
     if from_output:
         if "INPUT FILE" not in text:
             return {}
@@ -196,7 +196,8 @@ def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
     else:
         lines = [raw.strip() for raw in text.splitlines()]
 
-    wanted = ("%cpcm", "%tddft", "%eprnmr", "%freq", "%plots")
+    wanted = ("%cpcm", "%tddft", "%eprnmr", "%freq", "%plots",
+              "%solvator")
     found: dict[str, str] = {}
     cur_name: str | None = None
     cur_lines: list[str] = []

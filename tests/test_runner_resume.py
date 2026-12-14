@@ -1,3 +1,4 @@
+import pytest
 
 
 def _write(tmp_path, kw_in, kw_out):
@@ -38,4 +39,24 @@ def test_an_output_with_no_echo_is_left_alone(tmp_path):
     out = tmp_path / "j.out"
     out.write_text("****ORCA TERMINATED NORMALLY****\n")
     assert _keyword_line_of(out) is None
+    assert _keywords_changed(inp, out) is None
+
+
+@pytest.mark.parametrize("old, new", [
+    (["NSOLV 3"], ["NSOLV 6"]),
+    (["NSOLV 3"], ["NSOLV 3", "RANDOMSOLV TRUE"]),
+], ids=["solvent_count", "randomized"])
+def test_a_changed_solvator_block_is_detected(tmp_path, old, new):
+    """A different number of solvent molecules must not reuse the old cluster."""
+    from dftfig.runner import _keywords_changed
+
+    def block(lines):
+        return ["%SOLVATOR", *[f"  {x}" for x in lines], "END"]
+    inp, out = tmp_path / "s.inp", tmp_path / "s.out"
+    inp.write_text("\n".join(["! XTB ALPB(DMSO)", *block(new), "* xyzfile 0 1 a.xyz", ""]))
+    echo = "".join(f"|{i:3d}> {line}\n" for i, line in
+                   enumerate(["! XTB ALPB(DMSO)", *block(old), "* xyzfile 0 1 a.xyz"], 1))
+    out.write_text("INPUT FILE\n" + echo + "  ****END OF INPUT****\n")
+    assert _keywords_changed(inp, out) is not None
+    inp.write_text("\n".join(["! XTB ALPB(DMSO)", *block(old), "* xyzfile 0 1 a.xyz", ""]))
     assert _keywords_changed(inp, out) is None

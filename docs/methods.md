@@ -449,7 +449,11 @@ cluster-continuum calculation: ORCA's SOLVATOR places N solvent molecules around
 optimized solute (GFN2-xTB with ALPB), the cluster is re-optimized in the continuum without
 frequencies, and the solute's GIAO shifts are written to `nmr_environments_microsolv.csv`
 beside the implicit-only table. One cluster is one stochastic sample of the solvent shell;
-average several or report it as a single sample. Whether it improves a given shift is an
+average several or report it as a single sample. ORCA's SOLVATOR uses a fixed random seed, so
+rerunning a compound in a new folder gives the same cluster. To draw different shells set
+`nmr.solvator_random: true` (`RANDOMSOLV TRUE`), run each sample in its own project folder
+and average the shifts; keep the `*_solvator.solvator.xyz` files, because a random cluster
+cannot be rebuilt from its input. Whether it improves a given shift is an
 empirical question - compare the two tables against experiment before relying on it.
 
 **Transition-metal complexes (experimental).** Supply a 3D structure (crystal or built), set

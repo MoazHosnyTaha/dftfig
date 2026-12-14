@@ -38,14 +38,16 @@ ALPB_NAME = {
 
 
 def solvator_input(name: str, xyz_name: str, charge: int, mult: int, solvent: str,
-                   n_solvent: int, nprocs: int) -> str:
+                   n_solvent: int, nprocs: int, random: bool = False) -> str:
     """Text of the SOLVATOR input (ORCA 6: GFN2-xTB + ALPB, stochastic placement)."""
     alpb = ALPB_NAME[solvent]
     lines = [f"! XTB ALPB({alpb})"]
     if nprocs > 1:
         lines.append(f"%pal nprocs {nprocs} end")
-    lines += ["%SOLVATOR", f"  NSOLV {int(n_solvent)}", "  CLUSTERMODE STOCHASTIC", "END",
-              f"* xyzfile {charge} {mult} {xyz_name}", ""]
+    lines += ["%SOLVATOR", f"  NSOLV {int(n_solvent)}", "  CLUSTERMODE STOCHASTIC"]
+    if random:                  # ORCA's default is a fixed seed: the same cluster every time
+        lines.append("  RANDOMSOLV TRUE")
+    lines += ["END", f"* xyzfile {charge} {mult} {xyz_name}", ""]
     return "\n".join(lines)
 
 
@@ -107,6 +109,23 @@ def restart_files(cdir: Path, stem: str, symbols: list[str]) -> tuple[str, str |
     return geom.name, saved.name
 
 
+def set_aside_old_cluster(cdir: Path, cname: str, solvent: str, new_xyz: str) -> None:
+    """Keep results computed for an earlier cluster from being reused or continued.
+
+    SOLVATOR places a different cluster when its settings or the solute geometry change. The
+    jobs that follow read it from a file, so their inputs look unchanged: rename their
+    outputs to *.stale.out, which makes each of them run again.
+    """
+    start = cdir / f"{cname}_start.xyz"
+    if not start.exists() or start.read_text() == new_xyz:
+        return
+    stem = f"{cname}_{solvent}"
+    for job in ("xtbopt", "opt", "opt.unconverged", "nmr"):
+        out = cdir / f"{stem}_{job}.out"
+        if out.exists():
+            out.replace(cdir / f"{stem}_{job}.stale.out")
+
+
 def cluster_spec(spec, symbols: list[str], name: str):
     """A MoleculeSpec for the cluster: atoms only (no bonds), same charge and spin."""
     from rdkit import Chem
@@ -165,7 +184,8 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
             (d / opt_xyz.name).write_text(opt_xyz.read_text())
             inp = d / f"{name}_{solvent}_solvator.inp"
             inp.write_text(solvator_input(name, opt_xyz.name, spec.charge, spec.multiplicity,
-                                          solvent, n_solv, nprocs))
+                                          solvent, n_solv, nprocs,
+                                          random=bool(cfg["nmr"].get("solvator_random"))))
             jobs.append((inp, f"{name} / {solvent} / SOLVATOR ({n_solv} solvent)"))
             placed[(name, solvent)] = d / f"{name}_{solvent}_solvator.solvator.xyz"
     runner.run_many(cfg, jobs)
@@ -195,6 +215,7 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         cspec = cluster_spec(specs[name], syms, cname)
         cdir = work / cname / solvent
         cdir.mkdir(parents=True, exist_ok=True)
+        set_aside_old_cluster(cdir, cname, solvent, xyz.read_text())
         (cdir / f"{cname}_start.xyz").write_text(xyz.read_text())
         (work / cname / f"{cname}_start.xyz").write_text(xyz.read_text())
         if preopt:
