@@ -9,9 +9,10 @@ outside them:
      around the optimized solute (GFN2-xTB with ALPB, stochastic placement).
   2. The cluster is pre-relaxed with GFN2-xTB/ALPB (nmr.cluster_xtb_preopt), and its xTB
      Hessian seeds a re-optimization at the main optimization level in the continuum (no
-     frequencies: a loose cluster has soft modes that say nothing about the solute). Only a
-     cluster whose optimization converged goes on to NMR; cluster_opt_microsolv.csv says
-     which did.
+     frequencies: a loose cluster has soft modes that say nothing about the solute). A
+     rerun continues an unfinished optimization (step limit or interrupted) from its last
+     geometry and updated Hessian. Only a cluster whose optimization converged goes on to
+     NMR; cluster_opt_microsolv.csv says which did.
   3. GIAO shieldings are computed for the cluster at the NMR level; only the solute's atoms
      are kept, referenced to the same TMS as the implicit-only shifts.
 
@@ -81,6 +82,31 @@ def cluster_opt_status(out) -> dict:
     return {"cycles": cycles, "converged": True, "state": "converged"}
 
 
+def restart_files(cdir: Path, stem: str, symbols: list[str]) -> tuple[str, str | None] | None:
+    """Save an unfinished optimization's progress under names the rerun does not overwrite.
+
+    Copies the last geometry (*_opt.xyz) and, if ORCA wrote one, the updated Hessian
+    (*_opt.carthess). Returns the names of the copies, or None when there is no complete last
+    geometry of this cluster. The original Hessian stays in place: ORCA may open
+    <jobname>.carthess itself, so it has to agree with the copy named in the input.
+    """
+    from .geom import read_xyz
+    last = cdir / f"{stem}_opt.xyz"
+    try:
+        if read_xyz(last)[0] != symbols:
+            return None
+    except (OSError, IndexError, ValueError):
+        return None
+    geom = cdir / f"{stem}_restart.xyz"
+    geom.write_bytes(last.read_bytes())
+    hess = cdir / f"{stem}_opt.carthess"
+    if not hess.exists():
+        return geom.name, None
+    saved = cdir / f"{stem}_restart.carthess"
+    saved.write_bytes(hess.read_bytes())
+    return geom.name, saved.name
+
+
 def cluster_spec(spec, symbols: list[str], name: str):
     """A MoleculeSpec for the cluster: atoms only (no bonds), same charge and spin."""
     from rdkit import Chem
@@ -148,7 +174,8 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
 
     # 2. cluster optimization in the continuum, no frequencies ----------------------------
     #    2a. GFN2-xTB/ALPB pre-relaxation + xTB Hessian (nmr.cluster_xtb_preopt)
-    #    2b. DFT optimization from the xTB geometry, reading the xTB Hessian
+    #    2b. DFT optimization from the xTB geometry, reading the xTB Hessian; an unfinished
+    #        one continues from its own last geometry and Hessian instead
     #    2c. convergence gate: an unconverged cluster is reported and gets no NMR
     c_opt = copy.deepcopy(cfg)
     c_opt["theory"]["run_freq"] = False
@@ -184,24 +211,45 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         cdir = work / cspec.name / solvent
         stem = f"{cspec.name}_{solvent}"
         out = cdir / f"{stem}_opt.out"
-        # An earlier optimization that stopped at the step limit "terminated normally", so
-        # resume would reuse it. Keep it for the record and run the optimization again.
-        if out.exists() and parsers.convergence_failed(out):
-            out.rename(cdir / f"{stem}_opt.unconverged.out")
+        # An unfinished optimization is continued, not repeated. One that stopped at the step
+        # limit "terminated normally", so resume would reuse it: set its output aside. An
+        # interrupted one has no end message, and the runner reruns it anyway.
+        unconverged = cdir / f"{stem}_opt.unconverged.out"
+        if not out.exists():
+            # Set aside by an earlier run that stopped before this job started.
+            unfinished = unconverged.exists()
+        elif parsers.convergence_failed(out):
+            out.replace(unconverged)
             warn(f"{name}/{solvent}: earlier cluster optimization did not converge - rerunning")
-        geom, blocks = None, []
-        geom_lines = []
+            unfinished = True
+        else:
+            unfinished = not parsers.terminated_normally(out)
+        symbols = [a.GetSymbol() for a in cspec.mol.GetAtoms()]
+        restart = restart_files(cdir, stem, symbols) if unfinished else None
+        if restart:
+            ok(f"{name}/{solvent}: cluster optimization continues from its last geometry")
+        else:
+            # A Hessian left by another run must not be read in place of the one named below.
+            left = cdir / f"{stem}_opt.carthess"
+            reused = (cfg["execution"]["resume"] and out.exists()
+                      and parsers.terminated_normally(out))
+            if left.exists() and not reused:
+                left.replace(cdir / f"{stem}_opt.stale.carthess")
+        geom, hess_name = restart or (None, None)
+        blocks, geom_lines = [], []
         if preopt:
             xout, xxyz, xhess = (cdir / f"{stem}_xtbopt.{e}" for e in ("out", "xyz", "hess"))
             if xxyz.exists() and xout.exists() and parsers.terminated_normally(xout):
-                if parsers.convergence_failed(xout):
+                if parsers.convergence_failed(xout) and not restart:
                     warn(f"{name}/{solvent}: xTB pre-relaxation did not converge - "
                          "starting DFT from its last geometry")
-                geom = xxyz.name
+                geom = geom or xxyz.name
                 if xhess.exists():
-                    geom_lines += ["  InHess Read", f'  InHessName "{xhess.name}"']
-            else:
+                    hess_name = hess_name or xhess.name
+            elif not restart:
                 warn(f"{name}/{solvent}: xTB pre-relaxation failed - DFT starts from the SOLVATOR cluster")
+        if hess_name:
+            geom_lines += ["  InHess Read", f'  InHessName "{hess_name}"']
         if maxiter > 0:
             geom_lines.append(f"  MaxIter {maxiter}")
         if geom_lines:
