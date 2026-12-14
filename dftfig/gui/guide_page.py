@@ -251,6 +251,13 @@ def _workflow_html(p: dict[str, str]) -> str:
   </tr>
 </table>
 
+<h3>Beyond closed-shell organics (Settings, with advanced settings shown)</h3>
+<ul>
+  <li><b>OH and NH shifts:</b> set <code>nmr.explicit_solvent</code> (3&ndash;8) to add a cluster-continuum NMR calculation. It does not help every proton, so compare both tables with experiment. Turn on <code>nmr.solvator_random</code> to sample another solvent shell in a separate project folder.</li>
+  <li><b>Radicals, triplets and metals:</b> set <code>molecules.multiplicities</code> or <code>molecules.charges</code> per molecule, and consider <code>theory.stability_check</code>.</li>
+  <li><b>Structures the force fields handle poorly:</b> turn on <code>conformers.xtb_preopt</code>. Transition-metal support is experimental.</li>
+</ul>
+
 {_callout(
     p,
     "Three Practical Habits for Medicinal Chemistry Projects",

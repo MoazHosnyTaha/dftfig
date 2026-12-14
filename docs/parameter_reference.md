@@ -723,9 +723,16 @@ The compound whose shielding defines 0 ppm; its geometry is optimized with the m
 
 Number of explicit solvent molecules ORCA's SOLVATOR places around each solute before a second, cluster-continuum NMR calculation. 0 = implicit solvent only.
 
-**How to choose.** 0 for CH protons, which the continuum describes well. 3-8 when OH, NH or COOH shifts matter: those protons are set by the hydrogen bond they donate, which only explicit solvent provides. Results go to separate *_microsolv.csv tables next to the implicit-only ones. Needs xTB (ships with ORCA 6) and a non-gas solvent; placement is stochastic, so one cluster is one sample.
+**How to choose.** 0 for CH protons, which the continuum describes well. 3-8 when OH, NH or COOH shifts matter: those protons are set by the hydrogen bond they donate, which only explicit solvent provides. Results go to separate *_microsolv.csv tables next to the implicit-only ones. Needs xTB (ships with ORCA 6) and a non-gas solvent; one cluster is one sample of the solvent shell (see nmr.solvator_random for more).
 
 **Cost.** one xTB placement, one cluster optimization and one larger GIAO job per molecule
+
+### `nmr.solvator_random`  *(advanced)*
+**Draw a new solvent shell (random SOLVATOR seed)** · type `bool` · default `False`
+
+Runs SOLVATOR with RANDOMSOLV TRUE. By default ORCA uses a fixed seed, so the same solute always gets the same cluster; with this on, each new project (or work directory) gets a different one.
+
+**How to choose.** Turn on to sample several solvent shells: run the same compounds in separate project folders and average the shifts. A rerun in one folder keeps its cluster. A random cluster cannot be rebuilt from the input, so archive the *_solvator.solvator.xyz files with the results.
 
 ### `nmr.cluster_xtb_preopt`  *(advanced)*
 **Pre-relax clusters with GFN2-xTB** · type `bool` · default `True`

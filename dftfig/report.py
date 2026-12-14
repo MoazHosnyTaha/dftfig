@@ -392,6 +392,9 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                  f"{_join(sorted({str(x) for x in ms['medium'].dropna()})) if 'medium' in ms else 'solvent'} molecules "
                  f"around each optimized solute (stochastic placement with GFN2-xTB {cite('gfn2')} and the "
                  f"ALPB continuum {cite('alpb')}). ")
+            if nm_.get("solvator_random"):
+                s += ("The placement used a random seed (RANDOMSOLV), so these clusters cannot be "
+                      "regenerated from the inputs. ")
             if pre:
                 s += ("Each cluster was pre-relaxed with GFN2-xTB/ALPB, and its numerical xTB Hessian was "
                       "used as the initial Hessian of the subsequent cluster optimization at the same DFT level "

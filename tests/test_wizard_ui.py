@@ -116,3 +116,16 @@ def test_show_params_displays_recommendation_and_explanation(capsys):
     out2 = capsys.readouterr().out
     assert "Recommended:" in out2
     assert "H,C" in out2
+
+
+def test_cluster_settings_are_inactive_until_explicit_solvent_is_requested():
+    cfg = P.defaults()
+    cluster = ("nmr.solvator_random", "nmr.cluster_xtb_preopt", "nmr.cluster_opt_maxiter")
+    assert wizard._relevant("nmr.explicit_solvent", cfg) is False      # NMR is off
+    cfg["nmr"]["enabled"] = True
+    assert wizard._relevant("nmr.explicit_solvent", cfg) is True
+    assert not any(wizard._relevant(k, cfg) for k in cluster)
+    cfg["nmr"]["explicit_solvent"] = 4
+    assert all(wizard._relevant(k, cfg) for k in cluster)
+    cfg["nmr"]["enabled"] = False
+    assert not any(wizard._relevant(k, cfg) for k in cluster)

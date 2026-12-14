@@ -176,6 +176,30 @@ def test_solvator_input():
     assert text.splitlines()[0] == "! XTB ALPB(chloroform)"
     assert "NSOLV 5" in text and "CLUSTERMODE STOCHASTIC" in text
     assert "* xyzfile 0 1 A_opt.xyz" in text
+    assert "RANDOMSOLV" not in text            # fixed seed: the same cluster every time
+
+
+def test_solvator_random_is_off_by_default_and_reaches_the_input(tmp_path, monkeypatch):
+    assert _cfg()["nmr"]["solvator_random"] is False
+    for folder, value in (("fixed", False), ("random", True)):
+        _run_cluster(tmp_path / folder, monkeypatch, {}, nmr__solvator_random=value)
+        inp = tmp_path / folder / "W" / "dmso" / "microsolv" / "W_dmso_solvator.inp"
+        assert ("RANDOMSOLV TRUE" in inp.read_text()) is value
+
+
+@pytest.mark.parametrize("value", [False, True])
+def test_methods_text_says_when_the_cluster_cannot_be_regenerated(tmp_path, value):
+    import pandas as pd
+
+    from dftfig import report as R
+    cfg = _cfg(solvation__solvents=["dmso"], nmr__explicit_solvent=1, nmr__solvator_random=value)
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    data = R.gather(cfg)
+    env = pd.DataFrame([{"molecule": "W", "medium": "dmso", "source": "single optimized structure"}])
+    data["nmr_env"] = data["nmr_env_microsolv"] = env
+    text = " ".join(R.methods(cfg, data, R.Cites()))
+    assert "cluster-continuum shifts" in text
+    assert ("cannot be regenerated" in text) is value
 
 
 def test_cluster_solute_mapping():
@@ -451,7 +475,7 @@ _START = "6\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\nO 3 0 0\nH 3 0 1\nH 3 1 0\n"
 _LAST = _START.replace("O 3 0 0", "O 2.8 0 0")
 
 
-def _run_cluster(tmp_path, monkeypatch, files, **over):
+def _run_cluster(tmp_path, monkeypatch, files, previous=None, **over):
     """MS.run on a water + 1 solvent cluster whose directory already holds `files`.
 
     Returns (cluster directory, DFT optimization input, what ORCA saw when it was launched).
@@ -468,6 +492,8 @@ def _run_cluster(tmp_path, monkeypatch, files, **over):
     (d / "microsolv" / "W_dmso_solvator.solvator.xyz").write_text(_START)
     cdir = tmp_path / "W_microsolv" / "dmso"
     cdir.mkdir(parents=True)
+    if previous is not None:                       # the cluster those files were computed for
+        (cdir / "W_microsolv_start.xyz").write_text(previous)
     for suffix, text in files.items():
         (cdir / f"{_STEM}_{suffix}").write_text(text)
 
@@ -538,6 +564,26 @@ def test_converged_cluster_optimization_is_reused_not_restarted(tmp_path, monkey
     assert "restart" not in inp and not (cdir / f"{_STEM}_restart.xyz").exists()
     assert (cdir / f"{_STEM}_opt.xyz").read_text() == _LAST
     assert (cdir / f"{_STEM}_opt.carthess").read_text() == "final hessian"
+
+
+@pytest.mark.parametrize("output", [_STEP_LIMIT, "GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE],
+                         ids=["unfinished", "converged"])
+def test_results_of_an_earlier_cluster_are_not_reused_for_a_new_one(tmp_path, monkeypatch, output):
+    other = _START.replace("O 3 0 0", "O 0 3 0")          # SOLVATOR placed the solvent elsewhere
+    cdir, inp, launched = _run_cluster(tmp_path, monkeypatch, {
+        "xtbopt.out": "HURRAY" + _DONE, "opt.out": output, "opt.xyz": _LAST,
+        "opt.carthess": "hessian of the old cluster", "nmr.out": "old" + _DONE}, previous=other)
+    assert f"* xyzfile 0 1 {_STEM}_xtbopt.xyz" in inp and "restart" not in inp
+    assert launched == {"carthess": None}                  # optimized again, from scratch
+    for job in ("xtbopt", "opt", "nmr"):
+        assert (cdir / f"{_STEM}_{job}.stale.out").exists()
+
+
+def test_results_of_the_same_cluster_are_kept(tmp_path, monkeypatch):
+    cdir, _, launched = _run_cluster(tmp_path, monkeypatch, {
+        "opt.out": "GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE, "nmr.out": "old" + _DONE},
+        previous=_START)
+    assert launched == {} and (cdir / f"{_STEM}_nmr.out").exists()
 
 
 def test_relaxed_fukui_writes_ion_optimizations_and_adiabatic_ie(tmp_path, monkeypatch):

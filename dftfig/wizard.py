@@ -150,6 +150,13 @@ def _relevant(key: str, cfg: dict) -> bool:
         "nmr.basis":                   lambda: bool(g("nmr.enabled")),
         "nmr.reference_smiles":        lambda: bool(g("nmr.enabled")),
         "nmr.use_ensemble":            lambda: bool(g("nmr.enabled")),
+        "nmr.explicit_solvent":        lambda: bool(g("nmr.enabled")),
+        "nmr.solvator_random":         lambda: bool(g("nmr.enabled"))
+                                               and g("nmr.explicit_solvent") > 0,
+        "nmr.cluster_xtb_preopt":      lambda: bool(g("nmr.enabled"))
+                                               and g("nmr.explicit_solvent") > 0,
+        "nmr.cluster_opt_maxiter":     lambda: bool(g("nmr.enabled"))
+                                               and g("nmr.explicit_solvent") > 0,
         "ensemble.max_dft":            lambda: bool(g("ensemble.enabled")),
         "ensemble.window_kcal":        lambda: bool(g("ensemble.enabled")),
         "ensemble.xtb_implicit_solvent": lambda: bool(g("ensemble.enabled")),

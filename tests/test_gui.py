@@ -88,7 +88,7 @@ def test_param_editor_has_all_params_and_live_gating():
 
     cfg = P.defaults()
     editor = ParamEditorWidget(cfg)
-    assert len(editor._cards) == len(P.ALL_PARAMS) == 135
+    assert len(editor._cards) == len(P.ALL_PARAMS) == 136
 
     # Test updating all 8 parameter kinds cleanly
     editor._cards["theory.functional"].set_value("wB97X-D4")

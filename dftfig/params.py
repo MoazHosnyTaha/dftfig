@@ -995,9 +995,21 @@ G_NMR = Group(
                      "shifts matter: those protons are set by the hydrogen bond they donate, which "
                      "only explicit solvent provides. Results go to separate *_microsolv.csv tables "
                      "next to the implicit-only ones. Needs xTB (ships with ORCA 6) and a non-gas "
-                     "solvent; placement is stochastic, so one cluster is one sample.",
+                     "solvent; one cluster is one sample of the solvent shell (see "
+                     "nmr.solvator_random for more).",
             cost="one xTB placement, one cluster optimization and one larger GIAO job per molecule",
             minimum=0, maximum=30,
+            advanced=True,
+        ),
+        Param(
+            "nmr.solvator_random", "Draw a new solvent shell (random SOLVATOR seed)", "bool", False,
+            help="Runs SOLVATOR with RANDOMSOLV TRUE. By default ORCA uses a fixed seed, so the "
+                 "same solute always gets the same cluster; with this on, each new project (or "
+                 "work directory) gets a different one.",
+            guidance="Turn on to sample several solvent shells: run the same compounds in separate "
+                     "project folders and average the shifts. A rerun in one folder keeps its "
+                     "cluster. A random cluster cannot be rebuilt from the input, so archive the "
+                     "*_solvator.solvator.xyz files with the results.",
             advanced=True,
         ),
         Param(

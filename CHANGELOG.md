@@ -17,8 +17,18 @@ Run against ORCA 6.1.0 in benchmark Suite 5 (limits of each addition: docs/metho
   and were continued by hand.
 - Metals: smoke test only (4 of 4 optimized to minima); no accuracy claim.
 
+### Added
+
+- `nmr.solvator_random` (default off): SOLVATOR with `RANDOMSOLV TRUE`, to sample more than
+  one solvent shell. ORCA's default seed is fixed, so without it every run of a compound
+  builds the same cluster.
+
 ### Fixed
 
+- **A changed cluster-continuum setting reused the old cluster**: after changing
+  `nmr.explicit_solvent` a rerun kept the previous SOLVATOR output. `%SOLVATOR` changes are
+  now detected, and when the cluster changes, the optimization and GIAO outputs computed for
+  the previous one are renamed to `*.stale.out` and recomputed.
 - **A rerun of an unfinished cluster optimization started over**: after ORCA's step limit or an
   interrupted run it began again from the xTB geometry and Hessian. It now continues from the
   last geometry (`*_opt.xyz`) and, where ORCA wrote one, the updated Hessian
