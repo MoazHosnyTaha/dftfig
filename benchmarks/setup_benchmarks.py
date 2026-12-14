@@ -23,7 +23,7 @@ from dftfig import discover, pka_pkasso
 from dftfig import molecules as M
 from dftfig import params as P
 
-DEFAULT_DEST = Path("/home/moazhosnytaha/Desktop/DFTFIG_Paper/benchmarks")
+DEFAULT_DEST = Path.home() / "Desktop/DFTFIG_Paper/benchmarks"
 
 # ------------------------------------------------------------------ 1. Datasets
 FDA_DRUGS: list[tuple[str, str, str]] = [

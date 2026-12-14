@@ -30,7 +30,7 @@ Reproducible 3-part benchmark campaign for **dftfig**, covering pharmaceutical/m
 
 ### 1. One-Command Batch Execution (Resumable)
 ```bash
-cd /home/moazhosnytaha/Desktop/DFTFIG_Paper/benchmarks
+cd ~/Desktop/DFTFIG_Paper/benchmarks
 
 # Quick pre-flight check (no ORCA compute):
 ./run_benchmarks.sh --dry-run
@@ -50,7 +50,7 @@ cd /home/moazhosnytaha/Desktop/DFTFIG_Paper/benchmarks
 ### 2. Inspecting Any Benchmark Project in the Desktop GUI
 Every benchmark subfolder is a standard `dftfig` project — open any of them in the Desktop GUI:
 ```bash
-dft -c /home/moazhosnytaha/Desktop/DFTFIG_Paper/benchmarks/01_fda_drug_showcase/config.yaml
+dft -c ~/Desktop/DFTFIG_Paper/benchmarks/01_fda_drug_showcase/config.yaml
 ```
 Inside **Results & Figures**, you can zoom the rendered figures, inspect `descriptors.csv`, verify `manifest.json`, and explore the interactive **3D QVF Viewer**.
 
