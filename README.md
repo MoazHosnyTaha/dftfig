@@ -68,16 +68,22 @@ pip install -e .                      # puts the `dft` command on your PATH
 `mamba env create -f environment.yml` does the same thing faster. Python 3.10 or newer is
 required.
 
-If you would rather use an environment you already have, `pip install dftfig` brings RDKit
-and everything else — but not PyMOL, whose open-source build is not on PyPI. Without it
-the 3D panels of `frontier_orbitals` and `lipophilicity` are skipped with a message rather
-than failing; add it later with `conda install -c conda-forge pymol-open-source`.
+If you would rather use an environment you already have, install from the GitHub release
+(dftfig is not on PyPI):
+
+```bash
+pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.1.0"
+```
+
+That brings RDKit and everything else — but not PyMOL, whose open-source build is not on
+PyPI. Without it the 3D panels of `frontier_orbitals` and `lipophilicity` are skipped with a
+message rather than failing; add it later with `conda install -c conda-forge pymol-open-source`.
 
 To include the desktop graphical interface (`dft gui` / `dftfig-gui`), install the optional
 `gui` extra:
 
 ```bash
-pip install "dftfig[gui]"    # or: pip install -e ".[gui]"
+pip install -e ".[gui]"      # in the clone; or, in any environment: pip install "PySide6>=6.6"
 ```
 
 **3. Install ORCA.** It is not bundled and is not a Python dependency. ORCA is free for

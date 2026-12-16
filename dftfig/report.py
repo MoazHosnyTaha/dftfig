@@ -658,7 +658,7 @@ def to_docx(blocks: list, path: Path) -> Path:
         import docx
         from docx.shared import Inches, Pt
     except ImportError as exc:                               # pragma: no cover - message only
-        raise ImportError("python-docx is needed for a Word report: pip install 'dftfig[report]' "
+        raise ImportError("python-docx is needed for a Word report: pip install python-docx "
                           "(or run `dft report --format md`)") from exc
     doc = docx.Document()
     doc.styles["Normal"].font.name = "Calibri"
@@ -716,7 +716,7 @@ def run(cfg: dict, output=None, fmt: str = "auto") -> int:
         except ImportError:
             fmt = "md"
             note("python-docx is not installed, so the report is Markdown "
-                 "(`pip install 'dftfig[report]'` for Word)")
+                 "(`pip install python-docx` for Word)")
     blocks, cite = build_blocks(cfg)
     if len(blocks) <= 2 and blocks[-1][0] == "p" and "No descriptors.csv" in blocks[-1][1]:
         bad(blocks[-1][1])

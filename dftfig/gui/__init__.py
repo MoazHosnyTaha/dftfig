@@ -108,7 +108,7 @@ def launch(config_path: str | Path | None = None,
     except ImportError:
         from ..theme import bad, console
         bad("PySide6 is not installed — the desktop GUI requires the optional 'gui' extra.")
-        console.print('  Install it with: [value]pip install "dftfig\\[gui]"[/value]\n'
+        console.print('  Install it with: [value]pip install "PySide6>=6.6"[/value]\n'
                       '  [muted](or from a source checkout: pip install -e ".\\[gui]")[/muted]\n')
         return 2
 

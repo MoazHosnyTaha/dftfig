@@ -88,8 +88,10 @@ nmr_spectrum = "dftfig.figures.nmr_spectrum"
 [tool.setuptools.dynamic]
 version = { attr = "dftfig.__version__" }
 
-[tool.setuptools]
-packages = ["dftfig", "dftfig.figures", "dftfig.gui", "dftfig.templates"]
+# Found rather than listed: the demo-data folders hold no __init__.py, and setuptools warns
+# (and may in future drop their files) unless they are part of the package configuration.
+[tool.setuptools.packages.find]
+include = ["dftfig*"]
 
 [tool.setuptools.package-data]
 dftfig = ["templates/*", "demo_data/*", "demo_data/runs/*/water/*", "gui/icon.svg"]

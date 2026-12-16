@@ -5,7 +5,7 @@ display and PySide6 are available, falling back to the interactive CLI workflow 
 headless servers:
 
     dft                  desktop GUI (or interactive guided CLI if headless)
-    dft gui              explicitly launch the desktop GUI (`pip install "dftfig[gui]"`)
+    dft gui              explicitly launch the desktop GUI (needs `pip install "PySide6>=6.6"`)
     dft install-desktop  add (or --uninstall) a Linux application-menu shortcut
     dft wizard           interactive CLI parameter setup -> config.yaml
     dft run              run every stage

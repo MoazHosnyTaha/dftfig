@@ -33,8 +33,10 @@ pip install -e .
 
 ### With pip only
 
+dftfig is not on PyPI; pip installs it from the GitHub release:
+
 ```bash
-pip install dftfig
+pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.1.0"
 ```
 
 RDKit and everything else comes with it. PyMOL does not — the open-source build is not on
@@ -76,7 +78,7 @@ dft run ensemble  # with ensemble.enabled: true - GOAT conformers, DFT re-optimi
 dft qvf           # runs/qvf/<molecule>_<solvent>.qvf: structure, bonds, modes + IR intensities,
                   # HOMO/LUMO/density/ESP grids, Hirshfeld charges and Fukui indices, provenance
 dft report        # runs/report.docx: Methods paragraph written from the manifest, tables, figures, warnings
-                  # (--format md for Markdown; Word needs: pip install "dftfig[report]")
+                  # (--format md for Markdown; Word needs: pip install python-docx)
 dft validate      # check settings against this machine's cores and RAM
 dft doctor        # ORCA, PyMOL, cores, memory, packages
 dft params        # the full parameter reference
