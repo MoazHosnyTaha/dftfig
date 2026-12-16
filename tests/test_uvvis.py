@@ -107,3 +107,16 @@ def test_figure_writes_the_spectrum_and_its_numbers(ctx):
 def test_figure_without_tddft_results_writes_nothing(ctx):
     (Path(ctx.config["execution"]["work_dir"]) / "uvvis_transitions.csv").unlink()
     assert uv_spectrum.build(ctx) == []
+
+
+def test_the_footnote_of_a_gas_phase_spectrum_names_no_solvent(ctx, monkeypatch):
+    work = Path(ctx.config["execution"]["work_dir"])
+    table = pd.read_csv(work / "uvvis_transitions.csv").assign(medium="gas")
+    table.to_csv(work / "uvvis_transitions.csv", index=False)
+    ctx.config["solvation"]["solvents"] = ["gas"]
+    ctx.config["figures"]["reference_solvent"] = "gas"
+    seen: list[str] = []
+    monkeypatch.setattr(uv_spectrum, "footnote", lambda fig, fields, **kw: seen.extend(fields))
+    assert uv_spectrum.build(ctx)
+    note = " ".join(seen)
+    assert "gas phase" in note and "SMD" not in note and "in gas" not in note

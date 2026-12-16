@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 
 
 def _cfg(**over):
@@ -64,3 +65,15 @@ def test_the_figure_stamp_reports_both_halves():
     stamp = ctx.level_of_theory()
     assert "r2SCAN-3c opt" in stamp          # composite: no basis printed
     assert "wB97X-D4/def2-TZVP property" in stamp
+
+
+@pytest.mark.parametrize("model", ["SMD", "CPCM", "none"])
+def test_the_figure_stamp_of_a_gas_phase_run_names_no_solvation_model(model):
+    """A gas job gets no solvent block in its input, so the stamp must not name a model."""
+    import pandas as pd
+
+    from dftfig.figureapi import FigureContext
+    c = _cfg(solvation__model=model, solvation__solvents=["gas"], figures__reference_solvent="gas")
+    stamp = FigureContext(c, {}, pd.DataFrame(), pd.DataFrame(), Path("x"), {}).level_of_theory()
+    assert stamp.endswith("gas phase")
+    assert not any(word in stamp for word in ("SMD", "CPCM", "none"))

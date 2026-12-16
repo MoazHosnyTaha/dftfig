@@ -85,7 +85,8 @@ def build(ctx: FigureContext) -> list:
         axes[i][0].set_ylabel("IR intensity (km mol$^{-1}$)", fontsize=8)
     fig.subplots_adjust(left=0.07, right=0.985, top=0.93, bottom=0.17 if nrow > 1 else 0.3,
                         hspace=0.5, wspace=0.28)
-    note = [f"Harmonic approximation, {ctx.level_of_theory().split(' opt')[0]} in {medium}; "
+    level = ctx.level_of_theory().split(" opt")[0].removesuffix(", gas phase")
+    note = [f"Harmonic approximation, {level} in {medium}; "
             f"Lorentzian width {fwhm:g} cm$^{{-1}}$; "
             + ("wavenumbers unscaled" if scale == 1.0 else f"wavenumbers scaled by {scale:g}")
             + "; grey sticks are the bands (curve height = band intensity); labels mark the strongest bands"]

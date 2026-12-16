@@ -220,14 +220,19 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                           f"the {th['grid']} integration grid" if th.get("grid") else "") if x]
     if extras:
         text += ", " + _join(extras)
-    sm = str(so["model"])
+    # A gas job gets no solvent block in its input, so the model applies to the liquids only.
+    liquids = [x for x in so["solvents"] if x != "gas"]
+    sm = str(so["model"]) if liquids else "none"
     solv_ref = {"smd": "marenich2009", "cpcm": "cpcm"}.get(sm.lower())
     if sm.lower() == "none":
         solv_clause = "in the gas phase"
     else:
         if not solv_ref:
             cite.todo.append(f"add the citation for the solvation model {sm}")
-        solv_clause = (f"in {_join(so['solvents'])} with {text}, using the {sm} implicit solvent model"
+        where, model_scope = f"in {_join(liquids)}", ""
+        if len(liquids) < len(so["solvents"]):
+            where, model_scope = f"in the gas phase and {where}", f" {where}"
+        solv_clause = (f"{where} with {text}, using the {sm} implicit solvent model{model_scope}"
                        + (f" {cite(solv_ref)}" if solv_ref else ""))
     orca_ref = "orca5" if str(orca_v).startswith("5") else "orca6"
     if not str(orca_v).startswith(("5", "6")):

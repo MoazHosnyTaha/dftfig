@@ -85,3 +85,18 @@ def test_hess_reader_rejects_a_file_without_a_frequency_job(tmp_path):
     p.write_text("$orca_hessian_file\n$hessian\n1\n")
     with pytest.raises(ValueError, match="frequency job"):
         hessfile.read(p)
+
+
+@pytest.mark.parametrize("with_property", [True, False])
+def test_the_footnote_of_a_gas_phase_spectrum_names_no_solvent(ctx, monkeypatch, with_property):
+    d = Path(ctx.config["execution"]["work_dir"]) / "WAT" / "gas"
+    d.mkdir(parents=True)
+    _hess(d / "WAT_gas_opt.hess")
+    ctx.config["solvation"]["solvents"] = ["gas"]
+    ctx.config["figures"]["reference_solvent"] = "gas"
+    ctx.config["property"]["enabled"] = with_property
+    seen: list[str] = []
+    monkeypatch.setattr(ir_spectrum, "footnote", lambda fig, fields, **kw: seen.extend(fields))
+    assert ir_spectrum.build(ctx)
+    note = " ".join(seen)
+    assert " in gas;" in note and "SMD" not in note and "gas phase" not in note
