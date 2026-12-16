@@ -8,6 +8,7 @@
 [![build](https://github.com/MoazHosnyTaha/dftfig/actions/workflows/build.yml/badge.svg)](https://github.com/MoazHosnyTaha/dftfig/actions/workflows/build.yml)
 [![python](https://img.shields.io/badge/python-3.10--3.13-blue)](https://www.python.org)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24472276.svg)](https://doi.org/10.5281/zenodo.24472276)
 
 Give it structures; it gives you back the figures. dftfig drives ORCA through geometry
 optimization, frequencies, a property single point and the N±1 single points, then renders
@@ -292,10 +293,13 @@ dft report          write runs/report.docx (or --format md): methods paragraph, 
 
 ## Benchmarks & validation
 
-Three suites, eight projects, run with ORCA 6.1.0 on one laptop (Intel Core i5-12450HX, 6 cores per job).
-Scripts, configurations, reference data and analyzers are in [benchmarks/](benchmarks/). The benchmark runs used
-commit `c4f93ed`; later commits do not change any number below. All **1,021 files** recorded in the eight
-manifests re-hash to the recorded SHA-256 values.
+Five suites, thirteen projects, run with ORCA 6.1.0 on one laptop (Intel Core i5-12450HX, 6 cores per job).
+Scripts, configurations, reference data and analyzers are in [benchmarks/](benchmarks/); the full archive
+(inputs, ORCA outputs, figures, manifests) is on Zenodo, [10.5281/zenodo.25299409](https://doi.org/10.5281/zenodo.25299409).
+All **2,122 files** recorded in the thirteen manifests re-hash to the recorded SHA-256 values.
+
+The numbers below are from Suites 1 to 3 (eight projects, commit `c4f93ed`; later commits do not change
+them).
 
 ![Validation against NIST ionization energies, CCCBDB dipoles and Fulmer 1H shifts](docs/assets/bench_validation_nist_nmr.png)
 
@@ -315,16 +319,25 @@ usable IE (B3LYP's Koopmans error is 2.4 eV). n = 6 is a sanity check, not a fun
 **¹H NMR in CDCl₃ (8 solvents, 11 resonances, Fulmer et al. 2010).** GIAO PBE0/pcSseg-2 on ωB97X-D4/def2-SVP
 geometries, SMD chloroform: MAE 0.11 ppm, RMSE 0.18 ppm, largest error 0.48 ppm (benzene). No scaling or fitting.
 
-**Robustness.** 56 ordinary optimizations across the suites: 3 started as saddle points and all 3 reached minima
-after one automatic restart. Two deliberate transition-state inputs were also repaired: planar NH₃
-(−831.9 cm⁻¹ → pyramidal minimum) and eclipsed ethane (−301.2 cm⁻¹ → staggered minimum). All 58 final structures
-are minima.
+**Robustness.** 48 ordinary optimizations across Suites 1 to 3: 3 first converged to saddle points and all 3
+reached minima after one automatic restart. Two deliberate transition-state inputs were also repaired: planar NH₃
+(−831.9 cm⁻¹ → pyramidal minimum) and eclipsed ethane (−301.2 cm⁻¹ → staggered minimum). All 50 final structures
+are minima. Over all five suites, 93 frequency-checked optimizations (91 from ordinary structures, 5 of them first
+at saddle points, plus the 2 transition-state inputs) all ended at minima.
 
 **Approved-drug showcase.** 8 drugs, 52 ORCA jobs, about 6 h of wall time on the laptop, all seven figure types
 and the report produced without manual steps.
 
 **Structure-only properties (12 drugs with measured values).** Built-in SMARTS pKa: MAE 0.67 on 11/12 centres
 (MAE 1.36 on the 4 centres not used to set the table). Uni-pKa via pKasso: MAE 0.21. Crippen logP: MAE 0.62.
+
+**Suites 4 and 5 (dftfig 1.1.0).** Suite 4 compares GOAT conformer ensembles (Boltzmann-averaged ¹H shifts)
+with the single default structure for three flexible drugs and a rigid control. Suite 5 covers iodine and
+bromine compounds with def2 effective core potentials, five radicals (UKS, ⟨S²⟩ and stability checks, spin
+density), cluster-continuum ¹H NMR with four explicit DMSO molecules, and a smoke test on four metal complexes
+(no accuracy claim). Two of the five solvent clusters (ethanol, pyrrole) did not converge in the archived run
+and were continued by hand; dftfig now continues such runs automatically. Results and caveats:
+[Suite 4](benchmarks/04_conformer_ensembles/README_suite4.md), [Suite 5](benchmarks/05_beyond_closed_shell/README_suite5.md).
 
 ## Documentation
 
@@ -345,8 +358,8 @@ dftfig. The seven built-ins are the reference implementations;
 
 ## Known limits
 
-Built for closed-shell organic molecules, with these extensions (branch
-`feature/beyond-closed-shell`, see [docs/methods.md](docs/methods.md#beyond-closed-shell-organics)):
+Built for closed-shell organic molecules, with these extensions since 1.1.0 (see
+[docs/methods.md](docs/methods.md#beyond-closed-shell-organics)):
 elements beyond Kr with def2 effective core potentials (lanthanides are not supported);
 open-shell molecules with unrestricted DFT, <S^2> checks and a spin-density figure (no NMR,
 pKa or logD for them); explicit microsolvation for exchangeable-proton NMR
@@ -365,8 +378,10 @@ structural estimate — supply them or the panels say so.
 
 ## Citing dftfig
 
-dftfig is research software under active development. An archived release with a DOI will
-be added when the accompanying paper is published; until then, cite the version you ran:
+Each release is archived on Zenodo. The concept DOI
+[10.5281/zenodo.24472276](https://doi.org/10.5281/zenodo.24472276) always resolves to the latest
+version; 1.1.0 is [10.5281/zenodo.25299534](https://doi.org/10.5281/zenodo.25299534). Cite the
+version you ran:
 
 ```bibtex
 @software{hassanein_dftfig_2026,
@@ -374,6 +389,7 @@ be added when the accompanying paper is published; until then, cite the version 
   title     = {{dftfig}: an automated ORCA DFT and figure pipeline for molecular structures},
   version   = {1.1.0},
   year      = {2026},
+  doi       = {10.5281/zenodo.25299534},
   url       = {https://github.com/MoazHosnyTaha/dftfig},
   note      = {ORCID 0009-0001-1389-9305}
 }
