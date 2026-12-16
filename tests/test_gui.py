@@ -42,7 +42,9 @@ def test_gui_missing_pyside6_returns_friendly_error(monkeypatch, capsys):
     assert rc == 2
     out = capsys.readouterr().out
     assert "PySide6" in out
-    assert "dftfig[gui]" in out
+    # dftfig is not on PyPI, so the hint names the package itself, not the `dftfig[gui]` extra.
+    assert 'pip install "PySide6>=6.6"' in out
+    assert "dftfig[gui]" not in out
 
 
 # ------------------------------------------------------------------ PySide6 offscreen tests

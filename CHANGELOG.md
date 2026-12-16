@@ -6,6 +6,17 @@ and this project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Install instructions pointed at PyPI, where dftfig is not published**: the README and
+  docs/usage.md said `pip install dftfig`, and the GUI and Word-report messages said
+  `pip install "dftfig[gui]"` / `'dftfig[report]'`; all of these fail. The docs now install
+  from the GitHub release (`pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.1.0"`),
+  and the messages name the package that is missing (`PySide6>=6.6`, `python-docx`).
+- **setuptools warned that the demo-data folders were not in the package configuration**, and
+  said a future version may leave their files out. Packages are now found (`dftfig*`) rather
+  than listed; the wheel's contents are unchanged.
+
 ## [1.1.0] - 2026-12-16 - beyond closed-shell organics
 
 Run against ORCA 6.1.0 in benchmark Suite 5 (limits of each addition: docs/methods.md,
