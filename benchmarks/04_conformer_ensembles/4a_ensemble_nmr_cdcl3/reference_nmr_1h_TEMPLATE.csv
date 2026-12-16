@@ -1,0 +1,25 @@
+molecule,proton_group,heavy_atoms_0based,exp_shift_ppm,source,note
+Ibuprofen,CH(CH3)2 methyls,0 2,,,"d, 6H"
+Ibuprofen,CH(CH3)2 methine,1,,,"m, 1H"
+Ibuprofen,ArCH2 (isobutyl),3,,,"d, 2H"
+Ibuprofen,ArH ortho to isobutyl,5 9,,,"d, 2H; aromatic doublets assigned by substituent increments (alkyl ortho shielding)"
+Ibuprofen,ArH ortho to CH(CH3)COOH,6 8,,,"d, 2H; see above"
+Ibuprofen,CH(CH3)COOH methine,10,,,"q, 1H"
+Ibuprofen,CH(CH3)COOH methyl,11,,,"d, 3H"
+Lidocaine,N(CH2CH3)2 methyls,0 4,,,t centre (1.12/1.13/1.15)
+Lidocaine,N(CH2CH3)2 methylenes,1 3,,,q centre (2.66/2.68/2.69/2.71)
+Lidocaine,COCH2N,5,,,s
+Lidocaine,ArCH3,11 16,,,"s, 6H"
+Lidocaine,"ArH (H3,H4,H5)",12 13 14,,,one unresolved multiplet at 60 MHz; compared as one 3H group
+Propranolol,CH(CH3)2 methyls,0 2,,,"d, 6H (1.16 in Tran 2020)"
+Propranolol,NCH(CH3)2 + CH2N,1 4,,,2.91 (2H) and 3.06 (1H) not individually assigned; compared as one 3H group
+Propranolol,OCH2 + CHOH,5 7,,,4.14-4.20 (1H) and 4.21-4.27 (2H) not individually assigned; compared as one 3H group
+Propranolol,naphthyl H2,10,,,d
+Propranolol,naphthyl H3,11,,,t
+Propranolol,"naphthyl H4,H6,H7",12 15 16,,,"7.44-7.50 m, 3H; compared as one group"
+Propranolol,naphthyl H5,14,,,d
+Propranolol,naphthyl H8,17,,,"d, peri to O"
+Caffeine,H8,2,,,s
+Caffeine,N7-CH3,0,,,s; standard caffeine assignment N7 > N3 > N1
+Caffeine,N3-CH3,13,,,s
+Caffeine,N1-CH3,9,,,s

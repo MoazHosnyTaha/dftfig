@@ -1,8 +1,8 @@
 # dftfig Manuscript Benchmark Suite
 
-Reproducible 3-part benchmark campaign for **dftfig**, covering pharmaceutical/medicinal-chemistry workflows, DFT method accuracy vs. experimental NIST & $^{1}\text{H}$ NMR data, runtime scaling, and robustness on mixed charge states and transition-state saddle points.
+Reproducible 5-part benchmark campaign for **dftfig**, covering pharmaceutical/medicinal-chemistry workflows, DFT method accuracy vs. experimental NIST & $^{1}\text{H}$ NMR data, runtime scaling, and robustness on mixed charge states and transition-state saddle points, conformer ensembles, and chemistry beyond closed-shell organics (heavy elements, radicals, explicit solvation, metals).
 
-## Overview of the 3 Suites
+## Overview of the 5 Suites
 
 ### Suite 1 — `01_fda_drug_showcase` (8 FDA-Approved Drugs, All 7 Figure Types)
 - **Compounds (8):** `Acetaminophen`, `Caffeine`, `Ibuprofen`, `Metformin`, `Lidocaine`, `Propranolol`, `Diazepam`, `Fluoxetine` (spanning neutral, weak acid, weak base, strong biguanide base, chlorinated and trifluoromethylated CNS & peripheral drugs).
@@ -24,6 +24,14 @@ Reproducible 3-part benchmark campaign for **dftfig**, covering pharmaceutical/m
 - **3A — `3a_mixed_charges_multisolvent`:** Runs `+1` (`Choline_cation`), `0` (`Ethanol_neutral`), `-1` (`Benzoate_anion`), and `+1/-1` (`Glycine_zwitterion`) together in **one batch** (`molecules.charge_mode: auto`) across `SMD water` and `1-octanol` at `wB97X-D4/ma-def2-SVP // ma-def2-TZVP` with `render.esp_scale: auto_shared`.
 - **3B — `3b_saddle_point_recovery`:** Starts from exact $D_{3h}$ planar `Ammonia_planar` and exact $D_{3h}$ eclipsed `Ethane_eclipsed` first-order transition states, demonstrating automatic imaginary-mode detection, normal-mode displacement restart, convergence to verified minima (`n_imaginary = 0`), and `saddle_history.csv` audit logging.
 
+### Suite 4 — `04_conformer_ensembles` (GOAT Conformer Ensembles)
+- **4A — `4a_ensemble_nmr_cdcl3`:** `Ibuprofen`, `Lidocaine`, `Propranolol` (flexible) and `Caffeine` (rigid control); GOAT/xTB search → DFT re-optimization → Boltzmann-averaged $^{1}\text{H}$ NMR in `SMD chloroform`, compared with the single-structure answer against 24 assigned proton groups.
+- **Files:** configs, input SDFs, reference shifts, `run_suite4.sh`, `analyze_suite4.py`; see [`04_conformer_ensembles/README_suite4.md`](04_conformer_ensembles/README_suite4.md).
+
+### Suite 5 — `05_beyond_closed_shell` (Heavy Elements, Radicals, Cluster-Continuum NMR, Metals; dftfig ≥ 1.1.0)
+- **5A** heavy halogens with def2 ECPs, **5B** open-shell radicals, **5C** cluster-continuum $^{1}\text{H}$ NMR in DMSO (ORCA SOLVATOR), **5D** metal complexes (smoke test, no accuracy claim).
+- **Files:** configs, 5D input structures, reference data, `run_suite5.sh`, `analyze_suite5.py`; see [`05_beyond_closed_shell/README_suite5.md`](05_beyond_closed_shell/README_suite5.md).
+
 ---
 
 ## How to Run
@@ -35,7 +43,7 @@ cd ~/Desktop/DFTFIG_Paper/benchmarks
 # Quick pre-flight check (no ORCA compute):
 ./run_benchmarks.sh --dry-run
 
-# Run all 3 suites + compile manuscript tables & 600-DPI summary plots:
+# Run Suites 1-3 + compile manuscript tables & 600-DPI summary plots:
 ./run_benchmarks.sh
 
 # Or run one suite at a time (resume=true skips already finished jobs):

@@ -1,0 +1,25 @@
+molecule,proton_group,heavy_atoms_0based,exp_shift_ppm,source,note
+Ibuprofen,CH(CH3)2 methyls,0 2,0.9,"HMDB0001925, 1H NMR 1D 500 MHz CDCl3 experimental (HMDB spectrum 1804; Wishart et al. Nucleic Acids Res 2022, doi:10.1093/nar/gkab1062)","d, 6H"
+Ibuprofen,CH(CH3)2 methine,1,1.85,"HMDB0001925, 1H NMR 1D 500 MHz CDCl3 experimental (HMDB spectrum 1804; Wishart et al. Nucleic Acids Res 2022, doi:10.1093/nar/gkab1062)","m, 1H"
+Ibuprofen,ArCH2 (isobutyl),3,2.45,"HMDB0001925, 1H NMR 1D 500 MHz CDCl3 experimental (HMDB spectrum 1804; Wishart et al. Nucleic Acids Res 2022, doi:10.1093/nar/gkab1062)","d, 2H"
+Ibuprofen,ArH ortho to isobutyl,5 9,7.11,"HMDB0001925, 1H NMR 1D 500 MHz CDCl3 experimental (HMDB spectrum 1804; Wishart et al. Nucleic Acids Res 2022, doi:10.1093/nar/gkab1062)","d, 2H; aromatic doublets assigned by substituent increments (alkyl ortho shielding)"
+Ibuprofen,ArH ortho to CH(CH3)COOH,6 8,7.22,"HMDB0001925, 1H NMR 1D 500 MHz CDCl3 experimental (HMDB spectrum 1804; Wishart et al. Nucleic Acids Res 2022, doi:10.1093/nar/gkab1062)","d, 2H; see above"
+Ibuprofen,CH(CH3)COOH methine,10,3.72,"HMDB0001925, 1H NMR 1D 500 MHz CDCl3 experimental (HMDB spectrum 1804; Wishart et al. Nucleic Acids Res 2022, doi:10.1093/nar/gkab1062)","q, 1H"
+Ibuprofen,CH(CH3)COOH methyl,11,1.51,"HMDB0001925, 1H NMR 1D 500 MHz CDCl3 experimental (HMDB spectrum 1804; Wishart et al. Nucleic Acids Res 2022, doi:10.1093/nar/gkab1062)","d, 3H"
+Lidocaine,N(CH2CH3)2 methyls,0 4,1.13,"HMDB0014426, 1H NMR 1D CDCl3 experimental (HMDB spectrum 2235; metadata list JEOL 400 MHz and Varian A-60D; peak list via PubChem CID 3676)",t centre (1.12/1.13/1.15)
+Lidocaine,N(CH2CH3)2 methylenes,1 3,2.685,"HMDB0014426, 1H NMR 1D CDCl3 experimental (HMDB spectrum 2235; metadata list JEOL 400 MHz and Varian A-60D; peak list via PubChem CID 3676)",q centre (2.66/2.68/2.69/2.71)
+Lidocaine,COCH2N,5,3.22,"HMDB0014426, 1H NMR 1D CDCl3 experimental (HMDB spectrum 2235; metadata list JEOL 400 MHz and Varian A-60D; peak list via PubChem CID 3676)",s
+Lidocaine,ArCH3,11 16,2.23,"HMDB0014426, 1H NMR 1D CDCl3 experimental (HMDB spectrum 2235; metadata list JEOL 400 MHz and Varian A-60D; peak list via PubChem CID 3676)","s, 6H"
+Lidocaine,"ArH (H3,H4,H5)",12 13 14,7.09,"HMDB0014426, 1H NMR 1D CDCl3 experimental (HMDB spectrum 2235; metadata list JEOL 400 MHz and Varian A-60D; peak list via PubChem CID 3676)",one unresolved multiplet at 60 MHz; compared as one 3H group
+Propranolol,CH(CH3)2 methyls,0 2,1.13,"CN113511979A (2021), Example 4, 1H NMR (CDCl3) of propranolol free base","d, 6H (1.16 in Tran 2020)"
+Propranolol,NCH(CH3)2 + CH2N,1 4,2.96,"Tran VA et al., J Chem 2020, 9597426, doi:10.1155/2020/9597426, compound 2, 1H NMR 500 MHz CDCl3",2.91 (2H) and 3.06 (1H) not individually assigned; compared as one 3H group
+Propranolol,OCH2 + CHOH,5 7,4.22,"Tran VA et al., J Chem 2020, 9597426, doi:10.1155/2020/9597426, compound 2, 1H NMR 500 MHz CDCl3",4.14-4.20 (1H) and 4.21-4.27 (2H) not individually assigned; compared as one 3H group
+Propranolol,naphthyl H2,10,6.83,"CN113511979A (2021), Example 4, 1H NMR (CDCl3) of propranolol free base",d
+Propranolol,naphthyl H3,11,7.37,"CN113511979A (2021), Example 4, 1H NMR (CDCl3) of propranolol free base",t
+Propranolol,"naphthyl H4,H6,H7",12 15 16,7.47,"CN113511979A (2021), Example 4, 1H NMR (CDCl3) of propranolol free base","7.44-7.50 m, 3H; compared as one group"
+Propranolol,naphthyl H5,14,7.81,"CN113511979A (2021), Example 4, 1H NMR (CDCl3) of propranolol free base",d
+Propranolol,naphthyl H8,17,8.27,"CN113511979A (2021), Example 4, 1H NMR (CDCl3) of propranolol free base","d, peri to O"
+Caffeine,H8,2,7.52,"HMDB0001847, 1H NMR 1D 90 MHz CDCl3 experimental (HMDB spectrum 2495; peak list via PubChem CID 2519)",s
+Caffeine,N7-CH3,0,4.0,"HMDB0001847, 1H NMR 1D 90 MHz CDCl3 experimental (HMDB spectrum 2495; peak list via PubChem CID 2519)",s; standard caffeine assignment N7 > N3 > N1
+Caffeine,N3-CH3,13,3.58,"HMDB0001847, 1H NMR 1D 90 MHz CDCl3 experimental (HMDB spectrum 2495; peak list via PubChem CID 2519)",s
+Caffeine,N1-CH3,9,3.4,"HMDB0001847, 1H NMR 1D 90 MHz CDCl3 experimental (HMDB spectrum 2495; peak list via PubChem CID 2519)",s

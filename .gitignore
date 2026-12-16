@@ -37,3 +37,8 @@ demo_out/
 # because CI could not find them.
 !dftfig/demo_data/runs/
 !dftfig/demo_data/runs/**
+
+# Benchmark Suites 4 and 5 ship their inputs (configs, structures, reference data); the
+# rules above are meant for a user's working directory.
+!benchmarks/0[45]_*/**/config*.yaml
+!benchmarks/04_conformer_ensembles/4a_ensemble_nmr_cdcl3/molecules/
