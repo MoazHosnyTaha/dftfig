@@ -366,7 +366,7 @@ be added when the accompanying paper is published; until then, cite the version 
 @software{hassanein_dftfig_2026,
   author    = {Hassanein, Moaz H. T.},
   title     = {{dftfig}: an automated ORCA DFT and figure pipeline for molecular structures},
-  version   = {1.0.0},
+  version   = {1.1.0},
   year      = {2026},
   url       = {https://github.com/MoazHosnyTaha/dftfig},
   note      = {ORCID 0009-0001-1389-9305}

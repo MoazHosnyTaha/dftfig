@@ -4,7 +4,9 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/).
 
-## [Unreleased] - beyond closed-shell organics (branch `feature/beyond-closed-shell`)
+## [Unreleased]
+
+## [1.1.0] - 2026-12-16 - beyond closed-shell organics
 
 Run against ORCA 6.1.0 in benchmark Suite 5 (limits of each addition: docs/methods.md,
 "Beyond closed-shell organics"):
