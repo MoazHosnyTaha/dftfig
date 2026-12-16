@@ -1,0 +1,6 @@
+molecule,IE_eV,IE_unc_eV,IE_source,IE_type,dipole_D,dipole_source,note,exclude_from_IE_MAE
+Dioxygen,12.0697,0.0002,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated (adiabatic),0.0,"CCCBDB (NIST SRD 101), experimental dipole; original: NSRDS-NBS10","ground state 3Sigma_g (triplet), per CCCBDB",False
+NitricOxide,9.2642,2e-05,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated (adiabatic),0.159,"CCCBDB (NIST SRD 101), experimental dipole; original: 1971Byf/Car, MB",,False
+NitrogenDioxide,9.586,0.002,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated (adiabatic),0.316,"CCCBDB (NIST SRD 101), experimental dipole; original: NSRDS-NBS10, MW","bent neutral, linear cation: compared with the computed adiabatic IE",False
+Methyl,9.84,0.01,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated,0.0,"CCCBDB (NIST SRD 101), experimental dipole; original: NSRDS-NBS10",,False
+TEMPO,6.73,,"NIST Chemistry WebBook, IE determinations: PE, Morishima et al., Chem Phys Lett 1972, 16, 336",PE (single determination),,,no experimental gas-phase dipole in CCCBDB,False

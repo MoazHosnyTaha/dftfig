@@ -118,3 +118,10 @@ select = ["E", "F", "W", "B", "UP", "C4"]
 #   B905  zip(..., strict=) - the pairs zipped here are built together a few lines above
 #         and adding strict= to each call says nothing a reader did not already know.
 ignore = ["E501", "E702", "E741", "B905"]
+
+[tool.ruff.lint.per-file-ignores]
+# The analysis scripts of Suites 4 and 5 are kept byte-identical to the ones that produced
+# the published numbers; their warnings are style only (import layout, lambdas used within
+# the loop iteration that defines them, one unused import).
+"benchmarks/04_conformer_ensembles/analyze_suite4.py" = ["E401", "E402", "E731", "F541"]
+"benchmarks/05_beyond_closed_shell/analyze_suite5.py" = ["F401", "E731", "B023"]

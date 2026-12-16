@@ -1,0 +1,155 @@
+# Suite 5c - cluster-continuum 1H NMR (nmr.explicit_solvent = 4 DMSO molecules via ORCA SOLVATOR) vs implicit SMD DMSO.
+# Level as Suite 2b: wB97X-D4/def2-SVP opt // GIAO PBE0/pcSseg-2. Reference: Fulmer et al. 2010, (CD3)2SO column.
+molecules:
+  structure_source: smiles
+  sdf_dir: molecules
+  sdf_pattern: '*.sdf'
+  name_from: filename
+  only: ''
+  limit: 0
+  charge_mode: auto
+  charge: 0
+  multiplicity_mode: auto
+  multiplicity: 1
+  definitions:
+    Water: O
+    Methanol: CO
+    Ethanol: CCO
+    tertButanol: CC(C)(C)O
+    Pyrrole: c1cc[nH]c1
+  use_sdf_geometry: true
+  xyz_dir: input_xyz
+conformers:
+  n_confs: 50
+  forcefield: MMFF94s
+  prune_rms: 0.5
+  random_seed: 42
+  ff_max_iters: 2000
+theory:
+  functional: wB97X-D4
+  basis_opt: def2-SVP
+  dispersion: none
+  ri_approx: RIJCOSX
+  aux_basis: def2/J
+  scf_conv: TightSCF
+  grid: DefGrid2
+  opt_level: Opt
+  run_freq: true
+  imaginary_cutoff: -10.0
+  saddle_max_attempts: 2
+  saddle_step_angstrom: 0.3
+  saddle_small_mode_cm: 50.0
+  temperature: 298.15
+  quasi_rrho: true
+solvation:
+  model: SMD
+  solvents:
+  - dmso
+property:
+  enabled: true
+  functional_sp: ''
+  basis_sp: def2-TZVP
+  population: Hirshfeld
+  koopmans_mode: both
+  sterics: true
+fukui:
+  enabled: false
+  geometry: frozen
+  smear_scheme: none
+uvvis:
+  enabled: false
+  nroots: 20
+  tda: true
+  triplets: false
+  solvent_eq: noneq
+nmr:
+  enabled: true
+  nuclei: H
+  functional: PBE0
+  basis: pcSseg-2
+  reference_smiles: C[Si](C)(C)C
+  use_ensemble: false
+  explicit_solvent: 4
+  cluster_xtb_preopt: true
+  cluster_opt_maxiter: 120
+ensemble:
+  enabled: false
+  max_dft: 5
+  window_kcal: 3.0
+  xtb_implicit_solvent: true
+  goat_nprocs: 0
+  duplicate_rmsd: 0.15
+  duplicate_dg: 0.1
+  energy_unit: auto
+cubes:
+  enabled: false
+  grid_points: 80
+  orbitals: homo_lumo
+  esp: true
+  esp_nprocs: 1
+  keep_cubes: true
+render:
+  engine: none
+  width: 1600
+  height: 1200
+  ray_trace: true
+  orbital_isovalue: 0.02
+  density_isovalue: 0.0004
+  esp_range: 0.05
+  esp_scale: auto_shared
+  esp_autoscale: false
+  esp_palette: rwb
+  orbital_colors: firebrick,skyblue
+  background: white
+  orientation: principal_plane
+  stick_radius: 0.12
+  sphere_scale: 0.22
+  surface_quality: 2
+  surface_color_smoothing: 0.8
+  surface_transparency: 0.25
+  show_hydrogens: true
+  pymol_path: ''
+  label_atoms: ''
+figures:
+  which:
+  - nmr_spectrum
+  plugin_dir: dft_figures
+  labels: {}
+  reference_solvent: dmso
+  dpi: 300
+  formats:
+  - png
+  - pdf
+  panel_label_style: upper
+  ph_range: 0,14
+  physiological_ph: 7.4
+  mlp_palette: conventional
+  ir_fwhm: 20.0
+  ir_scale: 1.0
+  ir_range: 400,4000
+  uv_fwhm_ev: 0.35
+  uv_range_nm: 190,450
+  nmr_fwhm_ppm: 0.02
+  nmr_range_ppm: -0.5,10
+  mlp_transparency: 0.35
+  mlp_show_structure: true
+  mpo_variant: wager2010
+  mpo_binary_verdict: false
+  properties_csv: data/properties.csv
+  pka_source: predict
+  pka_model: unipka
+  pka_max_transitions: 0
+  pka_model_dir: ''
+  logd_source: derive
+  som_source: fukui_radical
+  som_dir: data/som
+execution:
+  orca_path: ''
+  nprocs: 6
+  maxcore_mb: 500
+  scratch_dir: scratch
+  resume: true
+  max_parallel_jobs: 1
+  timeout_min: 480
+  work_dir: runs
+  dry_run: false

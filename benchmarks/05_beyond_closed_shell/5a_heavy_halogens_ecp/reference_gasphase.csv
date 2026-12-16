@@ -1,0 +1,5 @@
+molecule,IE_eV,IE_unc_eV,IE_source,IE_type,dipole_D,dipole_source,note,exclude_from_IE_MAE
+Iodomethane,9.54,0.02,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated,1.62,"CCCBDB (NIST SRD 101), experimental dipole; original: NSRDS-NBS10 (Nelson, Lide, Maryott 1967), MW",,False
+Iodobenzene,8.72,0.04,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated,,,no experimental gas-phase dipole in CCCBDB,False
+Bromomethane,10.541,0.003,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated,1.81,"CCCBDB (NIST SRD 101), experimental dipole; original: 1984Gra/Gub",,False
+Bromobenzene,9.0,0.03,"NIST Chemistry WebBook, SRD 69, IE (evaluated), doi:10.18434/T4D303",evaluated,1.7,"CCCBDB (NIST SRD 101), experimental dipole; original: NSRDS-NBS10, DT",,False

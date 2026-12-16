@@ -1,0 +1,12 @@
+molecule,proton_group,heavy_atoms_0based,exchangeable,exp_shift_ppm,source
+Water,OH,0,True,3.33,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Methanol,CH3,0,False,3.16,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Methanol,OH,1,True,4.01,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Ethanol,CH3,0,False,1.06,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Ethanol,CH2,1,False,3.44,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Ethanol,OH,2,True,4.63,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+tertButanol,CH3,0 2 3,False,1.11,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+tertButanol,OH,4,True,4.19,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Pyrrole,NH,3,True,10.75,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Pyrrole,"CH(2,5)",2 4,False,6.73,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"
+Pyrrole,"CH(3,4)",0 1,False,6.01,"Fulmer et al., Organometallics 2010, 29, 2176, Table 1, (CD3)2SO column, doi:10.1021/om100106e"

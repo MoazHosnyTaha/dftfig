@@ -1,0 +1,152 @@
+# Suite 5a - elements beyond Kr: def2-ECP electron count, HOMO cube, def2 basis substitution for pcSseg-2 (NMR stage).
+# Gas phase, wB97X-D4/def2-SVP opt+freq // def2-TZVP property (= Suite 2a tier 3) + Fukui (delta-SCF IE).
+# Br (no ECP) is the control for I (28-electron ECP). Needs dftfig with dftfig/elements.py (branch feature/beyond-closed-shell).
+molecules:
+  structure_source: smiles
+  sdf_dir: molecules
+  sdf_pattern: '*.sdf'
+  name_from: filename
+  only: ''
+  limit: 0
+  charge_mode: auto
+  charge: 0
+  multiplicity_mode: auto
+  multiplicity: 1
+  definitions:
+    Iodomethane: CI
+    Iodobenzene: Ic1ccccc1
+    Bromomethane: CBr
+    Bromobenzene: Brc1ccccc1
+  use_sdf_geometry: true
+  xyz_dir: input_xyz
+conformers:
+  n_confs: 50
+  forcefield: MMFF94s
+  prune_rms: 0.5
+  random_seed: 42
+  ff_max_iters: 2000
+theory:
+  functional: wB97X-D4
+  basis_opt: def2-SVP
+  dispersion: none
+  ri_approx: RIJCOSX
+  aux_basis: def2/J
+  scf_conv: TightSCF
+  grid: DefGrid2
+  opt_level: Opt
+  run_freq: true
+  imaginary_cutoff: -10.0
+  saddle_max_attempts: 2
+  saddle_step_angstrom: 0.3
+  saddle_small_mode_cm: 50.0
+  temperature: 298.15
+  quasi_rrho: true
+solvation:
+  model: SMD
+  solvents:
+  - gas
+property:
+  enabled: true
+  functional_sp: ''
+  basis_sp: def2-TZVP
+  population: Hirshfeld
+  koopmans_mode: both
+  sterics: true
+fukui:
+  enabled: true
+  geometry: relaxed
+  smear_scheme: none
+uvvis:
+  enabled: false
+  nroots: 20
+  tda: true
+  triplets: false
+  solvent_eq: noneq
+nmr:
+  enabled: true
+  nuclei: H
+  functional: PBE0
+  basis: pcSseg-2
+  reference_smiles: C[Si](C)(C)C
+  use_ensemble: false
+ensemble:
+  enabled: false
+  max_dft: 5
+  window_kcal: 3.0
+  xtb_implicit_solvent: true
+  goat_nprocs: 0
+  duplicate_rmsd: 0.15
+  duplicate_dg: 0.1
+  energy_unit: auto
+cubes:
+  enabled: true
+  grid_points: 60
+  orbitals: homo_lumo
+  esp: true
+  esp_nprocs: 1
+  keep_cubes: true
+render:
+  engine: pymol
+  width: 1600
+  height: 1200
+  ray_trace: true
+  orbital_isovalue: 0.02
+  density_isovalue: 0.0004
+  esp_range: 0.05
+  esp_scale: auto_shared
+  esp_autoscale: false
+  esp_palette: rwb
+  orbital_colors: firebrick,skyblue
+  background: white
+  orientation: principal_plane
+  stick_radius: 0.12
+  sphere_scale: 0.22
+  surface_quality: 2
+  surface_color_smoothing: 0.8
+  surface_transparency: 0.25
+  show_hydrogens: true
+  pymol_path: ''
+  label_atoms: ''
+figures:
+  which:
+  - frontier_orbitals
+  plugin_dir: dft_figures
+  labels: {}
+  reference_solvent: gas
+  dpi: 300
+  formats:
+  - png
+  - pdf
+  panel_label_style: upper
+  ph_range: 0,14
+  physiological_ph: 7.4
+  mlp_palette: conventional
+  ir_fwhm: 20.0
+  ir_scale: 1.0
+  ir_range: 400,4000
+  uv_fwhm_ev: 0.35
+  uv_range_nm: 190,450
+  nmr_fwhm_ppm: 0.02
+  nmr_range_ppm: -0.5,10
+  mlp_transparency: 0.35
+  mlp_show_structure: true
+  mpo_variant: wager2010
+  mpo_binary_verdict: false
+  properties_csv: data/properties.csv
+  pka_source: predict
+  pka_model: unipka
+  pka_max_transitions: 0
+  pka_model_dir: ''
+  logd_source: derive
+  som_source: fukui_radical
+  som_dir: data/som
+execution:
+  orca_path: ''
+  nprocs: 6
+  maxcore_mb: 500
+  scratch_dir: scratch
+  resume: true
+  max_parallel_jobs: 1
+  timeout_min: 480
+  work_dir: runs
+  dry_run: false
