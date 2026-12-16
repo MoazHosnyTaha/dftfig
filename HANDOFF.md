@@ -23,6 +23,9 @@ Paths outside git: `$SUITE5` = `~/Desktop/DFTFIG_Paper/benchmarks/05_beyond_clos
 - The code that ran Suite 5 is kept by annotated tags: `bench/suite5ab-code` (`2f9c7ec`, 5a
   and 5b) and `bench/suite5c-code` (`fc4165b`, 5c). That work reached `main` squashed
   (pull request #3), so the `claude/project-thread-*` branches can now be deleted.
+- Pull requests #10 (Suite 4 and 5 inputs and scripts in `benchmarks/`) and #11 (install
+  from the GitHub release: dftfig is not on PyPI; setuptools package discovery) are merged
+  (`2095c50`, `b57ad25`).
 - Offline tests: 638 passed, 2 deselected (need ORCA), 1 xfailed. CI: Ubuntu and macOS,
   Python 3.10 to 3.13.
 
@@ -45,7 +48,7 @@ Paths outside git: `$SUITE5` = `~/Desktop/DFTFIG_Paper/benchmarks/05_beyond_clos
 - The old text said "58 structures" and "56 optimizations, three (5%)". The run records give
   50 and 48, three (6%) for Suites 1 to 3, so v2 uses those. Old caption duplicates and a
   wrong table cross-reference were fixed.
-- Placeholders still open: Zenodo DOIs and release tag, funding, acknowledgements and the
+- Placeholders still open: Zenodo DOIs and release tag (now known, see Next steps), funding, acknowledgements and the
   AI-use statement.
 - The edit script is `/tmp/claude-1000/ms/revise.py` (temporary, may be gone). The tracked
   docx is the record of the edits.
@@ -78,16 +81,27 @@ pages and reported by the user; they were not independently verified here.
 
 ## Next steps, in order
 
-Steps 1 to 3 (merge pull request #8, tag the benchmark commits, release 1.1.0) are done.
+Steps 1 to 6 are done (Phase A, code and release; Phase B, archive and Zenodo):
 
-4. Fix the archive: the reports and figures of the gas-phase projects (`$SUITE5` 5a, 5b,
-   5d; check Suites 2a and 3b too) still say SMD. Regenerate them, run `dft verify`, and
-   refresh the manifests. Add the Suite 4 and 5 scripts to the benchmark archive (the repo
-   `benchmarks/` only has Suite 1 to 3 scripts).
-5. Zenodo: deposit the code (1.1.0) and the benchmark archive; fill in the DOIs.
-6. Clean-install test in a fresh environment: install, run the bundled demo, and write the
-   ORCA requirement (free for academics, registration needed) into the quick-start. JCIM
-   reviewers weigh accessibility and documentation.
+- Archive fixed: 5a, 5b and 5d figures, reports and manifests were regenerated with 1.1.0
+  (`b753891`); `descriptors.csv` kept byte-identical (same numbers, original stamps). 2a and
+  3b already said "gas phase". `dft verify` over all 13 projects: 2,122 files, all match.
+  The previous files are kept locally in `$SUITE5/_pre_relabel_20261216/`, left out of the
+  Zenodo tarball.
+- Clean install checked: fresh environment from `environment.yml`, `pip install -e .`,
+  `dft doctor`, `dft demo`; also `pip install git+...@v1.1.0` in a plain Python 3.12 venv.
+- Zenodo: the GitHub webhook was inactive and never fired; it was re-created by switching
+  the repository off and on in Zenodo (hook `725916746`), then the v1.1.0 release was set
+  to draft and published again.
+  - **Code, v1.1.0: 10.5281/zenodo.25299534** (concept DOI, all versions:
+    10.5281/zenodo.24472276).
+  - **Benchmark archive: 10.5281/zenodo.25299409** (reserved; draft, not yet published).
+    File `~/Desktop/DFTFIG_Paper/zenodo/dftfig_benchmarks_v1.1.0.tar.gz`, 2,928,439,444
+    bytes, 6,260 entries, SHA-256
+    `6fe0e0b99aefd81591a41156387684e0e5d3de82bf949e3395f0d8c655ce6d2f`. Backups, `.bak`,
+    `.tmp` and scratch directories are excluded. Before publishing: check that Zenodo's
+    checksum of the uploaded file matches.
+
 7. Optional but useful: have one outside person run dftfig on their own molecules (JCIM
    scores impact); rerun the ethanol and pyrrole clusters with the current automatic
    continuation (hours of compute; it does not change optimizer settings, so they may
