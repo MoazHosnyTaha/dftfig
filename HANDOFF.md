@@ -95,12 +95,13 @@ Steps 1 to 6 are done (Phase A, code and release; Phase B, archive and Zenodo):
   to draft and published again.
   - **Code, v1.1.0: 10.5281/zenodo.25299534** (concept DOI, all versions:
     10.5281/zenodo.24472276).
-  - **Benchmark archive: 10.5281/zenodo.25299409** (reserved; draft, not yet published).
+  - **Benchmark archive: 10.5281/zenodo.25299409** (published 2026-12-17, CC BY 4.0;
+    concept DOI 10.5281/zenodo.25299408). https://zenodo.org/records/25299409
     File `~/Desktop/DFTFIG_Paper/zenodo/dftfig_benchmarks_v1.1.0.tar.gz`, 2,928,439,444
     bytes, 6,260 entries, SHA-256
     `6fe0e0b99aefd81591a41156387684e0e5d3de82bf949e3395f0d8c655ce6d2f`. Backups, `.bak`,
-    `.tmp` and scratch directories are excluded. Before publishing: check that Zenodo's
-    checksum of the uploaded file matches.
+    `.tmp` and scratch directories are excluded. Zenodo's MD5 of the
+    uploaded file, `54752a48563e03cb2f955a66c2f2197f`, matches the local file.
 
 7. Optional but useful: have one outside person run dftfig on their own molecules (JCIM
    scores impact); rerun the ethanol and pyrrole clusters with the current automatic
