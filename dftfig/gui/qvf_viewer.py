@@ -53,15 +53,38 @@ _CORNER_OFFSETS = np.array(
     dtype=np.float32,
 )
 
-# Element covalent & vdW radii (Angstrom) and CPK RGB colors
+# Element covalent (Cordero et al. 2008) & vdW radii (Angstrom) and CPK RGB colors
 _COV_RADII = {
     "H": 0.31, "HE": 0.28, "LI": 1.28, "BE": 0.96, "B": 0.84, "C": 0.76, "N": 0.71, "O": 0.66,
     "F": 0.57, "NE": 0.58, "NA": 1.66, "MG": 1.41, "AL": 1.21, "SI": 1.11, "P": 1.07, "S": 1.05,
-    "CL": 1.02, "AR": 1.06, "K": 2.03, "CA": 1.76, "BR": 1.20, "I": 1.39, "FE": 1.32, "ZN": 1.22,
+    "CL": 1.02, "AR": 1.06, "K": 2.03, "CA": 1.76,
+    # 3d transition metals
+    "SC": 1.70, "TI": 1.60, "V": 1.53, "CR": 1.39, "MN": 1.39,
+    "FE": 1.32, "CO": 1.26, "NI": 1.24, "CU": 1.32, "ZN": 1.22,
+    # 4p & 5s
+    "GA": 1.22, "GE": 1.20, "AS": 1.19, "SE": 1.20, "BR": 1.20, "KR": 1.16,
+    "RB": 2.20, "SR": 1.95,
+    # 4d transition metals
+    "Y": 1.90, "ZR": 1.75, "NB": 1.64, "MO": 1.54, "TC": 1.47,
+    "RU": 1.46, "RH": 1.42, "PD": 1.39, "AG": 1.45, "CD": 1.44,
+    # 5p & 6s
+    "IN": 1.42, "SN": 1.39, "SB": 1.39, "TE": 1.38, "I": 1.39, "XE": 1.40,
+    "CS": 2.44, "BA": 2.15, "LA": 2.07,
+    # 5d transition metals & 6p
+    "HF": 1.75, "TA": 1.70, "W": 1.62, "RE": 1.51, "OS": 1.44,
+    "IR": 1.41, "PT": 1.36, "AU": 1.36, "HG": 1.32,
+    "TL": 1.45, "PB": 1.46, "BI": 1.48,
 }
 _VDW_RADII = {
     "H": 1.10, "C": 1.70, "N": 1.55, "O": 1.52, "F": 1.47, "P": 1.80, "S": 1.80,
-    "CL": 1.75, "BR": 1.85, "I": 1.98, "SI": 2.10, "B": 1.92, "FE": 2.00, "ZN": 1.39,
+    "CL": 1.75, "BR": 1.85, "I": 1.98, "SI": 2.10, "B": 1.92, "SE": 1.90, "TE": 2.06,
+    "SN": 2.17, "PB": 2.02, "BI": 2.07,
+    "SC": 2.11, "TI": 2.00, "V": 2.00, "CR": 2.00, "MN": 2.00,
+    "FE": 2.00, "CO": 2.00, "NI": 1.63, "CU": 1.40, "ZN": 1.39,
+    "Y": 2.19, "ZR": 2.00, "NB": 2.00, "MO": 2.00, "TC": 2.00,
+    "RU": 2.05, "RH": 2.00, "PD": 1.63, "AG": 1.72, "CD": 1.58,
+    "LA": 2.40, "HF": 2.12, "TA": 2.17, "W": 2.10, "RE": 2.05,
+    "OS": 2.00, "IR": 2.00, "PT": 1.75, "AU": 1.66, "HG": 1.55,
 }
 _CPK_COLORS = {
     "H": (232, 236, 242),
@@ -76,8 +99,44 @@ _CPK_COLORS = {
     "P": (249, 115, 22),
     "B": (244, 114, 182),
     "SI": (209, 165, 120),
+    "SE": (255, 161, 0),
+    "TE": (212, 122, 0),
+    "SN": (102, 128, 128),
+    "PB": (87, 89, 97),
+    "BI": (158, 79, 181),
+    # 3d transition metals
+    "SC": (230, 230, 230),
+    "TI": (191, 194, 199),
+    "V": (166, 166, 171),
+    "CR": (138, 153, 199),
+    "MN": (156, 122, 199),
     "FE": (217, 119, 6),
+    "CO": (240, 144, 160),
+    "NI": (80, 208, 80),
+    "CU": (200, 128, 51),
     "ZN": (124, 136, 168),
+    # 4d transition metals
+    "Y": (148, 255, 255),
+    "ZR": (148, 224, 224),
+    "NB": (115, 194, 201),
+    "MO": (84, 181, 181),
+    "TC": (59, 158, 158),
+    "RU": (36, 143, 143),
+    "RH": (10, 125, 140),
+    "PD": (0, 105, 133),
+    "AG": (192, 192, 192),
+    "CD": (255, 217, 143),
+    # 5d transition metals (+ La)
+    "LA": (112, 212, 255),
+    "HF": (77, 194, 255),
+    "TA": (77, 166, 255),
+    "W": (33, 148, 214),
+    "RE": (38, 125, 171),
+    "OS": (38, 102, 150),
+    "IR": (23, 84, 135),
+    "PT": (208, 208, 224),
+    "AU": (255, 209, 35),
+    "HG": (184, 184, 208),
 }
 
 _PROP_LABELS = {
@@ -1241,12 +1300,14 @@ class QvfViewerWidget(QtWidgets.QWidget):
         for k, v in data.volumes.items():
             if v.kind == "volume.orbital":
                 self._surf_combo.addItem(f"Orbital: {v.label} (+/- lobes)", f"orb|{k}")
+            elif v.kind == "volume.spin":
+                self._surf_combo.addItem(f"Spin Density: {v.label} (α/β lobes)", f"spin|{k}")
             elif v.kind == "volume.density":
                 self._surf_combo.addItem(f"Surface: {v.label}", f"dens|{k}")
-        # Default to HOMO orbital or MEP if present
+        # Default to HOMO/α-SOMO orbital or MEP if present
         default_surf = next(
             (i for i in range(self._surf_combo.count())
-             if "homo" in self._surf_combo.itemText(i).lower()),
+             if any(tok in self._surf_combo.itemText(i).lower() for tok in ("homo", "somo"))),
             -1,
         )
         if default_surf < 0 and self._surf_combo.count() > 1:
@@ -1270,14 +1331,25 @@ class QvfViewerWidget(QtWidgets.QWidget):
 
         # Provenance summary
         prov = data.provenance
-        lvl = f"{prov.get('functional', '?')}/{prov.get('basis', '?')}"
-        solv = f"{prov.get('solvation_model', '')} {prov.get('solvent', '')}".strip()
+        func_p, basis_p = str(prov.get("functional", "?")), str(prov.get("basis", "?"))
+        lvl = func_p if ("3c" in func_p.lower() and basis_p == func_p) else f"{func_p}/{basis_p}"
+        solv_model = str(prov.get("solvation_model") or "").strip()
+        solv_name = str(prov.get("solvent") or "").strip()
+        if solv_name == "gas" and not solv_model:
+            solv_clause = " in the gas phase"
+        elif solv_model or solv_name:
+            solv_clause = f" in {f'{solv_model} {solv_name}'.strip()}"
+        else:
+            solv_clause = ""
         lines = [
             f"Calculation: {data.calculation}",
-            f"Level: {lvl}" + (f" in {solv}" if solv else ""),
+            f"Level: {lvl}{solv_clause}",
         ]
-        if prov.get("scf_energy_eh") is not None:
-            lines.append(f"SCF Energy: {prov['scf_energy_eh']:.6f} Eh")
+        scf_e = prov.get("scf_energy_eh")
+        if scf_e is None and isinstance(prov.get("scf_energy"), dict):
+            scf_e = prov["scf_energy"].get("value")
+        if scf_e is not None:
+            lines.append(f"SCF Energy: {float(scf_e):.6f} Eh")
         if data.dipole_debye is not None:
             lines.append(f"Dipole: {data.dipole_debye:.3f} D")
         lines.append("Sections: " + ", ".join(data.section_names))
@@ -1313,6 +1385,8 @@ class QvfViewerWidget(QtWidgets.QWidget):
         spec = str(self._surf_combo.currentData() or "none")
         if spec.startswith(("mep|", "dens|")):
             target = 6   # 0.006 a.u. smooth electron-density envelope
+        elif spec.startswith("spin|"):
+            target = 4   # 0.004 a.u. standard spin-density envelope
         elif spec.startswith("orb|"):
             target = 30  # 0.030 a.u. standard frontier-orbital lobe
         else:
@@ -1344,15 +1418,17 @@ class QvfViewerWidget(QtWidgets.QWidget):
         meshes: list[SurfaceMesh] = []
         parts = spec.split("|")
         kind = parts[0]
-        if kind == "orb":
+        if kind in ("orb", "spin"):
             grid = self._data.volumes.get(parts[1])
             if grid is not None:
-                m_pos = extract_isosurface(grid, iso, (56, 189, 248), opacity=opacity, smoothness=smoothness)
+                pos_col = (239, 68, 68) if kind == "spin" else (56, 189, 248)
+                neg_col = (59, 130, 246) if kind == "spin" else (248, 113, 113)
+                m_pos = extract_isosurface(grid, iso, pos_col, opacity=opacity, smoothness=smoothness)
                 neg_grid = VolumeGrid(
                     grid.section_id, grid.kind, grid.label,
                     grid.origin_ang, grid.voxel_vecs_ang, -grid.data,
                 )
-                m_neg = extract_isosurface(neg_grid, iso, (248, 113, 113), opacity=opacity, smoothness=smoothness)
+                m_neg = extract_isosurface(neg_grid, iso, neg_col, opacity=opacity, smoothness=smoothness)
                 for m in (m_pos, m_neg):
                     if m is not None:
                         meshes.append(m)

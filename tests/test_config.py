@@ -339,6 +339,100 @@ def test_estimate_counts_the_jobs_a_run_will_submit(make_cfg):
     assert est["total_orca_jobs"] == 16
 
 
+def test_estimate_accounts_for_microsolv_relaxed_fukui_open_shell_and_xtb(make_cfg, tmp_path):
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    # 1. Explicit microsolvation (SOLVATOR + optional xTB preopt + cluster DFT opt + cluster NMR)
+    #    skips gas phase and open-shell species; TMS ref still counts when nmr.enabled is True.
+    cfg_ms = make_cfg(**{
+        "molecules.definitions": {"A": "c1ccccc1", "RAD": "[O][O]"},
+        "solvation.solvents": ["water", "gas"],
+        "nmr.enabled": True,
+        "nmr.explicit_solvent": 4,
+        "nmr.cluster_xtb_preopt": True,
+    })
+    est_ms = C.estimate(cfg_ms)
+    # 2 mols (1 closed, 1 open) x 2 solvents:
+    # opt=4, sp=4, fukui=2*(2+1)*2=12 (RAD has _alt), nmr=(1+2)*2=6, microsolv=1 closed x 1 ALPB x 4=4
+    assert est_ms["opt_freq_jobs"] == 4
+    assert est_ms["property_jobs"] == 4
+    assert est_ms["fukui_jobs"] == 12
+    assert est_ms["nmr_jobs"] == 6
+    assert est_ms["nmr_microsolv_jobs"] == 4
+    assert est_ms["total_orca_jobs"] == 4 + 4 + 12 + 6 + 4
+
+    cfg_ms["nmr"]["cluster_xtb_preopt"] = False
+    est_ms_noxtb = C.estimate(cfg_ms)
+    assert est_ms_noxtb["nmr_microsolv_jobs"] == 3
+
+    # All open-shell batch with NMR enabled: TMS ref still runs (2 * nsolv), microsolv is 0.
+    cfg_all_open = make_cfg(**{
+        "molecules.definitions": {"O2": "O=O"},
+        "molecules.multiplicities": {"O2": 3},
+        "solvation.solvents": ["dmso"],
+        "nmr.enabled": True,
+        "nmr.explicit_solvent": 4,
+    })
+    est_ao = C.estimate(cfg_all_open)
+    assert est_ao["fukui_jobs"] == 4
+    assert est_ao["nmr_jobs"] == 2
+    assert "nmr_microsolv_jobs" not in est_ao
+
+    # 2. fukui.geometry = relaxed: 6 jobs/mol/solv closed-shell, 12 jobs/mol/solv open-shell.
+    cfg_rel = make_cfg(**{
+        "molecules.definitions": {"A": "c1ccccc1"},
+        "solvation.solvents": ["water"],
+        "fukui.geometry": "relaxed",
+    })
+    est_rel = C.estimate(cfg_rel)
+    assert est_rel["fukui_jobs"] == 6
+    assert est_rel["total_orca_jobs"] == 1 + 1 + 6
+
+    cfg_rel_open = make_cfg(**{
+        "molecules.definitions": {"O2": "[O][O]"},
+        "solvation.solvents": ["gas"],
+        "solvation.model": "none",
+        "fukui.geometry": "relaxed",
+    })
+    assert C.estimate(cfg_rel_open)["fukui_jobs"] == 12
+
+    # 3. conformers.xtb_preopt = True counts 1 job per molecule, including pre-existing 3D SDFs.
+    sdf_dir = tmp_path / "sdfs"
+    sdf_dir.mkdir()
+    mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+    AllChem.EmbedMolecule(mol, randomSeed=42)
+    w = Chem.SDWriter(str(sdf_dir / "ETOH.sdf"))
+    w.write(mol)
+    w.close()
+    cfg_xtb = make_cfg(**{
+        "molecules.structure_source": "sdf",
+        "molecules.sdf_dir": str(sdf_dir),
+        "solvation.solvents": ["water"],
+        "conformers.xtb_preopt": True,
+    })
+    est_xtb = C.estimate(cfg_xtb)
+    assert est_xtb["xtb_preopt_jobs"] == 1
+    assert est_xtb["total_orca_jobs"] == 1 + 1 + 1 + 2
+
+    # 4. Fallback when structure folder is missing: fixed multiplicity > 1 and multiplicities dict.
+    cfg_missing = make_cfg(**{
+        "molecules.structure_source": "sdf",
+        "molecules.sdf_dir": str(tmp_path / "does_not_exist"),
+        "molecules.only": "M1, M2",
+        "molecules.multiplicity_mode": "fixed",
+        "molecules.multiplicity": 3,
+        "solvation.solvents": ["gas"],
+        "solvation.model": "none",
+        "conformers.xtb_preopt": True,
+    })
+    est_fb = C.estimate(cfg_missing)
+    assert est_fb["molecules"] == 2
+    assert est_fb["fukui_jobs"] == 8          # 2 open-shell x 4 ion jobs
+    assert est_fb["xtb_preopt_jobs"] == 2
+    assert est_fb["total_orca_jobs"] == 2 + 2 + 2 + 8
+
+
 # ---------------------------------------------------------------------- save and reload
 def test_save_then_load_round_trips(make_cfg, tmp_path, monkeypatch):
     monkeypatch.setattr(C, "resolve_executables", lambda cfg: [])

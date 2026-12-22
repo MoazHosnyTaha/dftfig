@@ -11,11 +11,14 @@ set that is not def2), the text says so and leaves a visible TODO instead of inv
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 import pandas as pd
 
+from . import elements as _E
 from .citations import CITATIONS
-from .orca_io import stage_functional as orca_io_stage_functional
+from .orca_io import (stage_basis as orca_io_stage_basis,
+                      stage_functional as orca_io_stage_functional)
 
 FIGURE_TITLES = {
     "frontier_orbitals": "Optimized geometry, frontier orbitals and electrostatic potential",
@@ -25,7 +28,16 @@ FIGURE_TITLES = {
     "ir_spectrum": "Harmonic infrared spectra",
     "uv_spectrum": "UV-Vis absorption spectra (TDDFT vertical excitations)",
     "nmr_spectrum": "1H NMR spectra (GIAO chemical shifts)",
+    "spin_density": "Atomic spin populations of open-shell molecules",
 }
+
+_SYMBOL_TO_Z = {sym: z for z, sym in enumerate(_E.SYMBOL) if z > 0}
+_ECP_TM_4D5D = frozenset(set(range(39, 49)) | {57} | set(range(72, 81)))
+_ECP_G13_15 = frozenset({49, 50, 51, 81, 82, 83})
+_ECP_G16_18 = frozenset({52, 53, 54, 84, 85, 86})
+_ECP_SBLOCK = frozenset({37, 38, 55, 56})
+_PP_G13_15 = frozenset({31, 32, 33, 49, 50, 51, 81, 82, 83})
+_PP_G16_18 = frozenset({34, 35, 36, 52, 53, 54, 84, 85, 86})
 
 _FUNCTIONAL_REFS = {
     # Range-separated hybrids
@@ -175,6 +187,57 @@ def _is_true(val) -> bool:
     return not pd.isna(val) and bool(val)
 
 
+def _as_bool(val) -> bool:
+    if pd.isna(val):
+        return False
+    if isinstance(val, str):
+        return val.strip().lower() == "true"
+    return bool(val)
+
+
+def _in_medium(med: str) -> str:
+    return "in the gas phase" if str(med) == "gas" else f"in {med}"
+
+
+def _in_media(solvents) -> str:
+    solvs = [str(x) for x in solvents if str(x)]
+    liquids = [x for x in solvs if x != "gas"]
+    has_gas = any(x == "gas" for x in solvs)
+    if not liquids:
+        return "in the gas phase"
+    if has_gas:
+        return f"in the gas phase and in {_join(liquids)}"
+    return f"in {_join(liquids)}"
+
+
+def _ecp_atomic_numbers(data: dict, heavy_mols: list[str]) -> set[int]:
+    """Atomic numbers present across `heavy_mols` from molecules.csv or SP outputs."""
+    zs: set[int] = set()
+    mol_df = data.get("molecules")
+    wanted = set(heavy_mols)
+    if mol_df is not None and len(mol_df) and "molecule" in mol_df and "formula" in mol_df:
+        sub = mol_df[mol_df["molecule"].isin(wanted)]
+        for formula in sub["formula"].dropna():
+            for sym in re.findall(r"[A-Z][a-z]?", str(formula)):
+                if sym in _SYMBOL_TO_Z:
+                    zs.add(_SYMBOL_TO_Z[sym])
+    if zs:
+        return zs
+    work = data.get("work")
+    if work is not None:
+        from . import parsers
+        for name in heavy_mols:
+            mdir = Path(work) / name
+            if not mdir.is_dir():
+                continue
+            for sp in sorted(mdir.glob(f"*/{name}_*_sp.out")):
+                for sym in parsers.atom_symbols(sp):
+                    z = _SYMBOL_TO_Z.get(sym.capitalize())
+                    if z:
+                        zs.add(z)
+    return zs
+
+
 def _method_basis(functional: str, basis: str) -> str:
     """Composite methods ('-3c') carry their own basis set; don't print a second one."""
     return str(functional) if "3c" in str(functional) else f"{functional}/{basis}"
@@ -302,12 +365,40 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                   f"of the N, N+1 and N-1 electron species {cite('yang1986')}.")
         if desc is not None and "ecp_core_electrons" in desc and desc["ecp_core_electrons"].fillna(0).gt(0).any():
             heavy = sorted(desc.loc[desc["ecp_core_electrons"].fillna(0) > 0, "molecule"].unique())
-            s += (f" For elements beyond krypton ({_join(heavy)}) the def2 effective core potentials "
-                  f"{cite('weigend2005', 'metz2000')} replaced the core electrons; "
-                  f"elements not covered by a chosen basis set received the def2 basis of matching "
-                  f"zeta (recorded in the ORCA inputs).")
-            cite.todo.append("if a 4d/5d transition metal is present, also cite the def2-ECP "
-                             "paper for those elements (Andrae et al. 1990, citations.andrae1990)")
+            zs = _ecp_atomic_numbers(data, heavy)
+            sp_basis = orca_io_stage_basis(c, "sp")
+            sp_fam = _E.family(sp_basis)
+            if sp_fam.ecp_kind == "pp":
+                pp_refs: list[str] = []
+                if zs & _PP_G13_15:
+                    pp_refs.append("metz2000")
+                if zs & _PP_G16_18:
+                    pp_refs.append("peterson2003")
+                pp_cite = f" {cite(*pp_refs)}" if pp_refs else ""
+                s += (f" For {_join(heavy)}, core electrons were replaced by the effective core "
+                      f"potentials paired with the {sp_basis} basis set{pp_cite}.")
+                other_pp = {z for z in zs if z >= 21} - (_PP_G13_15 | _PP_G16_18)
+                if other_pp or not zs:
+                    cite.todo.append(f"cite the pseudopotential paper(s) for the heavy elements "
+                                     f"treated with {sp_basis}")
+            else:
+                ecp_refs = ["weigend2005"]
+                if zs & _ECP_TM_4D5D:
+                    ecp_refs.append("andrae1990")
+                if zs & _ECP_G13_15:
+                    ecp_refs.append("metz2000")
+                if zs & _ECP_G16_18:
+                    ecp_refs.append("peterson2003")
+                s += (f" For elements beyond krypton ({_join(heavy)}) the def2 effective core potentials "
+                      f"{cite(*ecp_refs)} replaced the core electrons; "
+                      f"elements not covered by a chosen basis set received the def2 basis of matching "
+                      f"zeta (recorded in the ORCA inputs).")
+                if zs & _ECP_SBLOCK:
+                    cite.todo.append("cite the def2-ECP paper for heavy s-block elements "
+                                     "(Rb, Sr, Cs, Ba: Leininger et al. 1996)")
+                elif not (zs & (_ECP_TM_4D5D | _ECP_G13_15 | _ECP_G16_18)):
+                    cite.todo.append("cite the element-specific def2-ECP paper for the heavy "
+                                     "elements present")
         if desc is not None and "open_shell" in desc and desc["open_shell"].fillna(False).astype(bool).any():
             osh = desc[desc["open_shell"].fillna(False).astype(bool)].drop_duplicates("molecule")
             s2 = ""
@@ -381,7 +472,7 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         paras.append(
             f"NMR isotropic shieldings were calculated with the gauge-including atomic orbital (GIAO) "
             f"method {cite('ditchfield1974', 'wolinski1990')} at {_method_basis(fn, basis)}{nmr_lvl_cite} "
-            f"on the optimized geometries in {_join(so['solvents'])} in ORCA {orca_v}. Chemical shifts are "
+            f"on the optimized geometries {_in_media(so['solvents'])} in ORCA {orca_v}. Chemical shifts are "
             f"delta = sigma(ref) - sigma, "
             f"with the reference ({nm_.get('reference_smiles', 'C[Si](C)(C)C')}) optimized and its "
             f"shielding calculated at the same level. Nuclei equivalent by connectivity were averaged "
@@ -424,8 +515,8 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         uv_lvl_cite = f" {cite(*uv_refs)}" if uv_refs else ""
         paras.append(
             f"Vertical excitation energies and oscillator strengths were calculated by time-dependent "
-            f"density functional theory at {_method_basis(fn, pr['basis_sp'])}{uv_lvl_cite} on the optimized geometries in "
-            f"{_join(so['solvents'])}, with {u.get('nroots', '')} singlet states"
+            f"density functional theory at {_method_basis(fn, pr['basis_sp'])}{uv_lvl_cite} on the optimized geometries "
+            f"{_in_media(so['solvents'])}, with {u.get('nroots', '')} singlet states"
             + (f" in the Tamm-Dancoff approximation {cite('tda1999')}" if u.get("tda", True) else "")
             + f" in ORCA {orca_v}. These are vertical transitions: they carry no vibronic structure, "
             f"and the spectrum is a sum of Gaussians placed on them.")
@@ -520,19 +611,50 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
     rows = [[str(r["molecule"])] + [_f(r[k]) for k, _ in cols] for _, r in sub.drop_duplicates("molecule").iterrows()]
     blocks.append(("table", ["Molecule"] + [h for _, h in cols], rows,
                    "Electronic descriptors from the property step"
-                   + (f" in {med}." if has_med else ".")))
+                   + (f" {_in_medium(med)}." if has_med else ".")))
 
     nme = data.get("nmr_env")
     if nme is not None and len(nme):
         nrows = []
         for (mname, _med), g in nme[nme["element"] == "H"].groupby(["molecule", "medium"], sort=False):
-            parts = [f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H" + (", exchangeable" if r.exchangeable else "") + ")"
+            parts = [f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H" + (", exchangeable" if _as_bool(r.exchangeable) else "") + ")"
                      for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
             nrows.append([mname, "; ".join(parts)])
         if nrows:
             blocks.append(("table", ["Molecule", "Computed 1H shifts, ppm (protons)"], nrows,
                            "GIAO shifts against the computed reference, one entry per proton "
                            "environment. No coupling is modelled."))
+
+    nms = data.get("nmr_env_microsolv")
+    if nms is not None and len(nms) and "element" in nms:
+        ms_rows = []
+        for (mname, med_val), g in nms[nms["element"] == "H"].groupby(["molecule", "medium"], sort=False):
+            parts = [f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H"
+                     + (", exchangeable" if _as_bool(r.exchangeable) else "") + ")"
+                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            ms_rows.append([str(mname), str(med_val), "; ".join(parts)])
+        if ms_rows:
+            blocks.append(("table", ["Molecule", "Medium", "Cluster-continuum 1H shifts, ppm (protons)"],
+                           ms_rows,
+                           "Cluster-continuum GIAO 1H shifts (explicit solvent shell + continuum) "
+                           "against the computed reference, solute atoms only. Each cluster is a "
+                           "single stochastic sample of the solvent shell."))
+
+    co = data.get("cluster_opt")
+    if co is not None and len(co):
+        crows = []
+        for _, r in co.iterrows():
+            n_atoms = "" if pd.isna(r.get("n_atoms")) else str(int(r["n_atoms"]))
+            pre = "yes" if _as_bool(r.get("xtb_preopt")) else "no"
+            cycles = "" if pd.isna(r.get("cycles")) else str(int(r["cycles"]))
+            conv = "yes" if _as_bool(r.get("converged")) else "NO"
+            state = "" if pd.isna(r.get("state")) else str(r["state"])
+            crows.append([str(r.get("molecule", "")), str(r.get("solvent", "")),
+                          n_atoms, pre, cycles, conv, state])
+        blocks.append(("table", ["Molecule", "Solvent", "Cluster atoms", "xTB pre-opt",
+                                 "Cycles", "Converged", "Status"], crows,
+                       "Microsolvation cluster optimization convergence. Only converged clusters "
+                       "enter the cluster-continuum NMR table."))
 
     uvs = data.get("uv_summary")
     if uvs is not None and len(uvs):

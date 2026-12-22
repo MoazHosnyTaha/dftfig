@@ -900,3 +900,98 @@ def test_spin_density_edge_cases_title_labels_and_cleanup(tmp_path):
     assert set(plt.get_fignums()) == before_figs
     assert "Mulliken" in seen_fig["title"] and "in the gas phase" in seen_fig["title"]
     assert seen_fig["ax0"].startswith("a  O2")
+
+
+def test_descriptors_tracks_adiabatic_ion_spin_state_switches(tmp_path):
+    from dftfig import descriptors as D
+
+    def _sp_text(energy, mult, *, unrestricted=True):
+        orb = (
+            "ORBITAL ENERGIES\nSPIN UP ORBITALS\n  0  1.0000  -0.4000  -10.8845\n"
+            "  1  0.0000   0.0500    1.3606\n"
+            "SPIN DOWN ORBITALS\n  0  1.0000  -0.4200  -11.4288\n"
+            "  1  0.0000   0.0400    1.0885\n"
+            if unrestricted
+            else "ORBITAL ENERGIES\n  0  2.0000  -0.4000  -10.8845\n  1  0.0000   0.0500    1.3606\n"
+        )
+        return (
+            " Program Version 6.1.0 -  RELEASE  -\n"
+            "CARTESIAN COORDINATES (ANGSTROEM)\n"
+            "---------------------------------\n"
+            "  N  0.0 0.0 0.0\n  O  0.0 0.0 1.15\n\n"
+            f"Multiplicity           Mult            ....    {mult}\n"
+            f"{orb}"
+            f"FINAL SINGLE POINT ENERGY      {energy:.6f}\n"
+            "Magnitude (Debye)      :      0.160\n"
+            + _DONE
+        )
+
+    # 1. Open-shell relaxed Fukui: vertical cation is singlet (1), relaxed cation switches to triplet (3);
+    #    vertical anion is triplet (3), relaxed anion switches to singlet (1).
+    work = tmp_path / "open_relaxed"
+    d = work / "NO" / "gas"
+    d.mkdir(parents=True)
+    cfg = _cfg(
+        execution__work_dir=str(work),
+        molecules__definitions={"NO": "[N]=O"},
+        solvation__model="none",
+        solvation__solvents=["gas"],
+        figures__reference_solvent="gas",
+        fukui__geometry="relaxed",
+        property__sterics=False,
+    )
+    (d / "NO_gas_sp.out").write_text(_sp_text(-129.800000, 2, unrestricted=True))
+    # Vertical cation: singlet lower (-129.45) than triplet (-129.40) -> mult 1
+    (d / "NO_gas_cat.out").write_text(_sp_text(-129.450000, 1, unrestricted=False))
+    (d / "NO_gas_cat_alt.out").write_text(_sp_text(-129.400000, 3, unrestricted=True))
+    # Adiabatic cation: triplet lower (-129.52) than singlet (-129.47) -> mult 3 (spin switch!)
+    (d / "NO_gas_cat_adiab.out").write_text(_sp_text(-129.470000, 1, unrestricted=False))
+    (d / "NO_gas_cat_adiab_alt.out").write_text(_sp_text(-129.520000, 3, unrestricted=True))
+    # Vertical anion: triplet lower (-129.85) than singlet (-129.81) -> mult 3
+    (d / "NO_gas_ani.out").write_text(_sp_text(-129.810000, 1, unrestricted=False))
+    (d / "NO_gas_ani_alt.out").write_text(_sp_text(-129.850000, 3, unrestricted=True))
+    # Adiabatic anion: singlet lower (-129.90) than triplet (-129.86) -> mult 1 (spin switch!)
+    (d / "NO_gas_ani_adiab.out").write_text(_sp_text(-129.900000, 1, unrestricted=False))
+    (d / "NO_gas_ani_adiab_alt.out").write_text(_sp_text(-129.860000, 3, unrestricted=True))
+
+    df = D.collect(cfg)
+    r = df.iloc[0]
+    assert r["cation_multiplicity"] == 1
+    assert r["adiabatic_cation_multiplicity"] == 3
+    assert r["anion_multiplicity"] == 3
+    assert r["adiabatic_anion_multiplicity"] == 1
+    assert r["IE_eV_adiabatic"] == pytest.approx((-129.52 - -129.80) * parsers.HARTREE_TO_EV)
+    assert r["EA_eV_adiabatic"] == pytest.approx((-129.80 - -129.90) * parsers.HARTREE_TO_EV)
+
+    # 2. Open-shell vertical-only run omits adiabatic multiplicity columns.
+    work_v = tmp_path / "open_vert"
+    dv = work_v / "NO" / "gas"
+    dv.mkdir(parents=True)
+    cfg_v = copy.deepcopy(cfg)
+    cfg_v["execution"]["work_dir"] = str(work_v)
+    cfg_v["fukui"]["geometry"] = "frozen"
+    (dv / "NO_gas_sp.out").write_text(_sp_text(-129.800000, 2, unrestricted=True))
+    (dv / "NO_gas_cat.out").write_text(_sp_text(-129.450000, 1, unrestricted=False))
+    (dv / "NO_gas_ani.out").write_text(_sp_text(-129.810000, 1, unrestricted=False))
+    df_v = D.collect(cfg_v)
+    assert df_v.iloc[0]["cation_multiplicity"] == 1
+    assert "adiabatic_cation_multiplicity" not in df_v.columns
+    assert "adiabatic_anion_multiplicity" not in df_v.columns
+
+    # 3. Closed-shell relaxed run omits all ion multiplicity columns.
+    work_c = tmp_path / "closed_relaxed"
+    dc = work_c / "N2" / "gas"
+    dc.mkdir(parents=True)
+    cfg_c = copy.deepcopy(cfg)
+    cfg_c["execution"]["work_dir"] = str(work_c)
+    cfg_c["molecules"]["definitions"] = {"N2": "N#N"}
+    (dc / "N2_gas_sp.out").write_text(_sp_text(-109.500000, 1, unrestricted=False))
+    (dc / "N2_gas_cat.out").write_text(_sp_text(-109.000000, 2, unrestricted=True))
+    (dc / "N2_gas_ani.out").write_text(_sp_text(-109.400000, 2, unrestricted=True))
+    (dc / "N2_gas_cat_adiab.out").write_text(_sp_text(-109.050000, 2, unrestricted=True))
+    (dc / "N2_gas_ani_adiab.out").write_text(_sp_text(-109.420000, 2, unrestricted=True))
+    df_c = D.collect(cfg_c)
+    assert "IE_eV_adiabatic" in df_c.columns
+    for col in ("cation_multiplicity", "anion_multiplicity",
+                "adiabatic_cation_multiplicity", "adiabatic_anion_multiplicity"):
+        assert col not in df_c.columns

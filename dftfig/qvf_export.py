@@ -84,8 +84,17 @@ def export_one(cfg: dict, name: str, solvent: str, out: Path) -> dict:
         raise
 
 
+def _geometry_level(cfg: dict) -> str:
+    """Clean optimization level string without redundant '-none' or composite basis."""
+    th = cfg["theory"]
+    fn = str(th["functional"])
+    disp = str(th.get("dispersion") or "none")
+    if disp.lower() not in ("none", "") and not orca_io.carries_dispersion(fn):
+        fn = f"{fn}-{disp}"
+    return fn if "3c" in fn.lower() else f"{fn}/{th['basis_opt']}"
+
+
 def _fill(w, cfg, name, solvent, out, work, d, sp, syms, xyz, atoms) -> dict:
-    th, pr = cfg["theory"], cfg["property"]
     w.add_structure(atoms)
     included = ["structure"]
     bonds = _bonds(work, name, len(atoms))
@@ -118,14 +127,40 @@ def _fill(w, cfg, name, solvent, out, work, d, sp, syms, xyz, atoms) -> dict:
             w.add_atom_properties(**kw)
             included.append("atom_properties")
 
+    charge = None
+    mult = parsers.multiplicity(sp)
+    try:
+        import pandas as pd
+        mol = pd.read_csv(work / "molecules.csv")
+        row = mol[mol["molecule"] == name]
+        if len(row):
+            if "charge" in row and pd.notna(row["charge"].iloc[0]):
+                charge = int(row["charge"].iloc[0])
+            if mult is None and "multiplicity" in row and pd.notna(row["multiplicity"].iloc[0]):
+                mult = int(row["multiplicity"].iloc[0])
+    except Exception:                                # pragma: no cover - descriptive only
+        pass
+    if charge is None:
+        charge = parsers.total_charge(sp)
+
+    open_shell = parsers.is_unrestricted(sp) or (mult is not None and mult != 1)
+    homo_label = "α-SOMO" if open_shell else "HOMO"
+    lumo_label = "α-LUMO" if open_shell else "LUMO"
+
     for fname, adder, label in (("eldens.cube", w.add_density, "Electron density"),
-                                ("homo.cube", w.add_orbital, "HOMO"),
-                                ("lumo.cube", w.add_orbital, "LUMO")):
+                                ("homo.cube", w.add_orbital, homo_label),
+                                ("lumo.cube", w.add_orbital, lumo_label)):
         p = d / fname
         if p.exists():
             c = cubes.read_cube(p)
             adder(c.data, list(c.origin), [list(a) for a in c.axes], label=label)
             included.append(label)
+    p = d / "spindens.cube"
+    if p.exists():
+        c = cubes.read_cube(p)
+        w.add_volume("volume.spin", c.data, list(c.origin), [list(a) for a in c.axes],
+                     label="Spin density")
+        included.append("Spin density")
     p = d / "esp.cube"
     if p.exists():
         c = cubes.read_cube(p)
@@ -133,21 +168,19 @@ def _fill(w, cfg, name, solvent, out, work, d, sp, syms, xyz, atoms) -> dict:
                      label="Electrostatic potential")
         included.append("Electrostatic potential")
 
-    charge = None
-    try:
-        import pandas as pd
-        mol = pd.read_csv(work / "molecules.csv")
-        row = mol[mol["molecule"] == name]
-        charge = int(row["charge"].iloc[0]) if len(row) and "charge" in row else None
-    except Exception:                                # pragma: no cover - descriptive only
-        pass
-    prov = {"method": "dft", "functional": orca_io.stage_functional(cfg, "sp"), "basis": pr["basis_sp"],
+    prov = {"method": "dft", "functional": orca_io.stage_functional(cfg, "sp"),
+            "basis": orca_io.stage_basis(cfg, "sp"),
             "software": [{"name": "dftfig", "version": __version__},
                          {"name": "ORCA", "version": parsers.program_version(sp)}],
-            "solvent": solvent, "solvation_model": cfg["solvation"]["model"],
-            "geometry_level": f'{th["functional"]}-{th["dispersion"]}/{th["basis_opt"]}'}
+            "solvent": solvent,
+            "geometry_level": _geometry_level(cfg)}
+    solv_model = str(cfg["solvation"].get("model") or "none")
+    if solvent != "gas" and solv_model.lower() != "none":
+        prov["solvation_model"] = solv_model
     if charge is not None:
         prov["charge"] = charge
+    if mult is not None:
+        prov["multiplicity"] = mult
     from . import provenance
     man = provenance.load(cfg)
     if man and man.get("config_sha"):

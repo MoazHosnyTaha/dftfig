@@ -209,13 +209,17 @@ def collect(cfg: dict) -> pd.DataFrame:
 
             # --- adiabatic IE/EA (fukui.geometry = relaxed) ---------------------------
             if e_n is not None:
-                for stg, col, sign in (("cat_adiab", "IE_eV_adiabatic", +1),
-                                       ("ani_adiab", "EA_eV_adiabatic", -1)):
+                for stg, tag, col, sign in (("cat_adiab", "cation", "IE_eV_adiabatic", +1),
+                                            ("ani_adiab", "anion", "EA_eV_adiabatic", -1)):
                     f_ = ion_file(d, name, solvent, stg)
                     if f_.exists() and parsers.terminated_normally(f_):
                         e_ion = parsers.final_energy(f_)
                         if e_ion is not None:
                             row[col] = sign * (e_ion - e_n) * HARTREE_TO_EV
+                        if row.get("open_shell"):
+                            m_ion = parsers.multiplicity(f_)
+                            if m_ion is not None:
+                                row[f"adiabatic_{tag}_multiplicity"] = m_ion
 
             notes = list(extra_notes)
             if hl and hl.get("e_lumo_eV", -1) > 0:

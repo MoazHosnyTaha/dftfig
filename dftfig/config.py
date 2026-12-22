@@ -525,39 +525,115 @@ def advisories(cfg: dict) -> list[str]:
     return out
 
 
+def _estimate_batch_profile(cfg: dict) -> tuple[int, int, int]:
+    """Return ``(nmol, n_open, n_xtb)`` for cost estimation without failing on unloaded inputs."""
+    from . import geom
+    from . import molecules as _M
+
+    xtb_forced = bool(cfg.get("conformers", {}).get("xtb_preopt"))
+    try:
+        specs = _M.load_molecules(cfg)
+    except Exception:
+        specs = None
+
+    if specs is not None:
+        nmol = len(specs)
+        n_open = sum(1 for s in specs.values() if s.open_shell)
+        n_xtb = (nmol if xtb_forced
+                 else sum(1 for s in specs.values() if geom.needs_xtb_preopt(cfg, s)))
+        return nmol, n_open, n_xtb
+
+    nmol = _M.count(cfg)
+    n_open = 0
+    if (cfg["molecules"].get("multiplicity_mode") == "fixed"
+            and int(cfg["molecules"].get("multiplicity", 1)) > 1):
+        n_open = nmol
+    else:
+        overrides = cfg["molecules"].get("multiplicities") or {}
+        wanted = set(_M.selected_names(cfg))
+        for name, val in overrides.items():
+            if wanted and name not in wanted:
+                continue
+            try:
+                if int(str(val).strip()) > 1:
+                    n_open += 1
+            except (TypeError, ValueError):
+                continue
+        n_open = min(n_open, nmol)
+    n_xtb = nmol if xtb_forced else 0
+    return nmol, n_open, n_xtb
+
+
 def estimate(cfg: dict) -> dict:
     """Rough job accounting so the cost of a settings choice is visible before launching."""
-    from . import molecules as _M
-    nmol = _M.count(cfg)
-    nsolv = len(cfg["solvation"]["solvents"])
+    from . import microsolv
+
+    nmol, n_open, xtb_preopt = _estimate_batch_profile(cfg)
+    n_closed = max(nmol - n_open, 0)
+    solvents = cfg["solvation"]["solvents"]
+    nsolv = len(solvents)
+
     opt = nmol * nsolv
     sp = nmol * nsolv if cfg["property"]["enabled"] else 0
-    fuk = 2 * nmol * nsolv if cfg["fukui"]["enabled"] else 0
+
+    fuk = 0
+    if cfg["fukui"]["enabled"]:
+        # Closed-shell neutrals run 2 ion SPs (cat, ani); open-shell neutrals also run _alt (M+1).
+        vert_ions = 2 * (nmol + n_open) * nsolv
+        # fukui.geometry = relaxed adds one relaxation opt + one adiabatic SP per ion state.
+        fuk = vert_ions * 3 if cfg["fukui"].get("geometry") == "relaxed" else vert_ions
+
     uv = nmol * nsolv if cfg.get("uvvis", {}).get("enabled") else 0
-    nmr_jobs = (nmol + 1) * nsolv + nsolv if cfg.get("nmr", {}).get("enabled") else 0
+
+    nmr_cfg = cfg.get("nmr") or {}
+    nmr_enabled = bool(nmr_cfg.get("enabled"))
+    # nmr.stage() always runs TMS_ref (opt + nmr per solvent) and skips open-shell molecules.
+    nmr_jobs = (n_closed + 2) * nsolv if nmr_enabled else 0
+    nmr_microsolv_jobs = 0
+    if nmr_enabled and int(nmr_cfg.get("explicit_solvent") or 0) > 0:
+        n_alpb = sum(1 for s in solvents if s != "gas" and s in microsolv.ALPB_NAME)
+        per_cluster = 4 if nmr_cfg.get("cluster_xtb_preopt", True) else 3
+        nmr_microsolv_jobs = n_closed * n_alpb * per_cluster
+
     ens_jobs = 0
     if cfg.get("ensemble", {}).get("enabled"):
         max_dft = int(cfg["ensemble"].get("max_dft", 5))
         ens_jobs = nmol + nmol * max_dft * (2 if cfg["property"]["enabled"] else 1)
+
     n_orb = {"homo_lumo": 2, "homo_lumo_pm1": 4, "homo_lumo_pm2": 6}.get(cfg["cubes"]["orbitals"], 2)
     g = cfg["cubes"]["grid_points"]
-    cubes_mb = (n_orb + 1) * nmol * nsolv * (g ** 3) * 13 / 1e6 if cfg["cubes"]["enabled"] else 0
+    esp_extra = 1 if cfg["cubes"]["esp"] else 0
+    if cfg["cubes"]["enabled"]:
+        # Open-shell runs write alpha-SOMO, alpha-LUMO, eldens, and spindens (4 cubes) + optional ESP.
+        cubes_per_closed = n_orb + 1 + esp_extra
+        cubes_per_open = 4 + esp_extra
+        cube_files = (n_closed * cubes_per_closed + n_open * cubes_per_open) * nsolv
+        cubes_mb = (n_closed * (n_orb + 1) + n_open * 4) * nsolv * (g ** 3) * 13 / 1e6
+    else:
+        cube_files = 0
+        cubes_mb = 0
+
     out = {
         "molecules": nmol,
         "solvents": nsolv,
         "opt_freq_jobs": opt,
         "property_jobs": sp,
         "fukui_jobs": fuk,
-        "total_orca_jobs": opt + sp + fuk + uv + nmr_jobs + ens_jobs,
-        "cube_files": (n_orb + 1 + (1 if cfg["cubes"]["esp"] else 0)) * nmol * nsolv if cfg["cubes"]["enabled"] else 0,
+        "total_orca_jobs": (xtb_preopt + opt + sp + fuk + uv
+                            + nmr_jobs + nmr_microsolv_jobs + ens_jobs),
+        "cube_files": cube_files,
         "cube_disk_mb": round(cubes_mb, 1),
         "peak_ram_gb": round(cfg["execution"]["maxcore_mb"] * cfg["execution"]["nprocs"]
                              * cfg["execution"]["max_parallel_jobs"] / 1024, 1),
     }
+    if xtb_preopt:
+        out["xtb_preopt_jobs"] = xtb_preopt
     if uv:
         out["uvvis_jobs"] = uv
     if nmr_jobs:
         out["nmr_jobs"] = nmr_jobs
+    if nmr_microsolv_jobs:
+        out["nmr_microsolv_jobs"] = nmr_microsolv_jobs
     if ens_jobs:
         out["ensemble_jobs_max"] = ens_jobs
     return out

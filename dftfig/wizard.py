@@ -28,6 +28,41 @@ TAG_MARK = {
     P.TAG_FAST: ("cheap", "warn"),
 }
 
+_KV_SPEC: dict[str, dict] = {
+    "molecules.definitions": {
+        "noun": "molecule set",
+        "plural": False,
+        "format": "NAME=SMILES",
+        "short_format": "NAME=SMILES",
+        "int_value": False,
+        "min_int": None,
+    },
+    "molecules.charges": {
+        "noun": "charge overrides",
+        "plural": True,
+        "format": "NAME=CHARGE (integer, e.g. Acetate=-1)",
+        "short_format": "NAME=CHARGE",
+        "int_value": True,
+        "min_int": None,
+    },
+    "molecules.multiplicities": {
+        "noun": "multiplicity overrides",
+        "plural": True,
+        "format": "NAME=MULTIPLICITY (integer >= 1, e.g. O2=3)",
+        "short_format": "NAME=MULTIPLICITY",
+        "int_value": True,
+        "min_int": 1,
+    },
+    "figures.labels": {
+        "noun": "display labels",
+        "plural": True,
+        "format": "NAME=LABEL",
+        "short_format": "NAME=LABEL",
+        "int_value": False,
+        "min_int": None,
+    },
+}
+
 
 def _marks(tags) -> tuple:
     """Markers shown beside choices (`suggested`, `cheap`)."""
@@ -354,23 +389,45 @@ def _ask(p: P.Param, current):
                 console.print(f"  [bad]maximum is {p.maximum}[/bad]"); continue
             return v
     if p.kind == "kvlist":
+        spec = _KV_SPEC.get(p.key, {
+            "noun": "entries", "plural": True, "format": "KEY=VALUE",
+            "short_format": "KEY=VALUE", "int_value": False, "min_int": None,
+        })
         console.print("  [muted]current entries:[/muted]")
-        for k, v in current.items():
-            # escape(): a SMILES like [nH] or [NH+] is valid rich markup and would
-            # otherwise be silently swallowed from the display.
-            console.print(f"    [value]{escape(str(k))}[/value] = {escape(str(v))}")
-        if not M.confirm("replace this molecule set?", default=False):
+        if current:
+            for k, v in current.items():
+                # escape(): a SMILES like [nH] or [NH+] is valid rich markup and would
+                # otherwise be silently swallowed from the display.
+                console.print(f"    [value]{escape(str(k))}[/value] = {escape(str(v))}")
+        else:
+            console.print("    [muted](empty)[/muted]")
+        det = "these" if spec["plural"] else "this"
+        if not M.confirm(f"replace {det} {spec['noun']}?", default=False):
             return current
         out = {}
-        console.print("  [muted]enter NAME=SMILES one per line; blank line to finish[/muted]")
+        console.print(f"  [muted]enter {spec['format']} one per line; blank line to finish[/muted]")
         while True:
             raw = Prompt.ask("    entry", default="", console=console)
             if not raw.strip():
                 break
             if "=" not in raw:
-                console.print("    [bad]expected NAME=SMILES[/bad]"); continue
-            name, smi = raw.split("=", 1)
-            out[name.strip()] = smi.strip()
+                console.print(f"    [bad]expected {spec['short_format']}[/bad]"); continue
+            name, val_s = raw.split("=", 1)
+            name, val_s = name.strip(), val_s.strip()
+            if not name:
+                console.print("    [bad]name before '=' cannot be empty[/bad]"); continue
+            if spec["int_value"]:
+                try:
+                    val = int(val_s)
+                except ValueError:
+                    console.print(f"    [bad]expected an integer after '=', got {escape(val_s)}[/bad]")
+                    continue
+                if spec["min_int"] is not None and val < spec["min_int"]:
+                    console.print(f"    [bad]minimum value is {spec['min_int']}[/bad]")
+                    continue
+                out[name] = val
+            else:
+                out[name] = val_s
         return out or current
     # str / path
     if p.kind == "str" and _choices(p):
@@ -397,13 +454,18 @@ def _summary(cfg: dict) -> None:
     t.add_column(style=PALETTE["muted"]); t.add_column(style=PALETTE["value"])
     t.add_row("molecules", str(est["molecules"]))
     t.add_row("media", str(est["solvents"]))
+    if est.get("xtb_preopt_jobs"):
+        t.add_row("xTB pre-opt jobs", str(est["xtb_preopt_jobs"]))
     t.add_row("OPT+FREQ jobs", str(est["opt_freq_jobs"]))
     t.add_row("property single points", str(est["property_jobs"]))
-    t.add_row("Fukui single points", str(est["fukui_jobs"]))
+    fuk_lbl = "Fukui ion jobs" if cfg["fukui"].get("geometry") == "relaxed" else "Fukui single points"
+    t.add_row(fuk_lbl, str(est["fukui_jobs"]))
     if est.get("uvvis_jobs"):
         t.add_row("UV-Vis TDDFT jobs", str(est["uvvis_jobs"]))
     if est.get("nmr_jobs"):
         t.add_row("GIAO NMR jobs (incl. ref)", str(est["nmr_jobs"]))
+    if est.get("nmr_microsolv_jobs"):
+        t.add_row("NMR microsolvation jobs", str(est["nmr_microsolv_jobs"]))
     if est.get("ensemble_jobs_max"):
         t.add_row("ensemble jobs (max)", str(est["ensemble_jobs_max"]))
     t.add_row("total ORCA jobs", f"[brand]{est['total_orca_jobs']}[/brand]")

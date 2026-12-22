@@ -211,6 +211,7 @@ dft run opt sp                 # run selected stages non-interactively
 | `nmr_spectrum` | 1H NMR spectra from GIAO shifts against computed TMS (`nmr.enabled`, off by default); also writes `nmr_spectra.csv` |
 | `uv_spectrum` | UV-Vis spectra from the TDDFT excitations of `uvvis.enabled` (off by default); also writes `uv_spectra.csv` |
 | `ir_spectrum` | harmonic IR spectra from the frequency job already run (off by default; add it to `figures.which`); also writes `ir_peaks.csv` and `ir_spectra.csv` |
+| `spin_density` | Löwdin (or Mulliken fallback) atomic spin populations (α − β) mapped on open-shell structures with ⟨S²⟩ annotations (off by default; add it to `figures.which`) |
 
 Plus two descriptor tables and a manifest:
 
@@ -325,7 +326,7 @@ reached minima after one automatic restart. Two deliberate transition-state inpu
 are minima. Over all five suites, 93 frequency-checked optimizations (91 from ordinary structures, 5 of them first
 at saddle points, plus the 2 transition-state inputs) all ended at minima.
 
-**Approved-drug showcase.** 8 drugs, 52 ORCA jobs, about 6 h of wall time on the laptop, all seven figure types
+**Approved-drug showcase.** 8 drugs, 52 ORCA jobs, about 6 h of wall time on the laptop, all seven closed-shell figure types
 and the report produced without manual steps.
 
 **Structure-only properties (12 drugs with measured values).** Built-in SMARTS pKa: MAE 0.67 on 11/12 centres

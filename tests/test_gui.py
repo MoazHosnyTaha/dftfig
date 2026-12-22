@@ -761,3 +761,116 @@ def test_param_editor_int_kvlist_coercion_headers_and_config_sha_parity():
     d_card._kv_table.item(0, 1).setText("CCO")
     assert editor.config()["molecules"]["definitions"] == {"ETOH": "CCO"}
     assert isinstance(d_card._kv_table, QtWidgets.QTableWidget)
+
+
+def test_qvf_viewer_transition_metal_bonds_and_open_shell_spin_density(tmp_path):
+    _qapp()
+    import json
+    import zipfile
+
+    import numpy as np
+    from PySide6 import QtCore
+
+    from dftfig.gui.qvf_viewer import (
+        _COV_RADII,
+        _CPK_COLORS,
+        QvfViewerWidget,
+        _infer_bonds,
+    )
+
+    # Standard 3d/4d/5d transition metals are covered in covalent radii & CPK colors.
+    for el in ("TI", "V", "CR", "MN", "FE", "CO", "NI", "CU", "ZN",
+               "MO", "RU", "RH", "PD", "AG", "W", "IR", "PT", "AU"):
+        assert el in _COV_RADII and el in _CPK_COLORS
+
+    # Cisplatin Pt(NH3)2Cl2 without explicit bonds: Pt-Cl (2.32 A) and Pt-N (2.05 A) must bond.
+    pt_syms = ["Pt", "Cl", "Cl", "N", "N"]
+    pt_pos = np.array([
+        [0.0, 0.0, 0.0],
+        [2.32, 0.0, 0.0],
+        [0.0, 2.32, 0.0],
+        [-2.05, 0.0, 0.0],
+        [0.0, -2.05, 0.0],
+    ], dtype=np.float64)
+    pt_pairs = {(i, j) for i, j, _ in _infer_bonds(pt_syms, pt_pos)}
+    assert {(0, 1), (0, 2), (0, 3), (0, 4)} <= pt_pairs
+
+    # CuCl2 (2.15 A) and Pd(PH3)2 (2.30 A) infer metal-ligand bonds cleanly.
+    cu_pairs = {(i, j) for i, j, _ in _infer_bonds(["Cu", "Cl", "Cl"], np.array([
+        [0.0, 0.0, 0.0], [2.15, 0.0, 0.0], [-2.15, 0.0, 0.0],
+    ]))}
+    assert cu_pairs == {(0, 1), (0, 2)}
+    pd_pairs = {(i, j) for i, j, _ in _infer_bonds(["Pd", "P", "P"], np.array([
+        [0.0, 0.0, 0.0], [2.30, 0.0, 0.0], [-2.30, 0.0, 0.0],
+    ]))}
+    assert pd_pairs == {(0, 1), (0, 2)}
+
+    # Open-shell gas-phase archive with volume.spin, alpha-SOMO, and QVF-canonical scf_energy dict.
+    nx, ny, nz = 10, 10, 10
+    xs = np.linspace(-2.5, 2.5, nx, dtype=np.float32)
+    xx, yy, zz = np.meshgrid(xs, xs, xs, indexing="ij")
+    somo = (zz * np.exp(-0.5 * (xx ** 2 + yy ** 2 + zz ** 2))).astype("<f4")
+    spin = (0.05 * xx * np.exp(-0.4 * (xx ** 2 + yy ** 2 + zz ** 2))).astype("<f4")
+    grid_meta = json.dumps({
+        "origin": [-2.5, -2.5, -2.5],
+        "voxel_vectors": [[5.0 / (nx - 1), 0.0, 0.0],
+                          [0.0, 5.0 / (ny - 1), 0.0],
+                          [0.0, 0.0, 5.0 / (nz - 1)]],
+        "shape": [nx, ny, nz],
+    }).encode("utf-8")
+    st = json.dumps({
+        "atoms": [
+            {"symbol": "Cu", "position": [0.0, 0.0, 0.0], "atomic_number": 29},
+            {"symbol": "Cl", "position": [2.15, 0.0, 0.0], "atomic_number": 17},
+            {"symbol": "Cl", "position": [-2.15, 0.0, 0.0], "atomic_number": 17},
+        ],
+        "pbc": [False, False, False],
+    }).encode("utf-8")
+    manifest = {
+        "qvf_version": 1,
+        "byte_order": "little",
+        "source": {"program": "dftfig", "version": "1.2.0", "calculation": "CuCl2_gas"},
+        "provenance": {
+            "functional": "wB97X-D4",
+            "basis": "def2-TZVP",
+            "solvent": "gas",
+            "multiplicity": 2,
+            "scf_energy": {"value": -2560.123456, "units": "hartree"},
+        },
+        "sections": [
+            {"id": "structure", "kind": "structure",
+             "members": {"structure": {"path": "structure/structure.json", "format": "json"}}},
+            {"id": "orb", "kind": "volume.orbital", "label": "α-SOMO", "members": {
+                "grid": {"path": "volumes/orb_grid.json", "format": "json"},
+                "data": {"path": "volumes/orb.dat", "format": "binary", "dtype": "float32", "shape": [nx, ny, nz]},
+            }},
+            {"id": "spin", "kind": "volume.spin", "label": "Spin density", "members": {
+                "grid": {"path": "volumes/spin_grid.json", "format": "json"},
+                "data": {"path": "volumes/spin.dat", "format": "binary", "dtype": "float32", "shape": [nx, ny, nz]},
+            }},
+        ],
+    }
+    qvf_path = tmp_path / "CuCl2_gas.qvf"
+    with zipfile.ZipFile(qvf_path, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest).encode("utf-8"))
+        zf.writestr("structure/structure.json", st)
+        zf.writestr("volumes/orb_grid.json", grid_meta)
+        zf.writestr("volumes/orb.dat", somo.tobytes())
+        zf.writestr("volumes/spin_grid.json", grid_meta)
+        zf.writestr("volumes/spin.dat", spin.tobytes())
+
+    viewer = QvfViewerWidget(theme_name="dark")
+    assert viewer.load_archive(qvf_path) is True
+    assert len(viewer._data.bonds) == 2
+    assert "α-SOMO" in viewer._surf_combo.currentText()
+    assert "in the gas phase" in viewer._info_box.text()
+    assert "SCF Energy: -2560.123456 Eh" in viewer._info_box.text()
+
+    spin_idx = viewer._surf_combo.findText("Spin Density", QtCore.Qt.MatchFlag.MatchContains)
+    assert spin_idx >= 0
+    viewer._surf_combo.setCurrentIndex(spin_idx)
+    assert viewer._iso_slider.value() == 4
+    assert len(viewer.canvas._meshes) == 2
+    pix = viewer.canvas.grab()
+    assert not pix.isNull()
+    viewer.stop_animation()

@@ -259,3 +259,127 @@ def test_a_run_in_gas_and_water_names_the_model_for_water_only(run):
     _, _, text = _text(cfg)
     assert "in the gas phase and in water with" in text
     assert "using the SMD implicit solvent model in water" in text
+
+
+def test_microsolvation_tables_and_spin_density_title_in_report(run):
+    import re
+    from PIL import Image
+
+    cfg, work = run
+    man = json.loads((work / "manifest.json").read_text())
+    man["config"]["nmr"]["explicit_solvent"] = 4
+    (work / "manifest.json").write_text(json.dumps(man))
+
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "water", "environment": "H1", "element": "H", "n_atoms": 3,
+         "exchangeable": False, "shift_ppm": 3.31, "atoms_0based": "1 2 3", "source": "single optimized structure"},
+    ]).to_csv(work / "nmr_environments.csv", index=False)
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "water", "environment": "H1", "element": "H", "n_atoms": 3,
+         "exchangeable": False, "shift_ppm": 3.45, "atoms_0based": "1 2 3", "source": "cluster-continuum"},
+        {"molecule": "CAFF", "medium": "water", "environment": "H2", "element": "H", "n_atoms": 1,
+         "exchangeable": True, "shift_ppm": 9.12, "atoms_0based": "4", "source": "cluster-continuum"},
+    ]).to_csv(work / "nmr_environments_microsolv.csv", index=False)
+    pd.DataFrame([
+        {"molecule": "CAFF", "solvent": "water", "n_atoms": 36, "xtb_preopt": True,
+         "cycles": 18, "converged": True, "state": "converged"},
+        {"molecule": "FLUO", "solvent": "water", "n_atoms": 42, "xtb_preopt": True,
+         "cycles": 100, "converged": False, "state": "not converged (step limit)"},
+    ]).to_csv(work / "cluster_opt_microsolv.csv", index=False)
+    Image.new("RGB", (80, 60), "white").save(work / "figures" / "spin_density.png")
+
+    blocks, _, _ = _text(cfg)
+    ms_tbl = next(b for b in blocks if b[0] == "table" and "Cluster-continuum 1H shifts" in b[1][-1])
+    assert ms_tbl[2][0] == ["CAFF", "water", "9.12 (1H, exchangeable); 3.45 (3H)"]
+
+    co_tbl = next(b for b in blocks if b[0] == "table" and b[1] == [
+        "Molecule", "Solvent", "Cluster atoms", "xTB pre-opt", "Cycles", "Converged", "Status",
+    ])
+    assert co_tbl[2][0] == ["CAFF", "water", "36", "yes", "18", "yes", "converged"]
+    assert co_tbl[2][1] == ["FLUO", "water", "42", "yes", "100", "NO", "not converged (step limit)"]
+
+    spin_img = next(b for b in blocks if b[0] == "image" and b[1].endswith("spin_density.png"))
+    assert "Atomic spin populations of open-shell molecules." in spin_img[2]
+    assert "spin density." not in spin_img[2]
+
+    md = report.to_markdown(blocks)
+    assert not re.search(r"\b(nan|None)\b", md)
+
+
+def test_gas_phase_wording_in_nmr_uvvis_and_descriptors_caption(run):
+    cfg, work = run
+    _ran_with(work, "none", ["gas"])
+    cfg["solvation"]["model"] = "none"
+    cfg["solvation"]["solvents"] = ["gas"]
+    cfg["figures"]["reference_solvent"] = "gas"
+
+    desc = pd.read_csv(work / "descriptors.csv")
+    desc["medium"] = "gas"
+    desc.to_csv(work / "descriptors.csv", index=False)
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "gas", "environment": "H1", "element": "H", "n_atoms": 3,
+         "exchangeable": False, "shift_ppm": 3.31, "atoms_0based": "1 2 3", "source": "single optimized structure"},
+    ]).to_csv(work / "nmr_environments.csv", index=False)
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "gas", "n_states": 20, "lowest_nm": 280.0,
+         "lowest_fosc": 0.02, "first_bright_nm": 280.0, "first_bright_fosc": 0.02,
+         "strongest_nm": 260.0, "strongest_fosc": 0.25, "last_state_nm": 170.0},
+    ]).to_csv(work / "uvvis_summary.csv", index=False)
+
+    blocks, _, text = _text(cfg)
+    assert "optimized geometries in the gas phase in ORCA" in text
+    assert "optimized geometries in the gas phase, with 20 singlet states" in text
+    desc_tbl = next(b for b in blocks if b[0] == "table" and "Electronic descriptors" in b[3])
+    assert desc_tbl[3].endswith("in the gas phase.")
+    assert "in gas" not in report.to_markdown(blocks)
+
+
+def test_ecp_citations_match_element_groups_and_pp_bases(run):
+    cfg, work = run
+
+    def _run_case(mol_name, formula, core, basis_sp):
+        man = json.loads((work / "manifest.json").read_text())
+        man["config"]["property"]["basis_sp"] = basis_sp
+        (work / "manifest.json").write_text(json.dumps(man))
+        pd.DataFrame([
+            dict(molecule=mol_name, medium="water", e_homo_eV=-7.5, e_lumo_eV=-1.0, gap_eV=6.5,
+                 IE_eV_koopmans=7.5, dipole_D=2.1, **{"lowest_freq_cm-1": 80.0},
+                 is_minimum=True, saddle_restarts=0, orca_keywords_opt=KW, orca_version="6.1.0",
+                 ecp_core_electrons=core, warnings=""),
+        ]).to_csv(work / "descriptors.csv", index=False)
+        pd.DataFrame([{"molecule": mol_name, "formula": formula, "charge": 0}]).to_csv(
+            work / "molecules.csv", index=False)
+        return _text(cfg)
+
+    # 1. def2 + Iodine (group 17): Peterson 2003, not Metz 2000, no TODO.
+    _, cite_i, text_i = _run_case("IODO", "C7H7IO", 28, "def2-TZVP")
+    assert "def2 effective core potentials" in text_i
+    assert "weigend2005" in cite_i.order and "peterson2003" in cite_i.order
+    assert "metz2000" not in cite_i.order and not cite_i.todo
+
+    # 2. def2 + Lead (group 14): Metz 2000, no TODO.
+    _, cite_pb, _ = _run_case("PBME", "C4H12Pb", 60, "def2-TZVP")
+    assert "weigend2005" in cite_pb.order and "metz2000" in cite_pb.order
+    assert "peterson2003" not in cite_pb.order and not cite_pb.todo
+
+    # 3. def2 + Platinum (5d TM): auto-cites Andrae 1990, no TODO.
+    _, cite_pt, _ = _run_case("CISPT", "Cl2H6N2Pt", 60, "def2-TZVP")
+    assert "weigend2005" in cite_pt.order and "andrae1990" in cite_pt.order
+    assert "metz2000" not in cite_pt.order and not cite_pt.todo
+
+    # 4. cc-pVTZ-PP + Bromine (row-4 group 17): accurate PP wording, Peterson 2003, no def2 mention.
+    _, cite_br_pp, text_br_pp = _run_case("MEBR", "CH3Br", 10, "cc-pVTZ-PP")
+    assert "def2 effective core potentials" not in text_br_pp
+    assert "effective core potentials paired with the cc-pVTZ-PP basis set" in text_br_pp
+    assert "peterson2003" in cite_br_pp.order and "metz2000" not in cite_br_pp.order
+    assert not cite_br_pp.todo
+
+    # 5. cc-pVTZ-PP + Gallium (row-4 group 13): Metz 2000, no def2 mention.
+    _, cite_ga_pp, text_ga_pp = _run_case("MEGA", "CH5Ga", 10, "cc-pVTZ-PP")
+    assert "def2 effective core potentials" not in text_ga_pp
+    assert "metz2000" in cite_ga_pp.order and not cite_ga_pp.todo
+
+    # 6. cc-pVTZ-PP + Platinum (TM outside groups 13-18): no def2 mention, targeted PP TODO.
+    _, cite_pt_pp, text_pt_pp = _run_case("PTPP", "Cl2H6N2Pt", 60, "cc-pVTZ-PP")
+    assert "def2 effective core potentials" not in text_pt_pp
+    assert any("cc-pVTZ-PP" in t for t in cite_pt_pp.todo)

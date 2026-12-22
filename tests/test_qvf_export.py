@@ -120,3 +120,79 @@ def test_missing_writer_gives_the_install_command(run, monkeypatch, capsys):
         return real(name, *a, **k)
     monkeypatch.setattr(builtins, "__import__", fake)
     assert qvf_export.run(cfg) == 2
+
+
+def test_open_shell_gas_phase_and_composite_geometry_level_export(make_cfg, tmp_path):
+    import subprocess
+    import sys
+
+    out_uks = """ Program Version 6.1.0 -  RELEASE  -
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  O      0.000000    0.000000    0.117300
+  H      0.000000    0.757200   -0.469200
+  H      0.000000   -0.757200   -0.469200
+
+Total Charge           Charge          ....    1
+Multiplicity           Mult            ....    2
+ORBITAL ENERGIES
+SPIN UP ORBITALS
+  NO   OCC          E(Eh)            E(eV)
+   0   1.0000    -0.500000       -13.6057
+   1   0.0000     0.100000         2.7211
+SPIN DOWN ORBITALS
+  NO   OCC          E(Eh)            E(eV)
+   0   0.0000     0.120000         3.2654
+FINAL SINGLE POINT ENERGY       -75.901234567890
+Magnitude (Debye)      :      2.110
+                             ****ORCA TERMINATED NORMALLY****
+"""
+    cfg = make_cfg(**{
+        "theory.functional": "r2SCAN-3c",
+        "theory.dispersion": "none",
+        "theory.basis_opt": "def2-SVP",
+        "property.functional_sp": "wB97X-D4",
+        "property.basis_sp": "def2-TZVP",
+        "solvation.model": "SMD",
+        "solvation.solvents": ["gas"],
+        "figures.reference_solvent": "gas",
+    })
+    work = tmp_path / "runs"
+    d = work / "RAD" / "gas"
+    d.mkdir(parents=True)
+    cfg["execution"]["work_dir"] = str(work)
+    (d / "RAD_gas_sp.out").write_text(out_uks)
+    _cube(d / "eldens.cube")
+    _cube(d / "homo.cube", orbital=True)
+    _cube(d / "lumo.cube", orbital=True)
+    _cube(d / "spindens.cube")
+
+    out = tmp_path / "RAD_gas.qvf"
+    got = qvf_export.export_one(cfg, "RAD", "gas", out)
+    assert "α-SOMO" in got["sections"] and "α-LUMO" in got["sections"]
+    assert "Spin density" in got["sections"]
+    assert "HOMO" not in got["sections"] and "LUMO" not in got["sections"]
+
+    with zipfile.ZipFile(out) as z:
+        man = json.loads(z.read("manifest.json"))
+    prov = man["provenance"]
+    assert prov["solvent"] == "gas" and "solvation_model" not in prov
+    assert prov["geometry_level"] == "r2SCAN-3c"
+    assert prov["charge"] == 1 and prov["multiplicity"] == 2
+    spin_secs = [s for s in man["sections"] if s["kind"] == "volume.spin"]
+    assert len(spin_secs) == 1 and spin_secs[0]["label"] == "Spin density"
+
+    r = subprocess.run([sys.executable, "-m", "qvf", "validate", str(out)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0 and "all: OK" in r.stdout, r.stdout + r.stderr
+
+    # Verify geometry_level formatting across functional/dispersion combinations.
+    assert qvf_export._geometry_level(make_cfg(**{
+        "theory.functional": "wB97X-D4", "theory.dispersion": "none", "theory.basis_opt": "def2-SVP",
+    })) == "wB97X-D4/def2-SVP"
+    assert qvf_export._geometry_level(make_cfg(**{
+        "theory.functional": "B3LYP", "theory.dispersion": "D3BJ", "theory.basis_opt": "def2-SVP",
+    })) == "B3LYP-D3BJ/def2-SVP"
+    assert qvf_export._geometry_level(make_cfg(**{
+        "theory.functional": "PBE0", "theory.dispersion": "none", "theory.basis_opt": "def2-TZVP",
+    })) == "PBE0/def2-TZVP"

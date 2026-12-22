@@ -119,6 +119,8 @@ CITATIONS = {
         'Andrae D, Häußermann U, Dolg M, Stoll H, Preuß H (1990) Energy-adjusted ab initio pseudopotentials for the second and third row transition elements. Theoretica Chimica Acta 77:123-141. https://doi.org/10.1007/BF01114537'),
     'metz2000': (
         'Metz B, Stoll H, Dolg M (2000) Small-core multiconfiguration-Dirac–Hartree–Fock-adjusted pseudopotentials for post-d main group elements: Application to PbH and PbO. The Journal of Chemical Physics 113:2563-2569. https://doi.org/10.1063/1.1305880'),
+    'peterson2003': (
+        'Peterson KA, Figgen D, Goll E, Stoll H, Dolg M (2003) Systematically convergent basis sets with relativistic pseudopotentials. II. Small-core pseudopotentials and correlation consistent basis sets for the post-d group 16–18 elements. The Journal of Chemical Physics 119:11113-11123. https://doi.org/10.1063/1.1622924'),
     'rdkit': (
         'RDKit: open-source cheminformatics. https://www.rdkit.org'),
     'pymol': (
