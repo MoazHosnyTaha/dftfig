@@ -24,7 +24,7 @@ that nobody records, and that nobody can reproduce afterwards.
 - **Structures in, figures out.** SDF, MOL, MOL2, PDB, XYZ, SMILES or CSV. Charge and multiplicity come from the
   formal charges, so cations, anions, zwitterions and neutrals run in one batch and one solvent loop.
 - **Desktop-first, CLI when you need it.** `dft` opens the PySide6 Desktop Studio (guided settings with explanations
-  and cost estimates for all 135 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
+  and cost estimates for all 136 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
   MEP surfaces, Fukui colouring and normal modes). On a cluster or over SSH the same workflow runs headless.
 - **Ten stages, one command.** Optimization + frequencies, property single point, N±1 single points, cubes and
   electrostatic potential, optional TDDFT UV-Vis, GIAO ¹H NMR, GOAT conformer ensembles with Boltzmann weighting,
@@ -311,7 +311,7 @@ Reference IEs from the NIST WebBook, dipoles from CCCBDB.
 | r2SCAN-3c // ωB97X-D4/def2-TZVP | 0.20 | 0.26 | 0.072 | 172 |
 | B3LYP-D3(BJ)/def2-SVP // def2-TZVP | 0.18 | 2.38 | 0.096 | 167 |
 | **ωB97X-D4/def2-SVP // def2-TZVP (default)** | **0.18** | **0.23** | **0.084** | 214 |
-| ωB97X-D4/def2-SVP // 6-311++G(d,p) | 0.22 | 0.28 | 0.120 | 284 |
+| ωB97X-D4/def2-SVP // 6-311++G(d,p) | 0.21 | 0.28 | 0.120 | 284 |
 
 ΔSCF IEs are equally good for all four levels. Only the range-separated hybrid also makes the HOMO eigenvalue a
 usable IE (B3LYP's Koopmans error is 2.4 eV). n = 6 is a sanity check, not a functional benchmark.
@@ -346,14 +346,14 @@ and were continued by hand; dftfig now continues such runs automatically. Result
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 135 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 136 parameters |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending
 
 Figures are plugins. Drop a `.py` file into `./dft_figures` declaring `NAME`, `TITLE`,
 `REQUIRES` and `build(ctx)`, and it appears in `figures.which` — no install, no edit to
-dftfig. The seven built-ins are the reference implementations;
+dftfig. The eight built-ins are the reference implementations;
 [examples/fukui_bars](examples/fukui_bars/) is a complete one in 59 lines.
 
 ## Known limits
