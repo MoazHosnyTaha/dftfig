@@ -157,7 +157,8 @@ def sub_config(cfg: dict, root: Path) -> dict:
     import copy
     c = copy.deepcopy(cfg)
     c["molecules"].update({"structure_source": "sdf", "sdf_dir": str(root / "structures"),
-                           "sdf_pattern": "*.sdf", "limit": 0, "only": ""})
+                           "sdf_pattern": "*.sdf", "limit": 0, "only": "",
+                           "protonation_ph": None})
     c["execution"]["work_dir"] = str(root / "runs")
     c["execution"]["resume"] = True
     c["fukui"]["enabled"] = False

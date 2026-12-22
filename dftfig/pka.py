@@ -328,3 +328,105 @@ def logd_from_logp(logp: float, ph: float, acidic, basic, permanent_charge: int 
     floored = f < _MIN_NEUTRAL_FRACTION
     f = max(f, _MIN_NEUTRAL_FRACTION)
     return float(logp + np.log10(f)), floored
+
+
+def _preferred_basic_atom(mol: Chem.Mol, idx: int, rule: str) -> int:
+    """For delocalized guanidine/biguanide/amidine bases, prefer protonating an imine (=N) atom."""
+    if rule not in ("biguanide", "guanidine", "amidine"):
+        return idx
+    atom = mol.GetAtomWithIdx(idx)
+    if atom.GetSymbol() == "N" and any(b.GetBondType() == Chem.BondType.DOUBLE for b in atom.GetBonds()):
+        return idx
+    # Search adjacent carbon(s) for a double-bonded nitrogen (=NH / =NR) in the same motif.
+    for nb in atom.GetNeighbors():
+        if nb.GetSymbol() != "C":
+            continue
+        for b in nb.GetBonds():
+            if b.GetBondType() == Chem.BondType.DOUBLE:
+                other = b.GetOtherAtom(nb)
+                if other.GetSymbol() == "N" and not other.IsInRing() and other.GetFormalCharge() == 0:
+                    return other.GetIdx()
+    return idx
+
+
+def protonate_at_ph(mol: Chem.Mol, ph: float) -> dict:
+    """Generate the dominant protonation microspecies at ``ph`` using the built-in SMARTS rules.
+
+    Starts from the neutralized heavy-atom graph (preserving permanent charges such as
+    quaternary ammonium and preserving stereochemistry), then deprotonates acidic sites
+    with ``pKa < ph`` and protonates basic sites with ``pKa > ph``.
+    """
+    orig_heavy = _prepare(mol)
+    orig_smi = Chem.MolToSmiles(orig_heavy, isomericSmiles=True)
+    orig_q = Chem.GetFormalCharge(orig_heavy)
+
+    base = _neutral(mol)
+    sites = predict_sites(base)
+    if not sites:
+        return {
+            "mol": Chem.Mol(orig_heavy),
+            "smiles": orig_smi,
+            "charge": orig_q,
+            "changed": False,
+            "engine": "smarts",
+            "sites_applied": [],
+        }
+
+    rw = Chem.RWMol(base)
+    applied: list[str] = []
+    touched: set[int] = set()
+    for s in sites:
+        idx = int(s["atom"])
+        kind = s["kind"]
+        pka_val = float(s["pKa"])
+        rule = str(s["rule"])
+        if kind == "acid" and ph > pka_val:
+            if idx in touched:
+                continue
+            atom = rw.GetAtomWithIdx(idx)
+            nh = atom.GetTotalNumHs()
+            if nh >= 1:
+                atom.SetFormalCharge(atom.GetFormalCharge() - 1)
+                atom.SetNumExplicitHs(nh - 1)
+                atom.SetNoImplicit(True)
+                touched.add(idx)
+                applied.append(f"-H+ ({rule}, pKa {pka_val:.1f})")
+        elif kind == "base" and ph < pka_val:
+            idx = _preferred_basic_atom(base, idx, rule)
+            if idx in touched:
+                continue
+            atom = rw.GetAtomWithIdx(idx)
+            nh = atom.GetTotalNumHs()
+            atom.SetFormalCharge(atom.GetFormalCharge() + 1)
+            atom.SetNumExplicitHs(nh + 1)
+            atom.SetNoImplicit(True)
+            touched.add(idx)
+            applied.append(f"+H+ ({rule}, pKa {pka_val:.1f})")
+
+    try:
+        prot = rw.GetMol()
+        Chem.SanitizeMol(prot)
+        new_smi = Chem.MolToSmiles(prot, isomericSmiles=True)
+        clean = Chem.MolFromSmiles(new_smi)
+        if clean is None:
+            raise ValueError("canonical SMILES failed to round-trip")
+        new_q = Chem.GetFormalCharge(clean)
+    except Exception:
+        return {
+            "mol": Chem.Mol(orig_heavy),
+            "smiles": orig_smi,
+            "charge": orig_q,
+            "changed": False,
+            "engine": "smarts",
+            "sites_applied": [],
+        }
+
+    changed = (new_smi != orig_smi) or (new_q != orig_q)
+    return {
+        "mol": clean if changed else Chem.Mol(orig_heavy),
+        "smiles": new_smi if changed else orig_smi,
+        "charge": new_q if changed else orig_q,
+        "changed": changed,
+        "engine": "smarts",
+        "sites_applied": applied if changed else [],
+    }

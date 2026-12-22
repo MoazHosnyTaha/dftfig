@@ -101,8 +101,13 @@ TRACKED_SUFFIXES = (".inp", ".out", ".xyz", ".cube", ".csv", ".pml", ".pdb",
 HASH_NEUTRAL_AT_DEFAULT = {
     "molecules.charges": {},
     "molecules.multiplicities": {},
+    "molecules.protonation_ph": None,
     "theory.stability_check": False,
     "conformers.xtb_preopt": False,
+    "nmr.cluster_max_restarts": 2,
+    "figures.nmr_13c_fwhm_ppm": 0.5,
+    "figures.nmr_13c_range_ppm": "-5,220",
+    "figures.pka_source": "predict",
 }
 
 
@@ -272,12 +277,22 @@ def library_versions(cfg: dict) -> dict:
         ("rdkit", "rdkit"), ("numpy", "numpy"), ("scipy", "scipy"), ("pandas", "pandas"),
         ("matplotlib", "matplotlib"), ("morfeus", "morfeus-ml"))}
     libs["pymol"] = pymol_version(str(cfg.get("render", {}).get("pymol_path") or ""))
-    if cfg.get("figures", {}).get("pka_source") == "pkasso":
+    pka_src = str(cfg.get("figures", {}).get("pka_source", "predict"))
+    ph_set = cfg.get("molecules", {}).get("protonation_ph") is not None
+    if pka_src == "pkasso":
         from . import pka_pkasso
         v = pka_pkasso.versions()
         libs["pkasso"] = v.pkasso
         libs["unipkainfer"] = v.unipkainfer
-        libs["pkasso_model"] = str(cfg["figures"].get("pka_model", "unipka"))
+        libs["pkasso_model"] = str(cfg.get("figures", {}).get("pka_model", "unipka"))
+    elif ph_set and pka_src not in ("builtin", "built-in", "smarts"):
+        from . import pka_pkasso
+        if pka_pkasso.executable() is not None:
+            v = pka_pkasso.versions()
+            if v.pkasso:
+                libs["pkasso"] = v.pkasso
+                libs["unipkainfer"] = v.unipkainfer
+                libs["pkasso_model"] = str(cfg.get("figures", {}).get("pka_model", "unipka"))
     return libs
 
 

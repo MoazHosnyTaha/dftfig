@@ -155,17 +155,31 @@ class ParamCard(QtWidgets.QFrame):
             lo = float(p.minimum) if p.minimum is not None else -1e9
             hi = float(p.maximum) if p.maximum is not None else 1e9
             self._dspin.setRange(lo, hi)
-            default_f = float(p.default if p.default is not None else 0.0)
+            default_f = float(p.default if p.default is not None else (7.4 if p.key == "molecules.protonation_ph" else 0.0))
             if abs(default_f) > 0 and abs(default_f) < 0.01:
                 self._dspin.setDecimals(5)
                 self._dspin.setSingleStep(0.0005)
+            elif p.key == "molecules.protonation_ph":
+                self._dspin.setDecimals(2)
+                self._dspin.setSingleStep(0.1)
             else:
                 self._dspin.setDecimals(3)
                 self._dspin.setSingleStep(0.1)
             if p.unit:
                 self._dspin.setSuffix(f" {p.unit}")
+            self._dspin.setValue(default_f)
             self._dspin.valueChanged.connect(self._on_dspin_changed)
-            lay.addWidget(self._dspin)
+            if p.nullable:
+                row = QtWidgets.QHBoxLayout()
+                row.setSpacing(8)
+                self._null_chk = QtWidgets.QCheckBox("Enabled")
+                self._null_chk.toggled.connect(self._on_nullable_float_toggled)
+                row.addWidget(self._null_chk)
+                row.addWidget(self._dspin, 1)
+                lay.addLayout(row)
+            else:
+                self._null_chk = None
+                lay.addWidget(self._dspin)
             self.set_value(value)
 
         elif p.kind == "path":
@@ -270,7 +284,15 @@ class ParamCard(QtWidgets.QFrame):
             elif k == "int":
                 self._spin.setValue(int(value or 0))
             elif k == "float":
-                self._dspin.setValue(float(value if value is not None else 0.0))
+                if self.param.nullable and self._null_chk is not None:
+                    enabled = value is not None
+                    self._null_chk.setChecked(enabled)
+                    self._null_chk.setText("Enabled (on)" if enabled else "Disabled (off)")
+                    self._dspin.setEnabled(enabled)
+                    if enabled:
+                        self._dspin.setValue(float(value))
+                else:
+                    self._dspin.setValue(float(value if value is not None else 0.0))
             elif k == "str" and self._choice_list:
                 sval = "" if value is None else str(value)
                 idx = self._combo.findData(sval)
@@ -345,7 +367,15 @@ class ParamCard(QtWidgets.QFrame):
 
     def _on_dspin_changed(self, val: float) -> None:
         if not self._updating:
+            if self.param.nullable and self._null_chk is not None and not self._null_chk.isChecked():
+                return
             self.valueChanged.emit(self.param.key, float(val))
+
+    def _on_nullable_float_toggled(self, on: bool) -> None:
+        self._null_chk.setText("Enabled (on)" if on else "Disabled (off)")
+        self._dspin.setEnabled(bool(on))
+        if not self._updating:
+            self.valueChanged.emit(self.param.key, float(self._dspin.value()) if on else None)
 
     def _on_str_changed(self) -> None:
         if not self._updating:

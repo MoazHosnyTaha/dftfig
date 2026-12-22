@@ -326,6 +326,130 @@ def predict(mol: Chem.Mol, *, model: str = "unipka", gpu: bool = False,
     }
 
 
+def _parse_single_outputs(sdf_path: Path, txt_path: Path) -> dict:
+    """Extract the dominant microstate from ``pkasso single`` SDF/TXT outputs."""
+    best: dict | None = None
+    if sdf_path.exists() and sdf_path.stat().st_size > 0:
+        suppl = Chem.SDMolSupplier(str(sdf_path), removeHs=True, sanitize=True)
+        for m in suppl:
+            if m is None:
+                continue
+            smi = m.GetProp("SMILES").strip() if m.HasProp("SMILES") else Chem.MolToSmiles(m, isomericSmiles=True)
+            try:
+                prob = float(m.GetProp("Probability")) if m.HasProp("Probability") else 1.0
+            except ValueError:
+                prob = 1.0
+            try:
+                q = int(m.GetProp("net_charge")) if m.HasProp("net_charge") else Chem.GetFormalCharge(m)
+            except ValueError:
+                q = Chem.GetFormalCharge(m)
+            cand = {"smiles": smi, "charge": q, "probability": prob}
+            if best is None or cand["probability"] > best["probability"]:
+                best = cand
+    if best is None and txt_path.exists() and txt_path.stat().st_size > 0:
+        import re
+        txt = txt_path.read_text(encoding="utf-8", errors="replace")
+        m_smi = re.search(r"SMILES\s*[:=]\s*(\S+)", txt)
+        m_prob = re.search(r"Probability\s*[:=]\s*([0-9.eE+-]+)", txt)
+        m_q = re.search(r"Net\s+charge\s*[:=]\s*([+-]?\d+)", txt, flags=re.IGNORECASE)
+        if m_smi:
+            smi = m_smi.group(1).strip()
+            mol = Chem.MolFromSmiles(smi)
+            q = int(m_q.group(1)) if m_q else (Chem.GetFormalCharge(mol) if mol is not None else 0)
+            prob = float(m_prob.group(1)) if m_prob else 1.0
+            best = {"smiles": smi, "charge": q, "probability": prob}
+    if best is None:
+        raise PkassoError("pkasso single produced no readable microstate")
+    # Canonicalize SMILES through RDKit so downstream comparisons are consistent.
+    parsed = Chem.MolFromSmiles(best["smiles"])
+    if parsed is None:
+        raise PkassoError(f"pkasso single returned unreadable SMILES {best['smiles']!r}")
+    best["smiles"] = Chem.MolToSmiles(parsed, isomericSmiles=True)
+    best["charge"] = Chem.GetFormalCharge(parsed)
+    return best
+
+
+def run_single(smiles: str, ph: float, model: str, *, gpu: bool = False, nthreads: int = 0,
+               model_dir: str | None = None, show_progress: bool = False) -> dict:
+    """One ``pkasso single`` call at ``ph``; returns {'smiles', 'charge', 'probability'}."""
+    exe = executable()
+    if exe is None:
+        raise PkassoError(status(model)[1])
+    with tempfile.TemporaryDirectory() as tmp:
+        sdf_out = Path(tmp) / "microstates.sdf"
+        txt_out = Path(tmp) / "microstates.txt"
+        cmd = [
+            exe, "single", "--smiles", smiles, "--ph", f"{float(ph):.3f}",
+            "--model", model, "--sdf-out", str(sdf_out), "--txt-out", str(txt_out),
+            "--nthreads", str(nthreads), "--gpu" if gpu else "--no-gpu",
+        ]
+        if model_dir:
+            cmd += ["--unipka-model-folder", str(model_dir)]
+        try:
+            returncode, err = _run_streaming(cmd, tmp, show_progress)
+        except subprocess.TimeoutExpired as exc:
+            raise PkassoError(f"pkasso single timed out after {SCAN_TIMEOUT_S} s for {smiles}") from exc
+        if returncode != 0:
+            tail = err.strip().splitlines()[-3:]
+            raise PkassoError(f"pkasso single failed for {smiles}: " + " | ".join(tail))
+        return _parse_single_outputs(sdf_out, txt_out)
+
+
+def _single_cache_key(smiles: str, ph: float, model: str, v: Versions) -> str:
+    raw = f"single|{model}|{float(ph):.3f}|{smiles}|{v.pkasso}|{v.unipkainfer}"
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+def protonate(mol: Chem.Mol, ph: float, *, model: str = "unipka", gpu: bool = False,
+              nthreads: int = 0, cache_path: Path | None = None,
+              model_dir: str | None = None) -> dict:
+    """Dominant microstate of ``mol`` at ``ph`` via ``pkasso single``, cached on disk."""
+    if model not in MODELS:
+        raise PkassoError(f"unknown pKasso model {model!r}; choose one of {', '.join(MODELS)}")
+    orig_heavy = heavy_atom_mol(mol)
+    smiles = Chem.MolToSmiles(orig_heavy, isomericSmiles=True)
+    orig_q = Chem.GetFormalCharge(orig_heavy)
+    v = versions()
+    key = _single_cache_key(smiles, ph, model, v)
+    cache: dict = {}
+    if cache_path is not None and Path(cache_path).exists():
+        try:
+            cache = json.loads(Path(cache_path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cache = {}
+    if key in cache:
+        entry = cache[key]
+        dom_smi = str(entry["smiles"])
+        dom_q = int(entry["charge"])
+        prob = float(entry.get("probability", 1.0))
+    else:
+        res = run_single(smiles, ph, model, gpu=gpu, nthreads=nthreads, model_dir=model_dir,
+                         show_progress=not checkpoint_cached(model, model_dir))
+        dom_smi, dom_q, prob = res["smiles"], int(res["charge"]), float(res["probability"])
+        if cache_path is not None:
+            cache[key] = {
+                "input_smiles": smiles, "ph": float(ph), "model": model,
+                "versions": v.label(model), "smiles": dom_smi, "charge": dom_q,
+                "probability": prob,
+            }
+            Path(cache_path).parent.mkdir(parents=True, exist_ok=True)
+            Path(cache_path).write_text(json.dumps(cache, indent=1), encoding="utf-8")
+
+    dom_mol = Chem.MolFromSmiles(dom_smi)
+    if dom_mol is None:
+        raise PkassoError(f"cached microstate SMILES could not be parsed: {dom_smi!r}")
+    changed = (dom_smi != smiles) or (dom_q != orig_q)
+    return {
+        "mol": dom_mol if changed else Chem.Mol(orig_heavy),
+        "smiles": dom_smi if changed else smiles,
+        "charge": dom_q if changed else orig_q,
+        "probability": prob,
+        "changed": changed,
+        "engine": f"pkasso:{model}",
+        "versions": v.label(model),
+    }
+
+
 # ------------------------------------------------------------------------------ installer
 TORCH_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 

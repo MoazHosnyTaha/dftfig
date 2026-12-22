@@ -1,7 +1,7 @@
 # Writing a figure
 
-dftfig's four built-in figures are a medicinal-chemistry story: frontier orbitals, pKa,
-lipophilicity surfaces, CNS MPO. Your field almost certainly wants different panels. This
+dftfig's eight built-in figures cover frontier orbitals, speciation, lipophilicity surfaces,
+CNS MPO and metabolism, IR/UV-Vis/NMR spectra, and open-shell spin density. Your field almost certainly wants different panels. This
 page builds one from scratch - a condensed-Fukui bar chart - and runs it. The whole
 figure is under 60 lines, and dftfig is not modified at all.
 

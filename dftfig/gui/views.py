@@ -196,10 +196,17 @@ class DashboardPage(QtWidgets.QWidget):
             est = C.estimate(cfg)
             self._m_mols.set_data(str(est["molecules"]), f"source: {cfg['molecules']['structure_source']}")
             self._m_solv.set_data(str(est["solvents"]), ", ".join(cfg["solvation"]["solvents"]))
-            self._m_jobs.set_data(
-                str(est["total_orca_jobs"]),
-                f"opt={est['opt_freq_jobs']}, sp={est['property_jobs']}, fukui={est['fukui_jobs']}",
-            )
+            job_parts = [
+                f"opt={est['opt_freq_jobs']}",
+                f"sp={est['property_jobs']}",
+                f"fukui={est['fukui_jobs']}",
+            ]
+            for k, lbl in (("xtb_preopt_jobs", "xtb"), ("uvvis_jobs", "uv"),
+                           ("nmr_jobs", "nmr"), ("nmr_microsolv_jobs", "microsolv"),
+                           ("ensemble_jobs_max", "ens")):
+                if est.get(k):
+                    job_parts.append(f"{lbl}={est[k]}")
+            self._m_jobs.set_data(str(est["total_orca_jobs"]), ", ".join(job_parts))
             self._m_cubes.set_data(str(est["cube_files"]), f"{cfg['cubes']['grid_points']}^3 grid")
             self._m_disk.set_data(f"{est['cube_disk_mb']:.1f} MB",
                                   "keep cubes" if cfg["cubes"]["keep_cubes"] else "deleted after render")

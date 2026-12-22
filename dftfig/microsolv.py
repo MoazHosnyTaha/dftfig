@@ -158,6 +158,45 @@ def set_aside_old_cluster(cdir: Path, cname: str, solvent: str, new_xyz: str) ->
         out = cdir / f"{stem}_{job}.out"
         if out.exists():
             out.replace(cdir / f"{stem}_{job}.stale.out")
+    for att in sorted(cdir.glob(f"{stem}_opt_attempt*.out")):
+        if not att.name.endswith(".stale.out"):
+            att.replace(att.with_name(att.stem + ".stale.out"))
+
+
+def _continuation_plan(attempt: int, has_carthess: bool) -> tuple[str, list[str], bool]:
+    """ORCA 6 %geom escalation ladder for unconverged cluster optimizations.
+
+    Every option lives inside %geom so the DFT functional, dispersion, basis, grid, and
+    continuum solvation remain strictly identical across attempts. Attempts 1-2 are RAM-safe
+    (no full DFT Hessian) for 45-55 atom explicit-solvent clusters; exact DFT Hessian refresh
+    is reserved for Attempt 3+ when the user explicitly sets cluster_max_restarts >= 3.
+    Returns (strategy_label, geom_lines, use_carthess).
+    """
+    if attempt <= 1:
+        if has_carthess:
+            return ("damped RFO (Trust -0.15, MaxStep 0.20)",
+                    ["  Trust -0.15", "  MaxStep 0.20"], True)
+        return ("damped RFO + Almloef Hessian (Trust -0.15, MaxStep 0.20)",
+                ["  InHess Almloef", "  Trust -0.15", "  MaxStep 0.20"], False)
+    if attempt == 2:
+        return ("Cartesian L-BFGS (Trust -0.10, MaxStep 0.15)",
+                ["  Update LBFGS", "  Coordsys Cartesian", "  Trust -0.10", "  MaxStep 0.15"],
+                False)
+    return ("exact Hessian refresh (Calc_Hess, Recalc_Hess 25, Trust -0.10)",
+            ["  Calc_Hess true", "  Recalc_Hess 25", "  Trust -0.10", "  MaxStep 0.15"],
+            False)
+
+
+def _archive_attempt(cdir: Path, stem: str, attempt_num: int) -> None:
+    """Archive an unconverged attempt's files so provenance is preserved before relaunching."""
+    import shutil
+    out = cdir / f"{stem}_opt.out"
+    if out.exists():
+        out.replace(cdir / f"{stem}_opt_attempt{attempt_num}.out")
+    for ext in (".inp", ".xyz"):
+        src = cdir / f"{stem}_opt{ext}"
+        if src.exists():
+            shutil.copy2(src, cdir / f"{stem}_opt_attempt{attempt_num}{ext}")
 
 
 def cluster_spec(spec, symbols: list[str], name: str):
@@ -266,6 +305,8 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
     if xtb_jobs:
         runner.run_many(cfg, xtb_jobs)
 
+    max_restarts = max(0, int(cfg["nmr"].get("cluster_max_restarts", 2) or 0))
+    track: dict[tuple[str, str], dict] = {}
     opt_jobs, opt_of = [], {}
     for (name, solvent), (cspec, _, _) in clusters.items():
         cdir = work / cspec.name / solvent
@@ -317,6 +358,8 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         inp = orca_io.write_input(c_opt, cspec, solvent, "opt", geom_xyz=geom, extra_blocks=blocks)
         opt_jobs.append((inp, f"{name} / {solvent} / cluster optimization"))
         opt_of[str(inp)] = (name, solvent)
+        track[(name, solvent)] = {"total_cycles": 0, "restarts": 0,
+                                  "strategy": "continued" if restart else "initial"}
     res = runner.run_many(c_opt, opt_jobs)
     for r in res:
         # A cluster whose geometry was (re)computed must not keep a GIAO result from the old one.
@@ -326,19 +369,87 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
             stale = work / cname / solvent / f"{cname}_{solvent}_nmr.out"
             if stale.exists() and not cfg["execution"].get("dry_run"):
                 stale.rename(stale.with_name(stale.stem + ".stale.out"))
+    for (name, solvent), (cspec, _, _) in clusters.items():
+        cdir = work / cspec.name / solvent
+        stem = f"{cspec.name}_{solvent}"
+        st0 = cluster_opt_status(cdir / f"{stem}_opt.out")
+        track[(name, solvent)]["total_cycles"] += st0["cycles"]
+
+    # Bounded self-healing continuation for clusters that did not converge on the first pass.
+    for attempt in range(1, max_restarts + 1):
+        retry_jobs, retry_of = [], {}
+        for (name, solvent), (cspec, _, _) in clusters.items():
+            cdir = work / cspec.name / solvent
+            stem = f"{cspec.name}_{solvent}"
+            out = cdir / f"{stem}_opt.out"
+            st = cluster_opt_status(out)
+            if st["converged"]:
+                continue
+            if st["cycles"] <= 0:
+                warn(f"{name}/{solvent}: cluster optimization ended at cycle 0 ({st['state']}) - "
+                     "automatic continuation skipped")
+                continue
+            symbols = [a.GetSymbol() for a in cspec.mol.GetAtoms()]
+            restart = restart_files(cdir, stem, symbols)
+            if restart is None:
+                warn(f"{name}/{solvent}: no valid last cluster geometry (*_opt.xyz) - "
+                     "automatic continuation skipped")
+                continue
+            geom, hess_name = restart
+            _archive_attempt(cdir, stem, attempt)
+            strategy, strat_lines, use_carthess = _continuation_plan(attempt, bool(hess_name))
+            geom_lines = []
+            if use_carthess and hess_name:
+                geom_lines += ["  InHess Read", f'  InHessName "{hess_name}"']
+            geom_lines.extend(strat_lines)
+            if maxiter > 0:
+                geom_lines.append(f"  MaxIter {maxiter}")
+            blocks = ["\n".join(["%geom", *geom_lines, "end"])]
+            inp = orca_io.write_input(c_opt, cspec, solvent, "opt", geom_xyz=geom, extra_blocks=blocks)
+            retry_jobs.append((inp, f"{name} / {solvent} / cluster continuation {attempt} ({strategy})"))
+            retry_of[str(inp)] = (name, solvent, strategy)
+            warn(f"{name}/{solvent}: cluster optimization {st['state']} after {st['cycles']} cycles "
+                 f"-> continuation {attempt}/{max_restarts}: {strategy}")
+        if not retry_jobs:
+            break
+        retry_res = runner.run_many(c_opt, retry_jobs)
+        for r in retry_res:
+            key = str(r.get("input"))
+            if key not in retry_of:
+                continue
+            name, solvent, strategy = retry_of[key]
+            cname = f"{name}_{SUFFIX}"
+            cdir = work / cname / solvent
+            stem = f"{cname}_{solvent}"
+            stale = cdir / f"{stem}_nmr.out"
+            if stale.exists() and not cfg["execution"].get("dry_run"):
+                stale.rename(stale.with_name(stale.stem + ".stale.out"))
+            st = cluster_opt_status(cdir / f"{stem}_opt.out")
+            track[(name, solvent)]["total_cycles"] += st["cycles"]
+            track[(name, solvent)]["restarts"] = attempt
+            track[(name, solvent)]["strategy"] = strategy
+            if st["converged"]:
+                ok(f"{name}/{solvent}: cluster converged on continuation {attempt} "
+                   f"({strategy}, {track[(name, solvent)]['total_cycles']} total cycles)")
 
     status = []
     for (name, solvent), (cspec, _n_solute, n_total) in list(clusters.items()):
         out = work / cspec.name / solvent / f"{cspec.name}_{solvent}_opt.out"
         row = cluster_opt_status(out)
-        row.update({"molecule": name, "solvent": solvent, "n_atoms": n_total,
-                    "xtb_preopt": preopt})
+        info = track.get((name, solvent), {})
+        row.update({
+            "molecule": name, "solvent": solvent, "n_atoms": n_total, "xtb_preopt": preopt,
+            "total_cycles": info.get("total_cycles", row["cycles"]),
+            "restarts": info.get("restarts", 0),
+            "strategy": info.get("strategy", "initial"),
+        })
         status.append(row)
         if not row["converged"]:
             warn(f"{name}/{solvent}: cluster optimization {row['state']} - left out of the cluster NMR")
             del clusters[(name, solvent)]
     if status:
-        cols = ["molecule", "solvent", "n_atoms", "xtb_preopt", "cycles", "converged", "state"]
+        cols = ["molecule", "solvent", "n_atoms", "xtb_preopt", "cycles", "total_cycles",
+                "restarts", "strategy", "converged", "state"]
         pd.DataFrame(status)[cols].to_csv(work / f"cluster_opt_{SUFFIX}.csv", index=False)
         n_ok = sum(r["converged"] for r in status)
         (ok if n_ok == len(status) else warn)(
@@ -359,8 +470,10 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         n_added = (n_total - n_solute)
         source = f"cluster-continuum ({n_solv} explicit {solvent} requested, {n_added} atoms added)"
         a, e = N.shift_tables(specs[name].mol, sigma, ref, name, solvent, source)
-        atoms.append(a)
-        envs.append(e)
+        if not a.empty:
+            atoms.append(a)
+        if not e.empty:
+            envs.append(e)
     if not atoms:
         warn("microsolvation: no cluster NMR finished")
         return None

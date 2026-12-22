@@ -28,6 +28,41 @@ TAG_MARK = {
     P.TAG_FAST: ("cheap", "warn"),
 }
 
+_KV_SPEC: dict[str, dict] = {
+    "molecules.definitions": {
+        "noun": "molecule set",
+        "plural": False,
+        "format": "NAME=SMILES",
+        "short_format": "NAME=SMILES",
+        "int_value": False,
+        "min_int": None,
+    },
+    "molecules.charges": {
+        "noun": "charge overrides",
+        "plural": True,
+        "format": "NAME=CHARGE (integer, e.g. Acetate=-1)",
+        "short_format": "NAME=CHARGE",
+        "int_value": True,
+        "min_int": None,
+    },
+    "molecules.multiplicities": {
+        "noun": "multiplicity overrides",
+        "plural": True,
+        "format": "NAME=MULTIPLICITY (integer >= 1, e.g. O2=3)",
+        "short_format": "NAME=MULTIPLICITY",
+        "int_value": True,
+        "min_int": 1,
+    },
+    "figures.labels": {
+        "noun": "display labels",
+        "plural": True,
+        "format": "NAME=LABEL",
+        "short_format": "NAME=LABEL",
+        "int_value": False,
+        "min_int": None,
+    },
+}
+
 
 def _marks(tags) -> tuple:
     """Markers shown beside choices (`suggested`, `cheap`)."""
@@ -112,6 +147,11 @@ STEP_PURPOSE = {
 }
 
 
+def _nmr_nuclei(raw) -> list[str]:
+    from . import nmr
+    return nmr.parse_nuclei(raw)
+
+
 # A parameter that cannot take effect given the other answers is not asked about.
 def _relevant(key: str, cfg: dict) -> bool:
     def g(k):
@@ -157,6 +197,8 @@ def _relevant(key: str, cfg: dict) -> bool:
                                                and g("nmr.explicit_solvent") > 0,
         "nmr.cluster_opt_maxiter":     lambda: bool(g("nmr.enabled"))
                                                and g("nmr.explicit_solvent") > 0,
+        "nmr.cluster_max_restarts":    lambda: bool(g("nmr.enabled"))
+                                               and g("nmr.explicit_solvent") > 0,
         "ensemble.max_dft":            lambda: bool(g("ensemble.enabled")),
         "ensemble.window_kcal":        lambda: bool(g("ensemble.enabled")),
         "ensemble.xtb_implicit_solvent": lambda: bool(g("ensemble.enabled")),
@@ -183,6 +225,10 @@ def _relevant(key: str, cfg: dict) -> bool:
         "figures.uv_range_nm":         lambda: "uv_spectrum" in which,
         "figures.nmr_fwhm_ppm":        lambda: "nmr_spectrum" in which,
         "figures.nmr_range_ppm":       lambda: "nmr_spectrum" in which,
+        "figures.nmr_13c_fwhm_ppm":    lambda: "nmr_spectrum" in which
+                                               and "C" in _nmr_nuclei(g("nmr.nuclei")),
+        "figures.nmr_13c_range_ppm":   lambda: "nmr_spectrum" in which
+                                               and "C" in _nmr_nuclei(g("nmr.nuclei")),
         "figures.mlp_palette":         lambda: "lipophilicity" in which,
         "figures.mlp_transparency":    lambda: "lipophilicity" in which,
         "figures.mlp_show_structure":  lambda: "lipophilicity" in which,
@@ -249,7 +295,9 @@ def _recommendation(p: P.Param) -> str:
         if rec:
             return ", ".join(rec)
     val = p.default
-    if isinstance(val, bool):
+    if val is None:
+        base = "(off / disabled)"
+    elif isinstance(val, bool):
         base = "true (on)" if val else "false (off)"
     elif isinstance(val, list):
         base = ", ".join(str(x) for x in val) if val else "(none)"
@@ -268,6 +316,8 @@ def _recommendation(p: P.Param) -> str:
 
 
 def _format_val(val) -> str:
+    if val is None:
+        return "(off / disabled)"
     if isinstance(val, bool):
         return "on" if val else "off"
     if isinstance(val, list):
@@ -346,6 +396,25 @@ def _ask(p: P.Param, current):
                 console.print(f"  [bad]maximum is {p.maximum}[/bad]"); continue
             return v
     if p.kind == "float":
+        if p.nullable:
+            default_txt = "" if current is None else str(current)
+            while True:
+                raw = Prompt.ask(
+                    f"  [brand]{p.label}[/brand] [muted](number, or 'off' to disable)[/muted]",
+                    default=default_txt, console=console,
+                ).strip()
+                if raw == "" or raw.lower() in ("off", "none", "null"):
+                    return None
+                try:
+                    v = float(raw)
+                except ValueError:
+                    console.print(f"  [bad]expected a number or 'off', got {raw!r}[/bad]")
+                    continue
+                if p.minimum is not None and v < p.minimum:
+                    console.print(f"  [bad]minimum is {p.minimum}[/bad]"); continue
+                if p.maximum is not None and v > p.maximum:
+                    console.print(f"  [bad]maximum is {p.maximum}[/bad]"); continue
+                return v
         while True:
             v = FloatPrompt.ask(f"  [brand]{p.label}[/brand]", default=float(current), console=console)
             if p.minimum is not None and v < p.minimum:
@@ -354,23 +423,45 @@ def _ask(p: P.Param, current):
                 console.print(f"  [bad]maximum is {p.maximum}[/bad]"); continue
             return v
     if p.kind == "kvlist":
+        spec = _KV_SPEC.get(p.key, {
+            "noun": "entries", "plural": True, "format": "KEY=VALUE",
+            "short_format": "KEY=VALUE", "int_value": False, "min_int": None,
+        })
         console.print("  [muted]current entries:[/muted]")
-        for k, v in current.items():
-            # escape(): a SMILES like [nH] or [NH+] is valid rich markup and would
-            # otherwise be silently swallowed from the display.
-            console.print(f"    [value]{escape(str(k))}[/value] = {escape(str(v))}")
-        if not M.confirm("replace this molecule set?", default=False):
+        if current:
+            for k, v in current.items():
+                # escape(): a SMILES like [nH] or [NH+] is valid rich markup and would
+                # otherwise be silently swallowed from the display.
+                console.print(f"    [value]{escape(str(k))}[/value] = {escape(str(v))}")
+        else:
+            console.print("    [muted](empty)[/muted]")
+        det = "these" if spec["plural"] else "this"
+        if not M.confirm(f"replace {det} {spec['noun']}?", default=False):
             return current
         out = {}
-        console.print("  [muted]enter NAME=SMILES one per line; blank line to finish[/muted]")
+        console.print(f"  [muted]enter {spec['format']} one per line; blank line to finish[/muted]")
         while True:
             raw = Prompt.ask("    entry", default="", console=console)
             if not raw.strip():
                 break
             if "=" not in raw:
-                console.print("    [bad]expected NAME=SMILES[/bad]"); continue
-            name, smi = raw.split("=", 1)
-            out[name.strip()] = smi.strip()
+                console.print(f"    [bad]expected {spec['short_format']}[/bad]"); continue
+            name, val_s = raw.split("=", 1)
+            name, val_s = name.strip(), val_s.strip()
+            if not name:
+                console.print("    [bad]name before '=' cannot be empty[/bad]"); continue
+            if spec["int_value"]:
+                try:
+                    val = int(val_s)
+                except ValueError:
+                    console.print(f"    [bad]expected an integer after '=', got {escape(val_s)}[/bad]")
+                    continue
+                if spec["min_int"] is not None and val < spec["min_int"]:
+                    console.print(f"    [bad]minimum value is {spec['min_int']}[/bad]")
+                    continue
+                out[name] = val
+            else:
+                out[name] = val_s
         return out or current
     # str / path
     if p.kind == "str" and _choices(p):
@@ -397,13 +488,18 @@ def _summary(cfg: dict) -> None:
     t.add_column(style=PALETTE["muted"]); t.add_column(style=PALETTE["value"])
     t.add_row("molecules", str(est["molecules"]))
     t.add_row("media", str(est["solvents"]))
+    if est.get("xtb_preopt_jobs"):
+        t.add_row("xTB pre-opt jobs", str(est["xtb_preopt_jobs"]))
     t.add_row("OPT+FREQ jobs", str(est["opt_freq_jobs"]))
     t.add_row("property single points", str(est["property_jobs"]))
-    t.add_row("Fukui single points", str(est["fukui_jobs"]))
+    fuk_lbl = "Fukui ion jobs" if cfg["fukui"].get("geometry") == "relaxed" else "Fukui single points"
+    t.add_row(fuk_lbl, str(est["fukui_jobs"]))
     if est.get("uvvis_jobs"):
         t.add_row("UV-Vis TDDFT jobs", str(est["uvvis_jobs"]))
     if est.get("nmr_jobs"):
         t.add_row("GIAO NMR jobs (incl. ref)", str(est["nmr_jobs"]))
+    if est.get("nmr_microsolv_jobs"):
+        t.add_row("NMR microsolvation jobs", str(est["nmr_microsolv_jobs"]))
     if est.get("ensemble_jobs_max"):
         t.add_row("ensemble jobs (max)", str(est["ensemble_jobs_max"]))
     t.add_row("total ORCA jobs", f"[brand]{est['total_orca_jobs']}[/brand]")

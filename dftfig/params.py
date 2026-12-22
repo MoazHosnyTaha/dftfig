@@ -109,6 +109,7 @@ class Param:
     advanced: bool = False
     minimum: float | None = None
     maximum: float | None = None
+    nullable: bool = False
 
 
 @dataclass
@@ -229,6 +230,21 @@ G_MOLECULES = Group(
             guidance="Use this to force a charge state the structure does not encode - for "
                      "example to study the anion of a neutral acid without editing the input "
                      "file. Remember it then applies to the whole set.",
+        ),
+        Param(
+            "molecules.protonation_ph", "Target pH for protonation", "float", None,
+            help="Optional pH (0-14, e.g. 7.4) at which to generate the dominant protonation "
+                 "microspecies before DFT optimization. Leave empty/off to compute structures as supplied.",
+            guidance="Leave off (default) when your inputs are already in the charge state you "
+                     "want to calculate. Set to 7.4 to compute physiological microspecies (e.g. "
+                     "carboxylate anions and protonated amines) automatically before geometry "
+                     "optimization. Uses pKasso when installed (unless figures.pka_source is "
+                     "'builtin') and falls back to built-in SMARTS rules otherwise. Explicit "
+                     "charge overrides (molecules.charges / charge_mode = 'fixed') and species "
+                     "outside the organic drug domain (transition metals, open-shell radicals) "
+                     "are never modified; RDKit clogP, logD(7.4) and CNS MPO remain computed "
+                     "from the neutral parent structure so ionization is never double-counted.",
+            minimum=0.0, maximum=14.0, nullable=True,
         ),
         Param(
             "molecules.multiplicity_mode", "Spin multiplicity handling", "choice", "auto",
@@ -913,12 +929,15 @@ G_NMR = Group(
         ),
         Param(
             "nmr.nuclei", "Nuclei", "choice", "H",
-            help="Which elements get shieldings.",
-            guidance="1H is cheap and the figure draws it. 13C roughly doubles the cost of the "
-                     "shielding step and is written to the tables but not drawn.",
+            help="Which elements get GIAO chemical shieldings.",
+            guidance="1H and 13C are computed in the same ORCA GIAO single point against the same "
+                     "TMS reference, so adding 13C adds almost no overhead beyond the NMR job. "
+                     "When 13C is enabled, a separate proton-decoupled 13C spectrum figure "
+                     "(nmr_13c_spectrum) and 13C shift table are produced alongside 1H.",
             choices=[
-                Choice("H", "1H only", "Proton shifts."),
-                Choice("H,C", "1H and 13C", "Proton and carbon shifts."),
+                Choice("H", "1H only", "Proton chemical shifts.", (TAG_RECOMMENDED,)),
+                Choice("C", "13C only", "Proton-decoupled carbon-13 chemical shifts."),
+                Choice("H,C", "1H and 13C", "Both proton and carbon-13 chemical shifts."),
             ],
         ),
         Param(
@@ -1025,12 +1044,28 @@ G_NMR = Group(
         ),
         Param(
             "nmr.cluster_opt_maxiter", "Step limit for the DFT cluster optimization", "int", 0,
-            help="Maximum geometry steps for the DFT cluster optimization. 0 keeps ORCA's default "
-                 "(3 x number of atoms).",
-            guidance="Lower it to bound the run time. A cluster that does not converge within the "
-                     "limit is reported and left out of the cluster NMR rather than used as if it "
-                     "were a minimum.",
+            help="Maximum geometry steps for each DFT cluster optimization attempt. 0 keeps ORCA's "
+                 "default (3 x number of atoms).",
+            guidance="Lower it to bound the run time per attempt. A cluster that still does not "
+                     "converge after nmr.cluster_max_restarts continuations is reported and left "
+                     "out of the cluster NMR rather than used as if it were a minimum.",
             minimum=0, maximum=1000,
+            advanced=True,
+        ),
+        Param(
+            "nmr.cluster_max_restarts", "Automatic cluster continuation restarts", "int", 2,
+            help="Maximum automatic continuation attempts inside `dft run` when a microsolvation "
+                 "cluster optimization hits the step limit without converging. 0 disables automatic "
+                 "restarts.",
+            guidance="Floppy explicit-solvent clusters (e.g. 4 DMSO around a small solute) can hit "
+                     "the initial BFGS step limit before converging. With 2 (recommended), dftfig "
+                     "automatically archives the unconverged attempt and continues from the last "
+                     "geometry at the exact same DFT level using RAM-safe %geom escalations "
+                     "(damped trust radius on restart 1; Cartesian L-BFGS on restart 2). Raising "
+                     "to 3+ enables an exact DFT Hessian refresh on later restarts (expensive on "
+                     "large clusters). Any cluster still unconverged after the budget remains "
+                     "excluded from NMR tables.",
+            minimum=0, maximum=5,
             advanced=True,
         ),
         Param(
@@ -1671,6 +1706,19 @@ G_FIGURES = Group(
             guidance="Plotted with the larger value on the left, as NMR spectra are.",
         ),
         Param(
+            "figures.nmr_13c_fwhm_ppm", "13C NMR line width (ppm)", "float", 0.5,
+            help="Full width at half maximum of the Lorentzian drawn for each carbon-13 environment.",
+            guidance="Only the drawing depends on it. Carbon shifts span ~220 ppm, so a 0.3-0.8 ppm "
+                     "line width keeps proton-decoupled singlets cleanly visible at publication DPI.",
+            minimum=0.05, maximum=5.0,
+        ),
+        Param(
+            "figures.nmr_13c_range_ppm", "13C NMR range (ppm)", "str", "-5,220",
+            help="Lower and upper limit of the plotted 13C axis, comma separated.",
+            guidance="Plotted with the larger value on the left (220 to -5 ppm covers aliphatic "
+                     "through aldehyde/ketone carbonyl carbons).",
+        ),
+        Param(
             "figures.mlp_transparency", "Lipophilicity surface transparency", "float", 0.35,
             help="Transparency of the lipophilicity figure surfaces: 0 = opaque, 1 = invisible.",
             guidance="A fully opaque surface hides the molecule, so the reader cannot tell which "
@@ -1734,6 +1782,10 @@ G_FIGURES = Group(
                 Choice("predict", "Predict from structure",
                        "SMARTS class averages; fills any pKa the CSV does not give.",
                        (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("builtin", "Built-in SMARTS only (never invoke pKasso)",
+                       "Same SMARTS class averages as 'predict', and keeps molecules.protonation_ph "
+                       "strictly on built-in SMARTS without invoking pKasso/Uni-pKa.",
+                       ()),
                 Choice("pkasso", "Predict with pKasso (Uni-pKa / MolGpKa)",
                        "Microstate-based macroscopic pKa from a trained model; optional install.",
                        ()),

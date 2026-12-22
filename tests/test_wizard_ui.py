@@ -129,3 +129,86 @@ def test_cluster_settings_are_inactive_until_explicit_solvent_is_requested():
     assert all(wizard._relevant(k, cfg) for k in cluster)
     cfg["nmr"]["enabled"] = False
     assert not any(wizard._relevant(k, cfg) for k in cluster)
+
+
+def test_wizard_kvlist_prompts_int_coercion_and_config_sha_parity(monkeypatch, capsys):
+    from dftfig import provenance
+
+    confirm_prompts: list[str] = []
+    monkeypatch.setattr(menu, "confirm", lambda msg, default=False: confirm_prompts.append(msg) or True)
+
+    def _run_ask(key, entries, current=None):
+        it = iter(entries)
+        monkeypatch.setattr(wizard.Prompt, "ask", lambda *a, **k: next(it))
+        return wizard._ask(P.ALL_PARAMS[key], {} if current is None else current)
+
+    # 1. molecules.charges: coerces negative/positive ints, rejects invalid & empty keys, no SMILES prompt.
+    charges = _run_ask("molecules.charges", [
+        "no_equals", "=1", "Bad=abc", "Bad2=1.5", "Acetate=-1", "Ammonium=+1", "",
+    ])
+    out_c = capsys.readouterr().out
+    assert charges == {"Acetate": -1, "Ammonium": 1}
+    assert all(isinstance(v, int) for v in charges.values())
+    assert "NAME=CHARGE" in out_c and "NAME=SMILES" not in out_c
+    assert "charge overrides" in confirm_prompts[-1]
+
+    # 2. molecules.multiplicities: rejects <= 0 and non-int, coerces valid ints >= 1.
+    mults = _run_ask("molecules.multiplicities", [
+        "O2=0", "O2=-2", "O2=triplet", "O2=3", "",
+    ])
+    out_m = capsys.readouterr().out
+    assert mults == {"O2": 3} and isinstance(mults["O2"], int)
+    assert "NAME=MULTIPLICITY" in out_m and "NAME=SMILES" not in out_m
+    assert "multiplicity overrides" in confirm_prompts[-1]
+
+    # 3. figures.labels: keeps str values and uses display-label wording.
+    labels = _run_ask("figures.labels", ["O2=Dioxygen", ""])
+    out_l = capsys.readouterr().out
+    assert labels == {"O2": "Dioxygen"}
+    assert "NAME=LABEL" in out_l and "NAME=SMILES" not in out_l
+    assert "display labels" in confirm_prompts[-1]
+
+    # 4. molecules.definitions: keeps SMILES wording and str values.
+    defs = _run_ask("molecules.definitions", ["ETOH=CCO", ""])
+    out_d = capsys.readouterr().out
+    assert defs == {"ETOH": "CCO"}
+    assert "NAME=SMILES" in out_d and "molecule set" in confirm_prompts[-1]
+
+    # 5. Config hash parity with hand-written YAML (int values, not strings).
+    wiz_cfg = P.defaults()
+    wiz_cfg["molecules"]["charges"] = charges
+    wiz_cfg["molecules"]["multiplicities"] = mults
+    yaml_cfg = P.defaults()
+    yaml_cfg["molecules"]["charges"] = {"Acetate": -1, "Ammonium": 1}
+    yaml_cfg["molecules"]["multiplicities"] = {"O2": 3}
+    assert provenance.config_sha(wiz_cfg) == provenance.config_sha(yaml_cfg)
+
+
+def test_wizard_nullable_float_prompt_and_week3_relevance(monkeypatch):
+    # 1. Nullable float formatting and interactive prompt handling
+    p_ph = P.ALL_PARAMS["molecules.protonation_ph"]
+    assert wizard._format_val(None) == "(off / disabled)"
+    assert "(off / disabled)" in wizard._recommendation(p_ph)
+
+    def _ask_ph(answers, current=None):
+        it = iter(answers)
+        monkeypatch.setattr(wizard.Prompt, "ask", lambda *a, **k: next(it))
+        return wizard._ask(p_ph, current)
+
+    assert _ask_ph(["off"], current=7.4) is None
+    assert _ask_ph([""], current=None) is None
+    assert _ask_ph(["bad", "18", "7.4"], current=None) == 7.4
+
+    # 2. Week 3 relevance gating for cluster_max_restarts and 13C figure controls
+    cfg = P.defaults()
+    assert not wizard._relevant("nmr.cluster_max_restarts", cfg)
+    assert not wizard._relevant("figures.nmr_13c_fwhm_ppm", cfg)
+    assert not wizard._relevant("figures.nmr_13c_range_ppm", cfg)
+
+    cfg["nmr"]["enabled"] = True
+    cfg["nmr"]["explicit_solvent"] = 4
+    cfg["nmr"]["nuclei"] = "H,C"
+    cfg["figures"]["which"] = ["nmr_spectrum"]
+    assert wizard._relevant("nmr.cluster_max_restarts", cfg)
+    assert wizard._relevant("figures.nmr_13c_fwhm_ppm", cfg)
+    assert wizard._relevant("figures.nmr_13c_range_ppm", cfg)

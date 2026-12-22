@@ -295,7 +295,7 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
                 df.at[i, "logD74_source"] = f"not derived ({why})"
             continue
 
-        if pka_source == "predict" and not have_csv and mol is not None:
+        if pka_source in ("predict", "builtin") and not have_csv and mol is not None:
             pred = pka.predict(mol)
             acidic, basic = pred["pKa_acidic"], pred["pKa_basic"]
             df.at[i, "pKa_acidic"] = "; ".join(f"{v:.1f}" for v in acidic)

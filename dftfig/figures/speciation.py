@@ -128,7 +128,8 @@ def build(ctx: FigureContext) -> list:
         any_pka = any_pka or bool(acidic or basic)
         compound = ctx.compound(n)
         if compound is not None:
-            ax.imshow(_annotated_2d(compound.mol, acidic, basic))
+            depict_mol = compound.parent_mol if compound.parent_mol is not None else compound.mol
+            ax.imshow(_annotated_2d(depict_mol, acidic, basic))
         q = int(compound.charge) if compound is not None else 0
         txt = []
         if acidic:
@@ -139,10 +140,15 @@ def build(ctx: FigureContext) -> list:
             txt.append(f"permanent charge {perm:+d}")
         # The input's formal charge is a drawing convention, not a result: a pyrrolidine
         # drawn as its hydrochloride is the same compound as one drawn neutral, and panel B
-        # works out the charge from pH. Say which form was supplied and leave it there.
+        # works out the charge from pH. Say which form was supplied (or protonated) and leave it there.
         # Second line, not a suffix: a long compound name plus a parenthetical runs
         # straight into the neighbouring panel's title.
-        if q and (src in ("predicted", "csv") or src.startswith("pkasso")):
+        prot_ph = getattr(compound, "protonation_ph", None) if compound is not None else None
+        prot_changed = bool(getattr(compound, "protonation_changed", False)) if compound is not None else False
+        if prot_ph is not None and prot_changed:
+            q_txt = f"{q:+d}" if q else "0"
+            sub = f"computed at pH {prot_ph:g} ({q_txt})"
+        elif q and (src in ("predicted", "csv") or src.startswith("pkasso")):
             sub = f"supplied as the {q:+d} ion"
         elif q:
             sub = f"formal charge {q:+d}"
