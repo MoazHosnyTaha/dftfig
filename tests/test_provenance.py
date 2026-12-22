@@ -269,9 +269,30 @@ def test_library_versions_include_pkasso_when_it_supplied_the_pka(cfg, monkeypat
 
     cfg["figures"]["pka_source"] = "pkasso"
     cfg["figures"]["pka_model"] = "unipka"
+    monkeypatch.setattr(pka_pkasso, "executable", lambda: None)
     monkeypatch.setattr(pka_pkasso, "versions", lambda exe=None: pka_pkasso.Versions("0.6.5", "0.3.1"))
     libs = provenance.library_versions(cfg)
     assert (libs["pkasso"], libs["unipkainfer"], libs["pkasso_model"]) == ("0.6.5", "0.3.1", "unipka")
+
+
+def test_library_versions_protonation_ph_respects_builtin_and_pkasso_presence(cfg, monkeypatch):
+    from dftfig import pka_pkasso
+
+    cfg["molecules"]["protonation_ph"] = 7.4
+    monkeypatch.setattr(pka_pkasso, "versions", lambda exe=None: pka_pkasso.Versions("0.6.5", "0.3.1"))
+
+    # Absent pkasso -> not recorded
+    monkeypatch.setattr(pka_pkasso, "executable", lambda: None)
+    assert "pkasso" not in provenance.library_versions(cfg)
+
+    # Installed pkasso + default pka_source -> recorded
+    monkeypatch.setattr(pka_pkasso, "executable", lambda: "/fake/pkasso")
+    libs = provenance.library_versions(cfg)
+    assert libs["pkasso"] == "0.6.5"
+
+    # Explicit figures.pka_source = "builtin" -> never recorded even if pkasso is installed
+    cfg["figures"]["pka_source"] = "builtin"
+    assert "pkasso" not in provenance.library_versions(cfg)
 
 
 def test_manifest_records_libraries_and_the_source_commit(cfg):
