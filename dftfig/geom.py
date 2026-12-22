@@ -124,7 +124,7 @@ def build_all(cfg: dict, specs: dict) -> dict:
         outdir = work / name
         outdir.mkdir(parents=True, exist_ok=True)
 
-        if spec.source == "xyz":
+        if spec.source == "xyz" and not getattr(spec, "protonation_changed", False):
             src = Path(spec.source_path)
             syms, _ = read_xyz(src)
             (outdir / f"{name}_start.xyz").write_text(src.read_text())
@@ -135,10 +135,11 @@ def build_all(cfg: dict, specs: dict) -> dict:
                      "misaligned")
             continue
 
-        if spec.has_3d and use_sdf_geom:
+        if spec.has_3d and (use_sdf_geom or (spec.source == "xyz" and getattr(spec, "protonation_changed", False))):
+            src_label = Path(spec.source_path).name if spec.source_path else spec.source
             write_xyz(spec.mol, outdir / f"{name}_start.xyz",
                       comment=f"{name} charge {spec.charge:+d} mult {spec.multiplicity} "
-                              f"(3D geometry from {Path(spec.source_path).name})")
+                              f"(3D geometry from {src_label})")
             Chem.MolToMolFile(spec.mol, str(outdir / f"{name}.mol"))
             step(f"{name}: 3D geometry taken from the input file ({spec.n_atoms} atoms)")
             continue

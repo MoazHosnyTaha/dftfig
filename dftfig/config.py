@@ -173,6 +173,23 @@ def repair(cfg: dict) -> list[str]:
         if cfg["render"]["engine"] == "none":
             set_("render", "engine", "pymol", "the frontier_orbitals figure needs a rendering engine")
 
+    # Normalize friendly nmr.nuclei aliases ('1H', '13C', 'both', '1H+13C', 'C,H') to canonical form.
+    raw_nuc = cfg.get("nmr", {}).get("nuclei")
+    if raw_nuc is not None:
+        from . import nmr as _nmr
+        canon_nuc = _nmr.canonical_nuclei(raw_nuc)
+        allowed_nuc = {c.value for c in P.ALL_PARAMS["nmr.nuclei"].choices}
+        if canon_nuc in allowed_nuc and str(raw_nuc) != canon_nuc:
+            set_("nmr", "nuclei", canon_nuc, f"normalized nmr.nuclei {raw_nuc!r} to {canon_nuc!r}")
+
+    # Normalize empty/'none'/'off' strings on nullable numeric params to None.
+    for key, p in P.ALL_PARAMS.items():
+        if p.nullable and p.kind in ("int", "float"):
+            sec, nm = key.split(".", 1)
+            val = cfg.get(sec, {}).get(nm)
+            if isinstance(val, str) and val.strip().lower() in ("", "none", "null", "off", "false"):
+                set_(sec, nm, None, f"normalized {val!r} to null (disabled)")
+
     return changed
 
 
@@ -219,6 +236,8 @@ def validate(cfg: dict) -> None:
                 if not v:
                     errs.append(f"{key}: at least one value required")
         elif p.kind in ("int", "float"):
+            if p.nullable and v is None:
+                continue
             if not isinstance(v, (int, float)) or isinstance(v, bool):
                 errs.append(f"{key}: expected a number, got {v!r}")
             else:

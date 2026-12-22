@@ -90,7 +90,7 @@ def test_param_editor_has_all_params_and_live_gating():
 
     cfg = P.defaults()
     editor = ParamEditorWidget(cfg)
-    assert len(editor._cards) == len(P.ALL_PARAMS) == 136
+    assert len(editor._cards) == len(P.ALL_PARAMS) == 140
 
     # Test updating all 8 parameter kinds cleanly
     editor._cards["theory.functional"].set_value("wB97X-D4")
@@ -874,3 +874,37 @@ def test_qvf_viewer_transition_metal_bonds_and_open_shell_spin_density(tmp_path)
     pix = viewer.canvas.grab()
     assert not pix.isNull()
     viewer.stop_animation()
+
+
+def test_gui_nullable_float_protonation_ph_matches_yaml_config_sha():
+    _qapp()
+    from dftfig import provenance
+    from dftfig.gui.param_editor import ParamEditorWidget
+
+    cfg = P.defaults()
+    base_sha = provenance.config_sha(cfg)
+    editor = ParamEditorWidget(cfg)
+    card = editor._cards["molecules.protonation_ph"]
+
+    # Default is disabled (None) -> spinbox disabled, config_sha matches default
+    assert card._null_chk is not None and not card._null_chk.isChecked()
+    assert not card._dspin.isEnabled()
+    assert editor.config()["molecules"]["protonation_ph"] is None
+    assert provenance.config_sha(editor.config()) == base_sha
+
+    # Enable checkbox -> emits 7.4, matching hand-written YAML config_sha
+    card._null_chk.setChecked(True)
+    assert card._dspin.isEnabled()
+    assert editor.config()["molecules"]["protonation_ph"] == 7.4
+    yaml_cfg = P.defaults()
+    yaml_cfg["molecules"]["protonation_ph"] = 7.4
+    assert provenance.config_sha(editor.config()) == provenance.config_sha(yaml_cfg)
+
+    # Adjust value to 5.5 -> updates config cleanly
+    card._dspin.setValue(5.5)
+    assert editor.config()["molecules"]["protonation_ph"] == 5.5
+
+    # Disable checkbox again -> returns to None and restores base_sha
+    card._null_chk.setChecked(False)
+    assert editor.config()["molecules"]["protonation_ph"] is None
+    assert provenance.config_sha(editor.config()) == base_sha

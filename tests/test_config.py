@@ -457,3 +457,32 @@ def test_load_fills_missing_keys_from_the_registry(tmp_path, monkeypatch):
 
 def test_get_reads_a_dotted_key(make_cfg):
     assert C.get(make_cfg(), "theory.functional") == "wB97X-D4"
+
+
+def test_week3_config_validation_and_repair_for_protonation_ph_nuclei_and_builtin(make_cfg, four_cores):
+    # 1. Nullable float molecules.protonation_ph: None and [0, 14] valid; out-of-range / wrong types rejected
+    C.validate(make_cfg(**{"molecules.protonation_ph": None}))
+    C.validate(make_cfg(**{"molecules.protonation_ph": 7.4}))
+    C.validate(make_cfg(**{"molecules.protonation_ph": 0.0}))
+    C.validate(make_cfg(**{"molecules.protonation_ph": 14.0}))
+    for bad in (-0.5, 14.5, "abc", True):
+        with pytest.raises(C.ConfigError, match="protonation_ph"):
+            C.validate(make_cfg(**{"molecules.protonation_ph": bad}))
+
+    # repair() normalizes "" / "off" / "none" to None
+    cfg_off = make_cfg(**{"molecules.protonation_ph": "off", "execution.nprocs": 4})
+    C.repair(cfg_off)
+    assert cfg_off["molecules"]["protonation_ph"] is None
+    C.validate(cfg_off)
+
+    # 2. nmr.nuclei accepts "H", "C", "H,C" and repair() normalizes friendly aliases
+    for valid_nuc in ("H", "C", "H,C"):
+        C.validate(make_cfg(**{"nmr.nuclei": valid_nuc}))
+    for alias, expected in (("1H", "H"), ("13C", "C"), ("both", "H,C"), ("1H+13C", "H,C"), ("C,H", "H,C")):
+        cfg_n = make_cfg(**{"nmr.nuclei": alias, "execution.nprocs": 4})
+        C.repair(cfg_n)
+        assert cfg_n["nmr"]["nuclei"] == expected
+        C.validate(cfg_n)
+
+    # 3. figures.pka_source = "builtin" validates cleanly
+    C.validate(make_cfg(**{"figures.pka_source": "builtin"}))

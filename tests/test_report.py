@@ -293,10 +293,10 @@ def test_microsolvation_tables_and_spin_density_title_in_report(run):
     assert ms_tbl[2][0] == ["CAFF", "water", "9.12 (1H, exchangeable); 3.45 (3H)"]
 
     co_tbl = next(b for b in blocks if b[0] == "table" and b[1] == [
-        "Molecule", "Solvent", "Cluster atoms", "xTB pre-opt", "Cycles", "Converged", "Status",
+        "Molecule", "Solvent", "Cluster atoms", "xTB pre-opt", "Restarts", "Cycles", "Converged", "Status",
     ])
-    assert co_tbl[2][0] == ["CAFF", "water", "36", "yes", "18", "yes", "converged"]
-    assert co_tbl[2][1] == ["FLUO", "water", "42", "yes", "100", "NO", "not converged (step limit)"]
+    assert co_tbl[2][0] == ["CAFF", "water", "36", "yes", "0", "18", "yes", "converged"]
+    assert co_tbl[2][1] == ["FLUO", "water", "42", "yes", "0", "100", "NO", "not converged (step limit)"]
 
     spin_img = next(b for b in blocks if b[0] == "image" and b[1].endswith("spin_density.png"))
     assert "Atomic spin populations of open-shell molecules." in spin_img[2]
@@ -383,3 +383,66 @@ def test_ecp_citations_match_element_groups_and_pp_bases(run):
     _, cite_pt_pp, text_pt_pp = _run_case("PTPP", "Cl2H6N2Pt", 60, "cc-pVTZ-PP")
     assert "def2 effective core potentials" not in text_pt_pp
     assert any("cc-pVTZ-PP" in t for t in cite_pt_pp.todo)
+
+
+def test_week3_report_cluster_restarts_13c_tables_and_protonation_provenance(run):
+    from PIL import Image
+
+    cfg, work = run
+    man = json.loads((work / "manifest.json").read_text())
+    man["config"]["nmr"]["explicit_solvent"] = 4
+    man["config"]["nmr"]["nuclei"] = "H,C"
+    man["config"]["molecules"]["protonation_ph"] = 7.4
+    (work / "manifest.json").write_text(json.dumps(man))
+
+    pd.DataFrame([{
+        "molecule": "CAFF", "formula": "C8H10N4O2", "charge": -1,
+        "input_charge": 0, "protonation_ph": 7.4, "protonation_engine": "pkasso:unipka",
+        "protonation_changed": True,
+    }]).to_csv(work / "molecules.csv", index=False)
+
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "water", "environment": "H1", "element": "H", "n_atoms": 3,
+         "exchangeable": False, "shift_ppm": 3.31, "atoms_0based": "1 2 3", "source": "single optimized structure"},
+        {"molecule": "CAFF", "medium": "water", "environment": "C1", "element": "C", "n_atoms": 1,
+         "exchangeable": False, "shift_ppm": 155.4, "atoms_0based": "0", "source": "single optimized structure"},
+        {"molecule": "CAFF", "medium": "water", "environment": "C2", "element": "C", "n_atoms": 2,
+         "exchangeable": False, "shift_ppm": 29.8, "atoms_0based": "4 5", "source": "single optimized structure"},
+    ]).to_csv(work / "nmr_environments.csv", index=False)
+
+    pd.DataFrame([
+        {"molecule": "CAFF", "medium": "water", "environment": "C1", "element": "C", "n_atoms": 1,
+         "exchangeable": False, "shift_ppm": 156.2, "atoms_0based": "0", "source": "cluster-continuum"},
+    ]).to_csv(work / "nmr_environments_microsolv.csv", index=False)
+
+    pd.DataFrame([
+        {"molecule": "CAFF", "solvent": "water", "n_atoms": 36, "xtb_preopt": True,
+         "cycles": 14, "total_cycles": 64, "restarts": 2, "strategy": "Cartesian L-BFGS",
+         "converged": True, "state": "converged"},
+    ]).to_csv(work / "cluster_opt_microsolv.csv", index=False)
+
+    Image.new("RGB", (80, 60), "white").save(work / "figures" / "nmr_13c_spectrum.png")
+
+    blocks, cite, text = _text(cfg)
+    # 1. Protonation provenance in Methods + citations + Molecules table
+    assert "dominant protonation microspecies at pH 7.4" in text
+    assert "CAFF (0 to -1)" in text
+    assert "not double-counted" in text
+    assert "pkasso" in cite.order and "unipka" in cite.order
+    mol_tbl = next(b for b in blocks if b[0] == "table" and b[1][:3] == ["Molecule", "Formula", "Charge"])
+    assert mol_tbl[2][0][2] == "-1 (from 0 at pH 7.4)"
+
+    # 2. 13C NMR Methods, tables (implicit + microsolv), and figure caption
+    assert "1H and 13C NMR isotropic shieldings" in text
+    assert "broadband proton-decoupled singlets" in text
+    c13_tbl = next(b for b in blocks if b[0] == "table" and "Computed 13C shifts" in b[1][-1])
+    assert c13_tbl[2][0] == ["CAFF", "155.4 (1C); 29.8 (2C)"]
+    ms_c13 = next(b for b in blocks if b[0] == "table" and "Cluster-continuum 13C shifts" in b[1][-1])
+    assert ms_c13[2][0] == ["CAFF", "water", "156.2 (1C)"]
+    img_13c = next(b for b in blocks if b[0] == "image" and b[1].endswith("nmr_13c_spectrum.png"))
+    assert "13C NMR spectra (GIAO chemical shifts)." in img_13c[2]
+
+    # 3. Cluster continuation restarts in Methods + convergence table
+    assert "1 after automatic continuation: CAFF/water: 2 restarts" in text
+    co_tbl = next(b for b in blocks if b[0] == "table" and "Cluster atoms" in b[1])
+    assert co_tbl[2][0] == ["CAFF", "water", "36", "yes", "2", "64", "yes", "converged"]

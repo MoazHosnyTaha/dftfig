@@ -182,3 +182,33 @@ def test_wizard_kvlist_prompts_int_coercion_and_config_sha_parity(monkeypatch, c
     yaml_cfg["molecules"]["charges"] = {"Acetate": -1, "Ammonium": 1}
     yaml_cfg["molecules"]["multiplicities"] = {"O2": 3}
     assert provenance.config_sha(wiz_cfg) == provenance.config_sha(yaml_cfg)
+
+
+def test_wizard_nullable_float_prompt_and_week3_relevance(monkeypatch):
+    # 1. Nullable float formatting and interactive prompt handling
+    p_ph = P.ALL_PARAMS["molecules.protonation_ph"]
+    assert wizard._format_val(None) == "(off / disabled)"
+    assert "(off / disabled)" in wizard._recommendation(p_ph)
+
+    def _ask_ph(answers, current=None):
+        it = iter(answers)
+        monkeypatch.setattr(wizard.Prompt, "ask", lambda *a, **k: next(it))
+        return wizard._ask(p_ph, current)
+
+    assert _ask_ph(["off"], current=7.4) is None
+    assert _ask_ph([""], current=None) is None
+    assert _ask_ph(["bad", "18", "7.4"], current=None) == 7.4
+
+    # 2. Week 3 relevance gating for cluster_max_restarts and 13C figure controls
+    cfg = P.defaults()
+    assert not wizard._relevant("nmr.cluster_max_restarts", cfg)
+    assert not wizard._relevant("figures.nmr_13c_fwhm_ppm", cfg)
+    assert not wizard._relevant("figures.nmr_13c_range_ppm", cfg)
+
+    cfg["nmr"]["enabled"] = True
+    cfg["nmr"]["explicit_solvent"] = 4
+    cfg["nmr"]["nuclei"] = "H,C"
+    cfg["figures"]["which"] = ["nmr_spectrum"]
+    assert wizard._relevant("nmr.cluster_max_restarts", cfg)
+    assert wizard._relevant("figures.nmr_13c_fwhm_ppm", cfg)
+    assert wizard._relevant("figures.nmr_13c_range_ppm", cfg)

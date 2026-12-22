@@ -47,6 +47,12 @@ class MoleculeSpec:
     multiplicity_origin: str = ""
     has_3d: bool = False
     notes: list = field(default_factory=list)
+    parent_mol: Chem.Mol | None = None
+    input_smiles: str = ""
+    input_charge: int | None = None
+    protonation_ph: float | None = None
+    protonation_engine: str = ""
+    protonation_changed: bool = False
 
     @property
     def n_electrons(self) -> int:
@@ -311,8 +317,196 @@ def load_molecules(cfg: dict) -> dict[str, MoleculeSpec]:
     elif limit > len(specs):
         warn(f"molecules.limit = {limit} but only {len(specs)} molecule(s) were found")
 
+    _apply_protonation_ph(cfg, specs)
     _check_elements(cfg, specs)
     return {s.name: s for s in specs}
+
+
+def _connectivity_graph(mol: Chem.Mol) -> Chem.Mol:
+    """Heavy-atom connectivity copy (atomic numbers + single bonds, zero formal charges)."""
+    rw = Chem.RWMol()
+    for a in mol.GetAtoms():
+        na = Chem.Atom(a.GetAtomicNum())
+        rw.AddAtom(na)
+    for b in mol.GetBonds():
+        rw.AddBond(b.GetBeginAtomIdx(), b.GetEndAtomIdx(), Chem.BondType.SINGLE)
+    return rw.GetMol()
+
+
+def _update_3d_protonated(old_mol: Chem.Mol, prot_heavy: Chem.Mol) -> tuple[Chem.Mol, bool]:
+    """Transfer heavy-atom 3D coordinates onto ``prot_heavy`` and relax hydrogens only.
+
+    Returns ``(mol_with_hs, preserved_3d)``. Falls back cleanly to ``(AddHs(prot_heavy), False)``
+    when the heavy-atom connectivity changed (e.g. tautomer shift) or no 3D conformer existed.
+    """
+    from rdkit.Chem import AllChem
+    from rdkit.Geometry import Point3D
+
+    old_heavy = heavy_atom_mol(old_mol)
+    if (old_heavy.GetNumConformers() == 0
+            or not _is_3d(old_heavy)
+            or old_heavy.GetNumAtoms() != prot_heavy.GetNumAtoms()):
+        return Chem.AddHs(Chem.Mol(prot_heavy)), False
+
+    old_conn = _connectivity_graph(old_heavy)
+    prot_conn = _connectivity_graph(prot_heavy)
+    # Match prot_conn onto old_conn: match[prot_idx] == old_idx
+    match = old_conn.GetSubstructMatch(prot_conn)
+    if len(match) != prot_heavy.GetNumAtoms():
+        return Chem.AddHs(Chem.Mol(prot_heavy)), False
+
+    mapped = Chem.Mol(prot_heavy)
+    mapped.RemoveAllConformers()
+    old_conf = old_heavy.GetConformer()
+    new_conf = Chem.Conformer(mapped.GetNumAtoms())
+    for prot_idx, old_idx in enumerate(match):
+        p = old_conf.GetAtomPosition(int(old_idx))
+        new_conf.SetAtomPosition(prot_idx, Point3D(p.x, p.y, p.z))
+    new_conf.Set3D(True)
+    mapped.AddConformer(new_conf, assignId=True)
+
+    prot_h = Chem.AddHs(mapped, addCoords=True)
+    n_heavy = mapped.GetNumAtoms()
+    try:
+        ff = None
+        if AllChem.MMFFHasAllMoleculeParams(prot_h):
+            mp = AllChem.MMFFGetMoleculeProperties(prot_h, mmffVariant="MMFF94s")
+            if mp is not None:
+                ff = AllChem.MMFFGetMoleculeForceField(prot_h, mp)
+        if ff is None:
+            ff = AllChem.UFFGetMoleculeForceField(prot_h)
+        if ff is not None:
+            for i in range(n_heavy):
+                ff.AddFixedPoint(i)
+            ff.Minimize(maxIts=500)
+    except Exception:
+        pass
+    return prot_h, _is_3d(prot_h)
+
+
+_PROTONATION_NOTES_SHOWN: set = set()
+
+
+def _select_protonation_engine(cfg: dict) -> tuple[str, str]:
+    """Return ``(engine_kind, pkasso_model)`` where engine_kind is 'pkasso' or 'smarts'.
+
+    Prefers pKasso when installed (falling back from unipka/mixed to molgpka if unipkainfer
+    is absent), EXCEPT when ``figures.pka_source`` is explicitly set to ``'builtin'`` (or
+    ``'built-in'`` / ``'smarts'``), which strictly uses built-in SMARTS without invoking pKasso.
+    """
+    pka_src = str(cfg.get("figures", {}).get("pka_source", "predict")).strip().lower()
+    if pka_src in ("builtin", "built-in", "smarts"):
+        return "smarts", ""
+    from . import pka_pkasso
+    if pka_pkasso.executable() is None:
+        return "smarts", ""
+    preferred = str(cfg.get("figures", {}).get("pka_model", "unipka"))
+    if pka_pkasso.status(preferred)[0]:
+        return "pkasso", preferred
+    if preferred != "molgpka" and pka_pkasso.status("molgpka")[0]:
+        return "pkasso", "molgpka"
+    return "smarts", ""
+
+
+def _apply_protonation_ph(cfg: dict, specs: list[MoleculeSpec]) -> None:
+    """Optionally generate the dominant protonation microspecies at ``molecules.protonation_ph``."""
+    raw_ph = cfg.get("molecules", {}).get("protonation_ph")
+    if raw_ph is None or raw_ph == "":
+        return
+    ph = float(raw_ph)
+    from . import pka, pka_pkasso, properties
+
+    engine_kind, pkasso_model = _select_protonation_engine(cfg)
+    work = Path(cfg["execution"]["work_dir"])
+    cache_path = work / "pkasso_protonation_cache.json"
+    model_dir = str(cfg.get("figures", {}).get("pka_model_dir") or "").strip() or None
+
+    if engine_kind == "smarts":
+        pka_src = str(cfg.get("figures", {}).get("pka_source", "predict")).strip().lower()
+        key = ("smarts", pka_src)
+        if key not in _PROTONATION_NOTES_SHOWN:
+            _PROTONATION_NOTES_SHOWN.add(key)
+            if pka_src not in ("builtin", "built-in", "smarts"):
+                warn("molecules.protonation_ph: pKasso is not installed; using built-in SMARTS "
+                     "protonation rules (run `dft install-pkasso` for trained microstate prediction)")
+
+    for spec in specs:
+        orig_heavy = heavy_atom_mol(spec.mol)
+        try:
+            orig_smi = Chem.MolToSmiles(orig_heavy, isomericSmiles=True)
+        except Exception:
+            orig_smi = spec.smiles
+        spec.input_smiles = orig_smi
+        spec.input_charge = spec.charge
+        spec.protonation_ph = ph
+
+        # Rule A: explicit charge overrides always take precedence.
+        if _override(cfg, "charges", spec.name) is not None or cfg["molecules"]["charge_mode"] == "fixed":
+            spec.protonation_engine = "skipped (explicit charge override)"
+            spec.notes.append(
+                f"protonation_ph={ph:g} skipped: explicit charge override active ({spec.charge_origin})"
+            )
+            continue
+
+        # Rule B: never alter species outside the organic drug domain (TMs, radicals, open-shell).
+        why = properties.outside_drug_domain(spec.mol, multiplicity=spec.multiplicity)
+        if why:
+            spec.protonation_engine = f"skipped ({why})"
+            spec.notes.append(f"protonation_ph={ph:g} skipped ({why})")
+            continue
+
+        # Run selected engine (with clean SMARTS fallback if pKasso fails on a specific compound).
+        res = None
+        if engine_kind == "pkasso":
+            try:
+                res = pka_pkasso.protonate(
+                    spec.mol, ph, model=pkasso_model,
+                    cache_path=cache_path, model_dir=model_dir,
+                )
+            except pka_pkasso.PkassoError as exc:
+                warn(f"{spec.name}: pKasso protonation failed ({exc}) - falling back to built-in SMARTS")
+                res = pka.protonate_at_ph(spec.mol, ph)
+        else:
+            res = pka.protonate_at_ph(spec.mol, ph)
+
+        spec.protonation_engine = str(res["engine"])
+        if not res["changed"]:
+            spec.protonation_changed = False
+            continue
+
+        # Preserve neutral parent structure for downstream RDKit clogP/TPSA/HBD/logD/CNS MPO.
+        neutral_parent = pka._neutral(spec.mol)
+        spec.parent_mol = Chem.AddHs(Chem.Mol(neutral_parent))
+
+        prot_heavy = res["mol"]
+        had_3d = bool(spec.has_3d)
+        if had_3d:
+            new_mol, kept_3d = _update_3d_protonated(spec.mol, prot_heavy)
+            spec.mol = new_mol
+            spec.has_3d = kept_3d
+            if kept_3d:
+                spec.notes.append(
+                    f"protonated at pH {ph:g} ({spec.input_charge:+d} -> {int(res['charge']):+d}, "
+                    f"{spec.protonation_engine}); 3D heavy-atom coordinates preserved and hydrogens relaxed"
+                )
+            else:
+                spec.notes.append(
+                    f"protonated at pH {ph:g} ({spec.input_charge:+d} -> {int(res['charge']):+d}, "
+                    f"{spec.protonation_engine}); connectivity/tautomer changed - generating fresh 3D conformer"
+                )
+        else:
+            spec.mol = Chem.AddHs(Chem.Mol(prot_heavy))
+            spec.has_3d = False
+            spec.notes.append(
+                f"protonated at pH {ph:g} ({spec.input_charge:+d} -> {int(res['charge']):+d}, "
+                f"{spec.protonation_engine})"
+            )
+
+        spec.smiles = str(res["smiles"])
+        spec.charge = int(res["charge"])
+        spec.charge_origin = f"protonated at pH {ph:g} ({spec.protonation_engine})"
+        spec.multiplicity, spec.multiplicity_origin = _multiplicity_for(spec.mol, spec.charge, cfg, spec.name)
+        spec.protonation_changed = True
 
 
 _ELEMENT_NOTES_SHOWN: set = set()
@@ -386,13 +580,25 @@ def write_manifest(cfg: dict, specs: dict[str, MoleculeSpec]) -> Path:
     import pandas as pd
     work = Path(cfg["execution"]["work_dir"])
     work.mkdir(parents=True, exist_ok=True)
-    rows = [{
-        "molecule": s.name, "formula": s.formula, "n_atoms": s.n_atoms,
-        "charge": s.charge, "charge_origin": s.charge_origin,
-        "multiplicity": s.multiplicity, "multiplicity_origin": s.multiplicity_origin,
-        "n_electrons": s.n_electrons, "geometry_from_file": s.has_3d,
-        "source": s.source, "source_path": s.source_path or "", "smiles": s.smiles,
-    } for s in specs.values()]
+    has_ph = any(s.protonation_ph is not None for s in specs.values())
+    rows = []
+    for s in specs.values():
+        row = {
+            "molecule": s.name, "formula": s.formula, "n_atoms": s.n_atoms,
+            "charge": s.charge, "charge_origin": s.charge_origin,
+            "multiplicity": s.multiplicity, "multiplicity_origin": s.multiplicity_origin,
+            "n_electrons": s.n_electrons, "geometry_from_file": s.has_3d,
+            "source": s.source, "source_path": s.source_path or "", "smiles": s.smiles,
+        }
+        if has_ph:
+            row.update({
+                "input_smiles": s.input_smiles or s.smiles,
+                "input_charge": s.charge if s.input_charge is None else s.input_charge,
+                "protonation_ph": s.protonation_ph,
+                "protonation_engine": s.protonation_engine,
+                "protonation_changed": bool(s.protonation_changed),
+            })
+        rows.append(row)
     path = work / "molecules.csv"
     pd.DataFrame(rows).to_csv(path, index=False)
     return path

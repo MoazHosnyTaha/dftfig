@@ -28,6 +28,7 @@ FIGURE_TITLES = {
     "ir_spectrum": "Harmonic infrared spectra",
     "uv_spectrum": "UV-Vis absorption spectra (TDDFT vertical excitations)",
     "nmr_spectrum": "1H NMR spectra (GIAO chemical shifts)",
+    "nmr_13c_spectrum": "13C NMR spectra (GIAO chemical shifts)",
     "spin_density": "Atomic spin populations of open-shell molecules",
 }
 
@@ -330,6 +331,40 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                       + "; ".join(f"{r.molecule}: {int(r.saddle_restarts)} restart"
                                   f"{'s' if r.saddle_restarts > 1 else ''}{last(r.molecule)}"
                                   for r in rs.itertuples()) + ").")
+    prot_ph = (c.get("molecules") or {}).get("protonation_ph")
+    mol_df = data.get("molecules")
+    if prot_ph is not None or (mol_df is not None and "protonation_ph" in mol_df and mol_df["protonation_ph"].notna().any()):
+        ph_val = float(prot_ph) if prot_ph is not None else float(mol_df["protonation_ph"].dropna().iloc[0])
+        engines: list[str] = []
+        changed_desc: list[str] = []
+        if mol_df is not None and "protonation_engine" in mol_df:
+            raw_eng = [str(x) for x in mol_df["protonation_engine"].dropna()
+                       if str(x) and not str(x).startswith("skipped")]
+            for eng in sorted(set(raw_eng)):
+                if eng.startswith("pkasso:"):
+                    model = eng.split(":", 1)[1]
+                    ks = ["pkasso"] + {"unipka": ["unipka"], "molgpka": ["molgpka"],
+                                       "mixed": ["unipka", "molgpka"]}.get(model, [])
+                    engines.append(f"pKasso ({model} model) {cite(*ks)}")
+                elif eng == "smarts":
+                    engines.append("the built-in SMARTS ionization rules")
+                else:
+                    engines.append(eng)
+            if "protonation_changed" in mol_df:
+                for mr in mol_df.itertuples():
+                    if _as_bool(getattr(mr, "protonation_changed", False)):
+                        iq = getattr(mr, "input_charge", 0)
+                        q = getattr(mr, "charge", 0)
+                        iq_s = f"{int(iq):+d}" if not pd.isna(iq) and int(iq) else "0"
+                        q_s = f"{int(q):+d}" if not pd.isna(q) and int(q) else "0"
+                        changed_desc.append(f"{mr.molecule} ({iq_s} to {q_s})")
+        eng_text = f" using {_join(engines)}" if engines else ""
+        chg_text = (f" Charge states were updated for {_join(changed_desc)}."
+                    if changed_desc else " All input structures were already in their dominant microstate.")
+        s += (f" Prior to DFT optimization, dominant protonation microspecies at pH {ph_val:g} were "
+              f"generated{eng_text}.{chg_text} Physicochemical descriptors (Crippen logP, TPSA, HBD, "
+              f"derived logD and CNS MPO) were evaluated on the neutral parent structures so ionization "
+              f"was not double-counted.")
     paras.append(s)
 
     # --- property step, IE/EA, Fukui -------------------------------------------------
@@ -439,7 +474,7 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                 ks = ["pkasso"] + {"unipka": ["unipka"], "molgpka": ["molgpka"],
                                    "mixed": ["unipka", "molgpka"]}.get(model, [])
                 names.append(f"pKasso with the {model or 'default'} model {cite(*ks)}")
-            elif x in ("predict", "predicted", "smarts", "built-in"):
+            elif x in ("predict", "predicted", "smarts", "built-in", "builtin"):
                 names.append("the built-in table of class-average pKa values (a lookup, accurate to "
                              "about 1.5 units for the classes it knows)")
             else:
@@ -469,16 +504,26 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                 cite.todo.append(f"add the citation for the NMR basis set {basis}")
         nmr_lvl_cite = f" {cite(*nmr_refs)}" if nmr_refs else ""
         src = sorted({str(x).split(" over ")[0] for x in data["nmr_env"]["source"].dropna()})
+        els = (sorted(set(data["nmr_env"]["element"].dropna().astype(str)),
+                      key=lambda e: (0 if e == "H" else 1 if e == "C" else 9, e))
+               if "element" in data["nmr_env"] else ["H"])
+        nuc_labels = [{"H": "1H", "C": "13C"}.get(e, e) for e in els]
+        nuc_str = _join(nuc_labels) or "1H"
+        extra_nmr = []
+        if "H" in els:
+            extra_nmr.append("Shifts of OH, NH and SH protons are not reliable in an implicit solvent.")
+        if "C" in els:
+            extra_nmr.append("13C spectra are plotted as broadband proton-decoupled singlets.")
+        extra_txt = (" " + " ".join(extra_nmr)) if extra_nmr else ""
         paras.append(
-            f"NMR isotropic shieldings were calculated with the gauge-including atomic orbital (GIAO) "
+            f"{nuc_str} NMR isotropic shieldings were calculated with the gauge-including atomic orbital (GIAO) "
             f"method {cite('ditchfield1974', 'wolinski1990')} at {_method_basis(fn, basis)}{nmr_lvl_cite} "
             f"on the optimized geometries {_in_media(so['solvents'])} in ORCA {orca_v}. Chemical shifts are "
             f"delta = sigma(ref) - sigma, "
             f"with the reference ({nm_.get('reference_smiles', 'C[Si](C)(C)C')}) optimized and its "
             f"shielding calculated at the same level. Nuclei equivalent by connectivity were averaged "
-            f"(fast exchange), so each environment is one line, and no spin-spin coupling is modelled. "
-            f"Shifts of OH, NH and SH protons are not reliable in an implicit solvent. The shifts are "
-            f"from the {_join(src) or 'single optimized structure'}.")
+            f"(fast exchange), so each environment is one line, and no spin-spin coupling is modelled."
+            f"{extra_txt} The shifts are from the {_join(src) or 'single optimized structure'}.")
         ms = data.get("nmr_env_microsolv")
         if ms is not None and len(ms):
             n_solv = int(nm_.get("explicit_solvent") or 0)
@@ -500,8 +545,18 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
                       "isolated solutes (no frequencies). ")
             if co is not None and len(co) and "converged" in co:
                 conv = co["converged"].astype(str).str.lower().eq("true")
+                cont_clause = ""
+                if "restarts" in co:
+                    restarted = co[conv & (co["restarts"].fillna(0).astype(int) > 0)]
+                    if len(restarted):
+                        items = [
+                            f"{r.molecule}/{r.solvent}: {int(r.restarts)} restart"
+                            f"{'s' if int(r.restarts) > 1 else ''}"
+                            for r in restarted.itertuples()
+                        ]
+                        cont_clause = f" ({len(restarted)} after automatic continuation: {'; '.join(items)})"
                 s += (f"{int(conv.sum())} of {len(co)} cluster optimizations converged to ORCA's default "
-                      f"criteria; only converged clusters were used. ")
+                      f"criteria{cont_clause}; only converged clusters were used. ")
             s += ("Shieldings were computed for the whole cluster at the NMR level and only the solute "
                   "atoms were kept, referenced to the same TMS shielding. Each cluster is a single "
                   "stochastic sample of the solvent shell.")
@@ -591,6 +646,12 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
             m = mol[mol["molecule"] == r.molecule].iloc[0]
             formula = "" if pd.isna(m["formula"]) else str(m["formula"])
             charge = "" if pd.isna(m["charge"]) else (f"{int(m['charge']):+d}" if int(m["charge"]) else "0")
+            if "protonation_changed" in m.index and _as_bool(m["protonation_changed"]):
+                iq = m.get("input_charge")
+                ph_m = m.get("protonation_ph")
+                if not pd.isna(iq) and not pd.isna(ph_m):
+                    iq_s = f"{int(iq):+d}" if int(iq) else "0"
+                    charge = f"{charge} (from {iq_s} at pH {float(ph_m):g})"
         freq = _f(lowest[r.molecule], 1) if lowest is not None else ""
         is_min_raw = getattr(r, "is_minimum", None)
         min_cell = "-" if pd.isna(is_min_raw) else ("yes" if bool(is_min_raw) else "NO")
@@ -624,6 +685,15 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
             blocks.append(("table", ["Molecule", "Computed 1H shifts, ppm (protons)"], nrows,
                            "GIAO shifts against the computed reference, one entry per proton "
                            "environment. No coupling is modelled."))
+        c13_rows = []
+        for (mname, _med), g in nme[nme["element"] == "C"].groupby(["molecule", "medium"], sort=False):
+            parts = [f"{r.shift_ppm:.1f} ({int(r.n_atoms)}C)"
+                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            c13_rows.append([mname, "; ".join(parts)])
+        if c13_rows:
+            blocks.append(("table", ["Molecule", "Computed 13C shifts, ppm (carbons)"], c13_rows,
+                           "GIAO 13C chemical shifts against the computed reference, one entry per "
+                           "symmetry-equivalent carbon environment (proton-decoupled)."))
 
     nms = data.get("nmr_env_microsolv")
     if nms is not None and len(nms) and "element" in nms:
@@ -639,6 +709,16 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
                            "Cluster-continuum GIAO 1H shifts (explicit solvent shell + continuum) "
                            "against the computed reference, solute atoms only. Each cluster is a "
                            "single stochastic sample of the solvent shell."))
+        ms_c13_rows = []
+        for (mname, med_val), g in nms[nms["element"] == "C"].groupby(["molecule", "medium"], sort=False):
+            parts = [f"{r.shift_ppm:.1f} ({int(r.n_atoms)}C)"
+                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            ms_c13_rows.append([str(mname), str(med_val), "; ".join(parts)])
+        if ms_c13_rows:
+            blocks.append(("table", ["Molecule", "Medium", "Cluster-continuum 13C shifts, ppm (carbons)"],
+                           ms_c13_rows,
+                           "Cluster-continuum GIAO 13C shifts (explicit solvent shell + continuum) "
+                           "against the computed reference, solute carbons only."))
 
     co = data.get("cluster_opt")
     if co is not None and len(co):
@@ -646,15 +726,17 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
         for _, r in co.iterrows():
             n_atoms = "" if pd.isna(r.get("n_atoms")) else str(int(r["n_atoms"]))
             pre = "yes" if _as_bool(r.get("xtb_preopt")) else "no"
-            cycles = "" if pd.isna(r.get("cycles")) else str(int(r["cycles"]))
+            tot = r.get("total_cycles") if "total_cycles" in co.columns and not pd.isna(r.get("total_cycles")) else r.get("cycles")
+            cycles = "" if pd.isna(tot) else str(int(tot))
+            restarts = "0" if ("restarts" not in co.columns or pd.isna(r.get("restarts"))) else str(int(r["restarts"]))
             conv = "yes" if _as_bool(r.get("converged")) else "NO"
             state = "" if pd.isna(r.get("state")) else str(r["state"])
             crows.append([str(r.get("molecule", "")), str(r.get("solvent", "")),
-                          n_atoms, pre, cycles, conv, state])
+                          n_atoms, pre, restarts, cycles, conv, state])
         blocks.append(("table", ["Molecule", "Solvent", "Cluster atoms", "xTB pre-opt",
-                                 "Cycles", "Converged", "Status"], crows,
-                       "Microsolvation cluster optimization convergence. Only converged clusters "
-                       "enter the cluster-continuum NMR table."))
+                                 "Restarts", "Cycles", "Converged", "Status"], crows,
+                       "Microsolvation cluster optimization convergence. Restarts: automatic "
+                       "continuations required. Only converged clusters enter the cluster-continuum NMR table."))
 
     uvs = data.get("uv_summary")
     if uvs is not None and len(uvs):

@@ -147,3 +147,131 @@ def test_figure_writes_the_spectrum_and_its_numbers(ctx):
 def test_figure_without_shifts_writes_nothing(ctx):
     (Path(ctx.config["execution"]["work_dir"]) / "nmr_environments.csv").unlink()
     assert nmr_spectrum.build(ctx) == []
+
+
+# ============================================================ Week 3 13C GIAO NMR regressions
+OUT_HC = """
+--------------------------------
+CHEMICAL SHIELDING SUMMARY (ppm)
+--------------------------------
+
+
+  Nucleus  Element    Isotropic     Anisotropy
+  -------  -------  ------------   ------------
+      0       C          -12.400         95.200
+      1       C          165.800         24.100
+      2       H           30.500          6.000
+      3       H           30.400          6.100
+      4       H           30.600          5.900
+      5       H           22.100         12.300
+
+
+NMR shielding tensor and spin rotation calculation done in   0.2 sec
+"""
+
+
+def test_parse_nuclei_handles_canonical_and_aliases():
+    assert nmr.parse_nuclei("H") == ["H"]
+    assert nmr.parse_nuclei("1H") == ["H"]
+    assert nmr.parse_nuclei("C") == ["C"]
+    assert nmr.parse_nuclei("13C") == ["C"]
+    assert nmr.parse_nuclei("H,C") == ["H", "C"]
+    assert nmr.parse_nuclei("C,H") == ["H", "C"]
+    assert nmr.parse_nuclei("both") == ["H", "C"]
+    assert nmr.parse_nuclei("1H+13C") == ["H", "C"]
+    assert nmr.canonical_nuclei("13C") == "C"
+    assert nmr.canonical_nuclei("both") == "H,C"
+
+
+def test_13c_shieldings_parsing_tms_referencing_and_equivalence(make_cfg, tmp_path):
+    rows = parsers.shieldings(OUT_HC)
+    c_rows = [r for r in rows if r["element"] == "C"]
+    assert [r["index"] for r in c_rows] == [0, 1]
+    assert c_rows[0]["sigma"] == pytest.approx(-12.4)       # negative carbonyl shielding
+
+    # Symmetric phenol carbons pair up into 4 environments: C-OH (1), ortho (2), meta (2), para (1)
+    phenol = Chem.AddHs(Chem.MolFromSmiles("Oc1ccccc1"))
+    c_envs = nmr.environments(phenol, "C")
+    assert sorted(e["n"] for e in c_envs) == [1, 1, 2, 2]
+    assert all(not e["exchangeable"] for e in c_envs)
+
+    # Acetic acid C=O (idx 1) and CH3 (idx 0) referenced against TMS C (sigma=188.0)
+    acoh = Chem.AddHs(Chem.MolFromSmiles("CC(=O)O"))
+    sigma_ac = {0: 165.8, 1: 10.5, 4: 29.8, 5: 29.7, 6: 29.9, 7: 20.5}
+    atoms, envs = nmr.shift_tables(acoh, sigma_ac, {"C": 188.0, "H": 31.8}, "AcOH", "water", "single optimized structure")
+    c_env = envs[envs["element"] == "C"].sort_values("shift_ppm", ascending=False)
+    assert list(c_env["shift_ppm"]) == pytest.approx([177.5, 22.2])
+    assert list(c_env["n_atoms"]) == [1, 1]
+
+    # Molecule with no carbons (H2O) returns empty DataFrames cleanly without crashing
+    water = Chem.AddHs(Chem.MolFromSmiles("O"))
+    a_empty, e_empty = nmr.shift_tables(water, {0: 300.0, 1: 28.0, 2: 28.0}, {"C": 188.0}, "W", "water", "single")
+    assert a_empty.empty and e_empty.empty
+
+    # 13C-only ORCA input emits only C nucleus block
+    cfg = make_cfg(**{"nmr.enabled": True, "nmr.nuclei": "C", "solvation.solvents": ["water"]})
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    from dftfig.molecules import MoleculeSpec
+    inp = orca_io.write_input(cfg, MoleculeSpec("AcOH", acoh, 0, 1, "smiles"), "water", "nmr", geom_xyz="a.xyz")
+    txt = inp.read_text()
+    assert "Nuclei = all C { shift }" in txt and "Nuclei = all H { shift }" not in txt
+
+
+def test_nmr_13c_only_and_both_spectra_figures(make_cfg, tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    work = tmp_path / "runs"
+    work.mkdir()
+    cfg = make_cfg(**{"solvation.solvents": ["water"], "figures.reference_solvent": "water",
+                      "nmr.enabled": True, "nmr.nuclei": "H,C"})
+    cfg["execution"]["work_dir"] = str(work)
+    comp = {"AcOH": Compound("AcOH", None, 0, 1, "C2H4O2", work / "AcOH")}
+
+    # 1. Both 1H and 13C present -> emits BOTH nmr_spectrum and nmr_13c_spectrum
+    pd.DataFrame([
+        {"molecule": "AcOH", "medium": "water", "environment": "H1", "element": "H", "n_atoms": 3,
+         "exchangeable": False, "shift_ppm": 2.1, "atoms_0based": "4 5 6", "source": "single optimized structure"},
+        {"molecule": "AcOH", "medium": "water", "environment": "H2", "element": "H", "n_atoms": 1,
+         "exchangeable": True, "shift_ppm": 11.4, "atoms_0based": "7", "source": "single optimized structure"},
+        {"molecule": "AcOH", "medium": "water", "environment": "C1", "element": "C", "n_atoms": 1,
+         "exchangeable": False, "shift_ppm": 177.5, "atoms_0based": "1", "source": "single optimized structure"},
+        {"molecule": "AcOH", "medium": "water", "environment": "C2", "element": "C", "n_atoms": 1,
+         "exchangeable": False, "shift_ppm": 22.2, "atoms_0based": "0", "source": "single optimized structure"},
+    ]).to_csv(work / "nmr_environments.csv", index=False)
+    ctx_both = FigureContext(cfg, comp, pd.DataFrame(), pd.DataFrame(), tmp_path / "fig_both", {})
+    before = set(plt.get_fignums())
+    paths_both = nmr_spectrum.build(ctx_both)
+    assert set(plt.get_fignums()) == before
+    names_both = {Path(p).name for p in paths_both}
+    assert {"nmr_spectrum.png", "nmr_spectra.csv", "nmr_13c_spectrum.png", "nmr_13c_spectra.csv"} <= names_both
+    c13_df = pd.read_csv(tmp_path / "fig_both" / "nmr_13c_spectra.csv")
+    assert c13_df["shift_ppm"].min() == pytest.approx(-5.0)
+    assert c13_df["shift_ppm"].max() == pytest.approx(220.0)
+    # Peak maximum near carbonyl 177.5 ppm and methyl 22.2 ppm should have equal proton-decoupled intensity
+    p_co = c13_df[(c13_df["shift_ppm"] > 175) & (c13_df["shift_ppm"] < 180)]["intensity"].max()
+    p_me = c13_df[(c13_df["shift_ppm"] > 20) & (c13_df["shift_ppm"] < 25)]["intensity"].max()
+    assert p_co == pytest.approx(p_me, rel=0.05)
+
+    # 2. 13C only -> emits only nmr_13c_spectrum without spurious empty return
+    pd.DataFrame([
+        {"molecule": "AcOH", "medium": "water", "environment": "C1", "element": "C", "n_atoms": 1,
+         "exchangeable": False, "shift_ppm": 177.5, "atoms_0based": "1", "source": "single optimized structure"},
+    ]).to_csv(work / "nmr_environments.csv", index=False)
+    ctx_c = FigureContext(cfg, comp, pd.DataFrame(), pd.DataFrame(), tmp_path / "fig_c", {})
+    paths_c = nmr_spectrum.build(ctx_c)
+    names_c = {Path(p).name for p in paths_c}
+    assert {"nmr_13c_spectrum.png", "nmr_13c_spectra.csv"} <= names_c
+    assert "nmr_spectrum.png" not in names_c
+
+
+def test_estimate_nmr_job_count_unchanged_for_13c(make_cfg):
+    from dftfig import config as C
+    ests = [
+        C.estimate(make_cfg(**{"molecules.definitions": {"A": "CCO", "B": "CC(=O)O"},
+                               "solvation.solvents": ["water"], "nmr.enabled": True, "nmr.nuclei": nuc}))
+        for nuc in ("H", "C", "H,C")
+    ]
+    assert ests[0]["nmr_jobs"] == ests[1]["nmr_jobs"] == ests[2]["nmr_jobs"]
+    assert ests[0]["total_orca_jobs"] == ests[1]["total_orca_jobs"] == ests[2]["total_orca_jobs"]

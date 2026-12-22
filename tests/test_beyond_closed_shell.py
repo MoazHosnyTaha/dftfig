@@ -995,3 +995,225 @@ def test_descriptors_tracks_adiabatic_ion_spin_state_switches(tmp_path):
     for col in ("cation_multiplicity", "anion_multiplicity",
                 "adiabatic_cation_multiplicity", "adiabatic_anion_multiplicity"):
         assert col not in df_c.columns
+
+
+# =========================================================== Week 3 v1.2.0 scientific upgrades
+def test_cluster_continuation_escalates_ram_safely_and_reuses_on_resume(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from dftfig import microsolv as MS
+    from dftfig import nmr as N
+    from dftfig import parsers, runner
+
+    cfg = _cfg(solvation__solvents=["dmso"], nmr__explicit_solvent=1, nmr__cluster_max_restarts=2)
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["execution"]["dry_run"] = False
+    spec = _spec("O", cfg, name="W")
+
+    d = tmp_path / "W" / "dmso"
+    d.mkdir(parents=True)
+    (d / "W_dmso_opt.xyz").write_text("3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n")
+
+    opt_inputs: list[str] = []
+    nmr_called = []
+
+    def fake_run_many(cfg_, jobs):
+        res = []
+        for inp, label in jobs:
+            inp = Path(inp)
+            out = inp.with_suffix(".out")
+            reused = (cfg_["execution"]["resume"] and out.exists()
+                      and parsers.terminated_normally(out)
+                      and runner._keywords_changed(inp, out) is None)
+            if not reused:
+                txt = inp.read_text()
+                echo = "".join(f"|{i:3d}> {ln}\n" for i, ln in enumerate(txt.splitlines(), 1))
+                header = "INPUT FILE\n" + echo + "****END OF INPUT****\n"
+                if "solvator" in inp.name:
+                    out.write_text(header + _DONE)
+                    inp.with_suffix(".solvator.xyz").write_text(_START)
+                elif "xtbopt" in inp.name:
+                    out.write_text(header + "GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE)
+                    inp.with_suffix(".xyz").write_text(_START)
+                    inp.with_suffix(".hess").write_text("$orca_hessian_file\n")
+                else:
+                    opt_inputs.append(txt)
+                    attempt_idx = len(opt_inputs) - 1
+                    inp.with_suffix(".xyz").write_text(_LAST)
+                    if attempt_idx == 0:
+                        # Attempt 0: step limit after 3 cycles, writes carthess (_STEP_LIMIT has 1 cycle)
+                        inp.with_suffix(".carthess").write_text("updated_hess_0")
+                        out.write_text(header + "GEOMETRY OPTIMIZATION CYCLE\n" * 2 + _STEP_LIMIT)
+                    elif attempt_idx == 1:
+                        # Attempt 1: step limit after 4 cycles (_STEP_LIMIT has 1 cycle)
+                        out.write_text(header + "GEOMETRY OPTIMIZATION CYCLE\n" * 3 + _STEP_LIMIT)
+                    else:
+                        # Attempt 2 (Cartesian L-BFGS): converges in 5 cycles
+                        out.write_text(header + "GEOMETRY OPTIMIZATION CYCLE\n" * 5 + "HURRAY" + _DONE)
+            res.append({"ok": True, "input": str(inp), "output": str(out), "reused": reused, "label": label})
+        return res
+
+    monkeypatch.setattr(runner, "run_many", fake_run_many)
+
+    def fake_nmr(cfg_, specs_, label, manifest_tag="nmr"):
+        nmr_called.extend(specs_.keys())
+        return {("W_microsolv", "dmso"): [
+            {"index": 0, "element": "O", "sigma": 300.0},
+            {"index": 1, "element": "H", "sigma": 26.0},
+            {"index": 2, "element": "H", "sigma": 26.0},
+        ]}
+
+    monkeypatch.setattr(N, "_run_nmr_jobs", fake_nmr)
+
+    atoms, envs = MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.8})
+    assert len(opt_inputs) == 3
+    # DFT level (! keyword line) and %cpcm block stay strictly identical across all 3 attempts.
+    kw_lines = [t.splitlines()[0] for t in opt_inputs]
+    assert kw_lines[0] == kw_lines[1] == kw_lines[2]
+    # Attempt 1: damped RFO using *_restart.carthess (never xtbopt.hess), no Calc_Hess.
+    assert "Trust -0.15" in opt_inputs[1] and "MaxStep 0.20" in opt_inputs[1]
+    assert 'InHessName "W_microsolv_dmso_restart.carthess"' in opt_inputs[1]
+    assert "xtbopt.hess" not in opt_inputs[1] and "Calc_Hess" not in opt_inputs[1]
+    # Attempt 2: RAM-safe Cartesian L-BFGS (no Calc_Hess).
+    assert "Update LBFGS" in opt_inputs[2] and "Coordsys Cartesian" in opt_inputs[2]
+    assert "Trust -0.10" in opt_inputs[2] and "MaxStep 0.15" in opt_inputs[2]
+    assert "Calc_Hess" not in opt_inputs[2] and "xtbopt.hess" not in opt_inputs[2]
+
+    cdir = tmp_path / "W_microsolv" / "dmso"
+    assert (cdir / f"{_STEM}_opt_attempt1.out").exists()
+    assert (cdir / f"{_STEM}_opt_attempt2.out").exists()
+
+    co = pd.read_csv(tmp_path / "cluster_opt_microsolv.csv")
+    assert len(co) == 1
+    r = co.iloc[0]
+    assert bool(r["converged"]) is True
+    assert int(r["restarts"]) == 2
+    assert int(r["cycles"]) == 5
+    assert int(r["total_cycles"]) == 3 + 4 + 5
+    assert "Cartesian L-BFGS" in str(r["strategy"])
+    assert nmr_called == ["W_microsolv"] and envs is not None and len(envs) == 1
+
+    # Subsequent run with resume=True reuses converged output immediately (0 new opt runs).
+    opt_inputs.clear()
+    MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.8})
+    assert opt_inputs == []
+
+
+def test_cluster_continuation_attempt3_uses_exact_hessian_and_strict_gate_holds(tmp_path, monkeypatch):
+    import pandas as pd
+
+    from dftfig import microsolv as MS
+    from dftfig import nmr as N
+    from dftfig import runner
+
+    cfg = _cfg(solvation__solvents=["dmso"], nmr__explicit_solvent=1,
+               nmr__cluster_max_restarts=3, nmr__cluster_opt_maxiter=40)
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["execution"]["dry_run"] = False
+    spec = _spec("O", cfg, name="W")
+
+    d = tmp_path / "W" / "dmso"
+    d.mkdir(parents=True)
+    (d / "W_dmso_opt.xyz").write_text("3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n")
+
+    opt_inputs: list[str] = []
+    nmr_called = []
+
+    def fake_run_many(cfg_, jobs):
+        res = []
+        for inp, label in jobs:
+            inp = Path(inp)
+            out = inp.with_suffix(".out")
+            txt = inp.read_text()
+            if "solvator" in inp.name:
+                out.write_text(_DONE)
+                inp.with_suffix(".solvator.xyz").write_text(_START)
+            elif "xtbopt" in inp.name:
+                out.write_text("GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE)
+                inp.with_suffix(".xyz").write_text(_START)
+                inp.with_suffix(".hess").write_text("$orca_hessian_file\n")
+            else:
+                opt_inputs.append(txt)
+                # Never converges, no carthess written -> Attempt 1 must use InHess Almloef,
+                # Attempt 2 Cartesian L-BFGS, Attempt 3 exact Hessian refresh (2 cycles each).
+                inp.with_suffix(".xyz").write_text(_LAST)
+                out.write_text("GEOMETRY OPTIMIZATION CYCLE\n" + _STEP_LIMIT)
+            res.append({"ok": True, "input": str(inp), "output": str(out), "reused": False, "label": label})
+        return res
+
+    monkeypatch.setattr(runner, "run_many", fake_run_many)
+    monkeypatch.setattr(N, "_run_nmr_jobs", lambda c, sp, *a, **k: nmr_called.extend(sp.keys()) or {})
+
+    assert MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.8}) is None
+    assert len(opt_inputs) == 4          # initial + 3 restarts
+    # Every attempt honors explicit cluster_opt_maxiter=40 as per-attempt cap.
+    assert all("MaxIter 40" in t for t in opt_inputs)
+    assert "InHess Almloef" in opt_inputs[1] and "Calc_Hess" not in opt_inputs[1]
+    assert "Update LBFGS" in opt_inputs[2] and "Calc_Hess" not in opt_inputs[2]
+    assert "Calc_Hess true" in opt_inputs[3] and "Recalc_Hess 25" in opt_inputs[3]
+    # Strict convergence gate: unconverged cluster must NOT enter NMR.
+    assert nmr_called == []
+    co = pd.read_csv(tmp_path / "cluster_opt_microsolv.csv")
+    assert bool(co.iloc[0]["converged"]) is False
+    assert int(co.iloc[0]["restarts"]) == 3
+    assert int(co.iloc[0]["total_cycles"]) == 8
+
+
+def test_cluster_continuation_stops_immediately_on_zero_cycle_crash(tmp_path, monkeypatch):
+    from dftfig import microsolv as MS
+    from dftfig import nmr as N
+    from dftfig import runner
+
+    cfg = _cfg(solvation__solvents=["dmso"], nmr__explicit_solvent=1, nmr__cluster_max_restarts=2)
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["execution"]["dry_run"] = False
+    spec = _spec("O", cfg, name="W")
+
+    d = tmp_path / "W" / "dmso"
+    d.mkdir(parents=True)
+    (d / "W_dmso_opt.xyz").write_text("3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n")
+
+    opt_runs = []
+
+    def fake_run_many(cfg_, jobs):
+        res = []
+        for inp, label in jobs:
+            inp = Path(inp)
+            out = inp.with_suffix(".out")
+            if "solvator" in inp.name:
+                out.write_text(_DONE)
+                inp.with_suffix(".solvator.xyz").write_text(_START)
+            elif "xtbopt" in inp.name:
+                out.write_text("HURRAY" + _DONE)
+                inp.with_suffix(".xyz").write_text(_START)
+            else:
+                opt_runs.append(inp.name)
+                out.write_text("SCF NOT CONVERGED\nORCA finished by error termination\n")
+            res.append({"ok": False, "input": str(inp), "output": str(out), "reused": False, "label": label})
+        return res
+
+    monkeypatch.setattr(runner, "run_many", fake_run_many)
+    monkeypatch.setattr(N, "_run_nmr_jobs", lambda *a, **k: {})
+
+    assert MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.8}) is None
+    assert len(opt_runs) == 1             # zero-cycle SCF crash is NOT retried
+
+
+def test_week3_hash_neutral_keys_preserve_legacy_config_sha():
+    cfg = P.defaults()
+    base = provenance.config_sha(cfg)
+    assert "molecules.protonation_ph" in provenance.HASH_NEUTRAL_AT_DEFAULT
+    assert "nmr.cluster_max_restarts" in provenance.HASH_NEUTRAL_AT_DEFAULT
+    assert "figures.nmr_13c_fwhm_ppm" in provenance.HASH_NEUTRAL_AT_DEFAULT
+    assert "figures.nmr_13c_range_ppm" in provenance.HASH_NEUTRAL_AT_DEFAULT
+
+    legacy = copy.deepcopy(cfg)
+    for k in provenance.HASH_NEUTRAL_AT_DEFAULT:
+        sec, name = k.split(".", 1)
+        legacy[sec].pop(name, None)
+    assert provenance.config_sha(legacy) == base
+
+    # Setting protonation_ph to a pH changes chemistry and MUST change config_sha.
+    cfg_ph = copy.deepcopy(cfg)
+    cfg_ph["molecules"]["protonation_ph"] = 7.4
+    assert provenance.config_sha(cfg_ph) != base

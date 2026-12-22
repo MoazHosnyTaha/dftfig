@@ -147,6 +147,11 @@ STEP_PURPOSE = {
 }
 
 
+def _nmr_nuclei(raw) -> list[str]:
+    from . import nmr
+    return nmr.parse_nuclei(raw)
+
+
 # A parameter that cannot take effect given the other answers is not asked about.
 def _relevant(key: str, cfg: dict) -> bool:
     def g(k):
@@ -192,6 +197,8 @@ def _relevant(key: str, cfg: dict) -> bool:
                                                and g("nmr.explicit_solvent") > 0,
         "nmr.cluster_opt_maxiter":     lambda: bool(g("nmr.enabled"))
                                                and g("nmr.explicit_solvent") > 0,
+        "nmr.cluster_max_restarts":    lambda: bool(g("nmr.enabled"))
+                                               and g("nmr.explicit_solvent") > 0,
         "ensemble.max_dft":            lambda: bool(g("ensemble.enabled")),
         "ensemble.window_kcal":        lambda: bool(g("ensemble.enabled")),
         "ensemble.xtb_implicit_solvent": lambda: bool(g("ensemble.enabled")),
@@ -218,6 +225,10 @@ def _relevant(key: str, cfg: dict) -> bool:
         "figures.uv_range_nm":         lambda: "uv_spectrum" in which,
         "figures.nmr_fwhm_ppm":        lambda: "nmr_spectrum" in which,
         "figures.nmr_range_ppm":       lambda: "nmr_spectrum" in which,
+        "figures.nmr_13c_fwhm_ppm":    lambda: "nmr_spectrum" in which
+                                               and "C" in _nmr_nuclei(g("nmr.nuclei")),
+        "figures.nmr_13c_range_ppm":   lambda: "nmr_spectrum" in which
+                                               and "C" in _nmr_nuclei(g("nmr.nuclei")),
         "figures.mlp_palette":         lambda: "lipophilicity" in which,
         "figures.mlp_transparency":    lambda: "lipophilicity" in which,
         "figures.mlp_show_structure":  lambda: "lipophilicity" in which,
@@ -284,7 +295,9 @@ def _recommendation(p: P.Param) -> str:
         if rec:
             return ", ".join(rec)
     val = p.default
-    if isinstance(val, bool):
+    if val is None:
+        base = "(off / disabled)"
+    elif isinstance(val, bool):
         base = "true (on)" if val else "false (off)"
     elif isinstance(val, list):
         base = ", ".join(str(x) for x in val) if val else "(none)"
@@ -303,6 +316,8 @@ def _recommendation(p: P.Param) -> str:
 
 
 def _format_val(val) -> str:
+    if val is None:
+        return "(off / disabled)"
     if isinstance(val, bool):
         return "on" if val else "off"
     if isinstance(val, list):
@@ -381,6 +396,25 @@ def _ask(p: P.Param, current):
                 console.print(f"  [bad]maximum is {p.maximum}[/bad]"); continue
             return v
     if p.kind == "float":
+        if p.nullable:
+            default_txt = "" if current is None else str(current)
+            while True:
+                raw = Prompt.ask(
+                    f"  [brand]{p.label}[/brand] [muted](number, or 'off' to disable)[/muted]",
+                    default=default_txt, console=console,
+                ).strip()
+                if raw == "" or raw.lower() in ("off", "none", "null"):
+                    return None
+                try:
+                    v = float(raw)
+                except ValueError:
+                    console.print(f"  [bad]expected a number or 'off', got {raw!r}[/bad]")
+                    continue
+                if p.minimum is not None and v < p.minimum:
+                    console.print(f"  [bad]minimum is {p.minimum}[/bad]"); continue
+                if p.maximum is not None and v > p.maximum:
+                    console.print(f"  [bad]maximum is {p.maximum}[/bad]"); continue
+                return v
         while True:
             v = FloatPrompt.ask(f"  [brand]{p.label}[/brand]", default=float(current), console=console)
             if p.minimum is not None and v < p.minimum:

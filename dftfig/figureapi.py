@@ -126,6 +126,10 @@ class Compound:
     multiplicity: int
     formula: str
     run_dir: Path                # where this compound's calculations live
+    parent_mol: Any = None       # neutral parent molecule when protonation_ph modified mol
+    protonation_ph: float | None = None
+    protonation_changed: bool = False
+    input_charge: int | None = None
 
 
 @dataclass
@@ -530,9 +534,15 @@ def build_context(cfg: dict, specs: dict, descriptors, properties) -> FigureCont
     from . import provenance
     work = Path(cfg["execution"]["work_dir"])
     compounds = {
-        name: Compound(name=name, mol=s.mol, charge=s.charge,
-                       multiplicity=s.multiplicity, formula=s.formula,
-                       run_dir=work / name)
+        name: Compound(
+            name=name, mol=s.mol, charge=s.charge,
+            multiplicity=s.multiplicity, formula=s.formula,
+            run_dir=work / name,
+            parent_mol=getattr(s, "parent_mol", None),
+            protonation_ph=getattr(s, "protonation_ph", None),
+            protonation_changed=bool(getattr(s, "protonation_changed", False)),
+            input_charge=getattr(s, "input_charge", None),
+        )
         for name, s in specs.items()
     }
     return FigureContext(

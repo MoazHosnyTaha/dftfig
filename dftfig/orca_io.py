@@ -213,8 +213,9 @@ def _post_blocks(cfg: dict, stage: str) -> list[str]:
     """Blocks ORCA wants AFTER the coordinates (the nuclear-property block names atoms)."""
     if stage != "nmr":
         return []
+    from . import nmr as _nmr
     lines = ["%eprnmr"]
-    for el in str(cfg["nmr"]["nuclei"]).replace(" ", "").split(","):
+    for el in _nmr.parse_nuclei(cfg["nmr"]["nuclei"]):
         lines.append(f"  Nuclei = all {el} {{ shift }}")
     lines.append("end")
     return ["\n".join(lines), ""]

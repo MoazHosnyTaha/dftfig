@@ -18,6 +18,46 @@ import pandas as pd
 
 REFERENCE_NAME = "TMS_ref"
 
+_NUCLEI_TOKEN_MAP = {
+    "H": ("H",),
+    "1H": ("H",),
+    "C": ("C",),
+    "13C": ("C",),
+    "BOTH": ("H", "C"),
+    "ALL": ("H", "C"),
+}
+
+
+def parse_nuclei(raw) -> list[str]:
+    """Normalize ``nmr.nuclei`` (e.g. 'H', 'C', 'H,C', '1H', '13C', 'both', '1H+13C') to elements."""
+    if raw is None:
+        return ["H"]
+    s = str(raw).strip()
+    if not s:
+        return ["H"]
+    found: list[str] = []
+    for tok in s.replace("+", ",").replace(";", ",").replace(" ", ",").split(","):
+        tok = tok.strip().upper()
+        if not tok:
+            continue
+        mapped = _NUCLEI_TOKEN_MAP.get(tok)
+        if mapped is not None:
+            for el in mapped:
+                if el not in found:
+                    found.append(el)
+        else:
+            el = tok.capitalize()
+            if el not in found:
+                found.append(el)
+    # Keep canonical order H before C when both are requested.
+    order = {"H": 0, "C": 1}
+    return sorted(found, key=lambda e: (order.get(e, 99), e)) if found else ["H"]
+
+
+def canonical_nuclei(raw) -> str:
+    """Canonical comma-separated string for ``nmr.nuclei`` ('H', 'C', or 'H,C')."""
+    return ",".join(parse_nuclei(raw))
+
 
 # ------------------------------------------------------------------------------- environments
 def environments(mol, element: str = "H") -> list:
@@ -165,7 +205,7 @@ def stage(cfg: dict, specs: dict):
     if not cfg["nmr"]["enabled"]:
         warn("nmr.enabled is false - skipping the NMR shieldings")
         return None
-    elements = [e.strip() for e in str(cfg["nmr"]["nuclei"]).split(",") if e.strip()]
+    elements = parse_nuclei(cfg["nmr"]["nuclei"])
     banner("nmr", f"GIAO shieldings of {', '.join(elements)} referenced to {cfg['nmr']['reference_smiles']}")
     work = Path(cfg["execution"]["work_dir"])
 
@@ -230,12 +270,15 @@ def stage(cfg: dict, specs: dict):
             else:
                 continue
             a, e = shift_tables(spec.mol, sigma, ref, name, solvent, source)
-            atoms.append(a)
-            envs.append(e)
+            if not a.empty:
+                atoms.append(a)
+            if not e.empty:
+                envs.append(e)
     if not atoms:
         bad("no NMR results")
         return None
-    atoms_df, envs_df = pd.concat(atoms, ignore_index=True), pd.concat(envs, ignore_index=True)
+    atoms_df = pd.concat(atoms, ignore_index=True)
+    envs_df = pd.concat(envs, ignore_index=True) if envs else pd.DataFrame()
     atoms_df.to_csv(work / "nmr_shieldings.csv", index=False, float_format="%.4f")
     envs_df.to_csv(work / "nmr_environments.csv", index=False, float_format="%.4f")
     ok(f"{len(envs_df)} environments -> nmr_shieldings.csv, nmr_environments.csv")
