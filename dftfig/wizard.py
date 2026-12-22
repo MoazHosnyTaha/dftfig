@@ -131,10 +131,15 @@ STEP_PURPOSE = {
     "Conformer ensemble":
         "Optional GOAT (GFN2-xTB) conformer search followed by DFT re-optimization, "
         "post-DFT duplicate merging, and Boltzmann weighting at theory.temperature.",
+    "Bioactive pose strain":
+        "Optional conformational strain evaluation (Delta E_strain and heavy-atom RMSD) "
+        "for user-supplied 3D docked or crystal poses against the unconstrained solution minimum.",
     "Volumetric data (cube files)":
-        "The grids the 3D pictures are drawn from: HOMO and LUMO, the total density, and "
-        "the electrostatic potential mapped onto it. This is where the frontier_orbitals "
-        "figure comes from.",
+        "The grids the 3D pictures and quantitative ESP surface descriptors are computed from: "
+        "HOMO and LUMO, the total density, and the electrostatic potential mapped onto it.",
+    "MD & docking charge export":
+        "Zero-cost export of exact, integer-conserved DFT partial charges from completed property "
+        "single points into Tripos .mol2, .pqr, and charge-tagged .sdf files for MD and docking.",
     "3D rendering":
         "How those grids are turned into images - isovalues, colours, transparency, "
         "camera orientation, and PyMOL backend options.",
@@ -206,11 +211,16 @@ def _relevant(key: str, cfg: dict) -> bool:
         "ensemble.duplicate_rmsd":     lambda: bool(g("ensemble.enabled")),
         "ensemble.duplicate_dg":       lambda: bool(g("ensemble.enabled")),
         "ensemble.energy_unit":        lambda: bool(g("ensemble.enabled")),
+        "strain.relax_hydrogens":      lambda: bool(g("strain.enabled")),
         "cubes.grid_points":           lambda: bool(g("cubes.enabled")),
         "cubes.orbitals":              lambda: bool(g("cubes.enabled")),
         "cubes.esp":                   lambda: bool(g("cubes.enabled")),
         "cubes.esp_nprocs":            lambda: bool(g("cubes.enabled")) and bool(g("cubes.esp")),
+        "cubes.esp_analysis_isovalue": lambda: bool(g("cubes.enabled")) and bool(g("cubes.esp")),
         "cubes.keep_cubes":            lambda: bool(g("cubes.enabled")),
+        "export.charge_scheme":        lambda: bool(g("export.charges")),
+        "export.symmetry_average":     lambda: bool(g("export.charges")),
+        "export.formats":              lambda: bool(g("export.charges")),
         "render.pymol_path":           lambda: g("render.engine") == "pymol",
         "render.esp_range":            lambda: g("render.engine") != "none"
                                                and g("render.esp_scale") == "fixed",
@@ -502,6 +512,8 @@ def _summary(cfg: dict) -> None:
         t.add_row("NMR microsolvation jobs", str(est["nmr_microsolv_jobs"]))
     if est.get("ensemble_jobs_max"):
         t.add_row("ensemble jobs (max)", str(est["ensemble_jobs_max"]))
+    if est.get("strain_jobs"):
+        t.add_row("pose strain jobs", str(est["strain_jobs"]))
     t.add_row("total ORCA jobs", f"[brand]{est['total_orca_jobs']}[/brand]")
     t.add_row("cube files", str(est["cube_files"]))
     t.add_row("cube disk", f"{est['cube_disk_mb']} MB")
@@ -790,7 +802,7 @@ def run_wizard(out_path: str = "config.yaml", start: str | None = None,
     console.print("  [muted]run it with:[/muted] [value]python -m dftfig all -c "
                   f"{out_path}[/value]")
     console.print("  [muted]or one stage at a time:[/muted] "
-                  "[value]build | opt | sp | fukui | uvvis | cubes | descriptors | ensemble | nmr | figures[/value]\n")
+                  "[value]build | opt | sp | fukui | uvvis | cubes | descriptors | ensemble | strain | nmr | figures[/value]\n")
     return cfg
 
 

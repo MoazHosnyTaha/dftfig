@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import esp_surface
 from . import molecules as _M
 from . import parsers
 from . import provenance
@@ -34,6 +35,32 @@ from . import sterics
 from .orca_io import DIELECTRIC
 from .parsers import HARTREE_TO_EV
 from .theme import bad, ok, warn
+
+#: Cache parsed cube ESP analysis by (dens_path, dens_mtime, esp_mtime, iso) so collect()
+#: and atom_table() never parse the same cube files twice in one run.
+_ESP_CACHE: dict[tuple[str, int, int, float], tuple[dict[str, float], list[dict]]] = {}
+
+
+def _load_mols_best_effort(cfg: dict) -> dict:
+    try:
+        return {n: s.mol for n, s in _M.load_molecules(cfg).items()}
+    except Exception:
+        return {}
+
+
+def _esp_for(cfg: dict, name: str, solvent: str, mol=None) -> tuple[dict[str, float], list[dict]]:
+    work = Path(cfg["execution"]["work_dir"])
+    d = work / name / solvent
+    dens, esp = d / "eldens.cube", d / "esp.cube"
+    if not (dens.exists() and esp.exists()):
+        return {}, []
+    iso = float(cfg.get("cubes", {}).get("esp_analysis_isovalue", 0.001))
+    key = (str(dens.resolve()), dens.stat().st_mtime_ns, esp.stat().st_mtime_ns, iso)
+    if key in _ESP_CACHE:
+        return _ESP_CACHE[key]
+    res = esp_surface.analyze_cubes(dens, esp, isovalue=iso, mol=mol)
+    _ESP_CACHE[key] = res
+    return res
 
 
 def global_descriptors(ie: float, ea: float) -> dict:
@@ -149,6 +176,7 @@ def collect(cfg: dict) -> pd.DataFrame:
     # once; the ORCA version and the keyword lines are read per row from the files that
     # row was built from, because a resumed directory can legitimately mix them.
     _stamp = provenance.stamp(cfg)
+    mols = _load_mols_best_effort(cfg)
     rows = []
 
     for name in _M.names(cfg):
@@ -176,6 +204,11 @@ def collect(cfg: dict) -> pd.DataFrame:
             if _want_sterics(cfg):
                 syms, xyz = parsers.geometry(sp)
                 row.update(sterics.molecular(syms, xyz))
+
+            # Quantitative Politzer-Murray ESP surface descriptors when density + ESP cubes exist.
+            esp_global, _ = _esp_for(cfg, name, solvent, mol=mols.get(name))
+            if esp_global:
+                row.update(esp_global)
 
             opt = d / f"{name}_{solvent}_opt.out"
             if opt.exists() and parsers.terminated_normally(opt):
@@ -263,6 +296,24 @@ def collect(cfg: dict) -> pd.DataFrame:
 
     df = pd.DataFrame(rows)
     if not df.empty:
+        # Preserve pose conformational strain columns if pose_strain.csv already exists.
+        strain_csv = work / "pose_strain.csv"
+        if strain_csv.exists():
+            try:
+                sdf = pd.read_csv(strain_csv)
+            except Exception:
+                sdf = pd.DataFrame()
+            if not sdf.empty and "molecule" in sdf.columns and "medium" in sdf.columns:
+                scols = ["pose_strain_kcal", "pose_strain_vs_ensemble_kcal",
+                         "pose_heavy_rmsd_A", "pose_strain_class"]
+                keep_s = [c for c in scols if c in sdf.columns
+                          and (c != "pose_strain_vs_ensemble_kcal" or sdf[c].notna().any())]
+                if keep_s:
+                    df = df.merge(
+                        sdf[["molecule", "medium", *keep_s]].drop_duplicates(["molecule", "medium"]),
+                        on=["molecule", "medium"],
+                        how="left",
+                    )
         out = work / "descriptors.csv"
         df.to_csv(out, index=False, float_format="%.6f")
         ok(f"descriptors for {len(df)} molecule/medium combinations -> {out}")
@@ -283,12 +334,34 @@ def collect(cfg: dict) -> pd.DataFrame:
     return df
 
 
+def _fold_heavy_values(mol, values: list[float]) -> list[float] | None:
+    """Sum bonded H values onto their heavy atom; return NaN on H rows, or None on mismatch."""
+    if mol is None or mol.GetNumAtoms() != len(values):
+        return None
+    heavy_ids = {a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1}
+    if not heavy_ids:
+        return None
+    acc = {i: float(values[i]) for i in heavy_ids}
+    for a in mol.GetAtoms():
+        if a.GetAtomicNum() == 1:
+            v = float(values[a.GetIdx()])
+            if pd.isna(v):
+                continue
+            for nb in a.GetNeighbors():
+                if nb.GetIdx() in acc:
+                    if not pd.isna(acc[nb.GetIdx()]):
+                        acc[nb.GetIdx()] += v
+    nan = float("nan")
+    return [acc[i] if i in acc else nan for i in range(len(values))]
+
+
 def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
     """Condensed Fukui functions per molecule, one CSV each. Keyed by molecule name."""
     work = Path(cfg["execution"]["work_dir"])
     scheme = cfg["property"]["population"]
     ref = cfg["figures"]["reference_solvent"]
     tables: dict[str, pd.DataFrame] = {}
+    mols = _load_mols_best_effort(cfg)
 
     desc = work / "descriptors.csv"
     omega_lookup: dict[str, float] = {}
@@ -300,6 +373,7 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
             sub = dd[dd["medium"] == ref]
             omega_lookup = dict(zip(sub["molecule"], sub[col]))
 
+    summary_rows: list[dict] = []
     for name in _M.names(cfg):
         d = work / name / ref
         files = {"sp": d / f"{name}_{ref}_sp.out", "cat": ion_file(d, name, ref, "cat"),
@@ -333,15 +407,63 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
                 f"q_anion_{scheme}": q_ani[i],
                 "f_plus": fp, "f_minus": fm, "f_zero": (fp + fm) / 2.0,
                 "dual_descriptor": df_, "multiphilic_descriptor": omega * df_,
+                "omega_plus_eV": omega * fp,
+                "omega_minus_eV": omega * fm,
             })
         t = pd.DataFrame(rows)
+        mol = mols.get(name)
+        if (mol is not None and len(t) == mol.GetNumAtoms()
+                and [a.GetSymbol().upper() for a in mol.GetAtoms()]
+                == [str(e).strip().upper() for e in t["element"].tolist()]):
+            wp_f = _fold_heavy_values(mol, t["omega_plus_eV"].tolist())
+            wm_f = _fold_heavy_values(mol, t["omega_minus_eV"].tolist())
+            df_f = _fold_heavy_values(mol, t["dual_descriptor"].tolist())
+            if wp_f is not None:
+                t["omega_plus_folded_eV"] = wp_f
+            if wm_f is not None:
+                t["omega_minus_folded_eV"] = wm_f
+            if df_f is not None:
+                t["dual_descriptor_folded"] = df_f
+
         out = work / name / f"fukui_{name}_{ref}.csv"
         t.to_csv(out, index=False, float_format="%.6f")
         tables[name] = t
+
+        # Record top heavy-atom electrophilic / nucleophilic site for descriptors.csv.
+        heavy_t = t[t["element"].astype(str).str.upper() != "H"]
+        pool = heavy_t if not heavy_t.empty else t
+        if not pool.empty:
+            has_wp = pool["omega_plus_eV"].notna().any()
+            e_row = pool.loc[pool["omega_plus_eV"].idxmax()] if has_wp else pool.loc[pool["f_plus"].idxmax()]
+            has_wm = pool["omega_minus_eV"].notna().any()
+            n_row = pool.loc[pool["omega_minus_eV"].idxmax()] if has_wm else pool.loc[pool["f_minus"].idxmax()]
+            summary_rows.append({
+                "molecule": name,
+                "medium": ref,
+                "most_electrophilic_atom": f"{e_row['element']}{int(e_row['atom_index_1based'])}",
+                "max_omega_plus_eV": float(e_row["omega_plus_eV"]) if has_wp else float("nan"),
+                "most_nucleophilic_atom": f"{n_row['element']}{int(n_row['atom_index_1based'])}",
+                "max_omega_minus_eV": float(n_row["omega_minus_eV"]) if has_wm else float("nan"),
+            })
+
         top_e = t.nlargest(3, "f_minus")["atom_index_1based"].tolist()
         top_n = t.nlargest(3, "f_plus")["atom_index_1based"].tolist()
         ok(f"{name}: Fukui -> {out.name}  (most electrophilic sites: atoms {top_n}; "
            f"most nucleophilic: atoms {top_e})")
+
+    if summary_rows and desc.exists():
+        try:
+            dd = pd.read_csv(desc)
+        except Exception:
+            dd = pd.DataFrame()
+        if not dd.empty and "molecule" in dd.columns and "medium" in dd.columns:
+            fcols = ["most_electrophilic_atom", "max_omega_plus_eV",
+                     "most_nucleophilic_atom", "max_omega_minus_eV"]
+            dd = dd.drop(columns=[c for c in fcols if c in dd.columns])
+            s_df = pd.DataFrame(summary_rows)
+            dd = dd.merge(s_df, on=["molecule", "medium"], how="left")
+            dd.to_csv(desc, index=False, float_format="%.6f")
+
     return tables
 
 
@@ -363,21 +485,18 @@ _want_sterics._warned = False
 
 
 def atom_table(cfg: dict, fukui_tables: dict[str, pd.DataFrame] | None = None) -> pd.DataFrame:
-    """One row per molecule x medium x atom: steric descriptors beside the Fukui block.
+    """One row per molecule x medium x atom: steric, Fukui/covalent, and ESP surface descriptors.
 
-    The two halves come from different places and cover different ground. Steric terms
-    are geometric, so they exist for every medium that optimized. Fukui functions need
-    the N-1 and N+1 single points, which are run in the reference medium only, so those
-    columns are filled for that medium and empty elsewhere - stated here rather than
-    silently, because an empty cell in a descriptor table is otherwise indistinguishable
-    from a failed calculation.
+    Built whenever any of sterics (MORFEUS), condensed Fukui indices, or quantitative ESP
+    cube analysis is available — so local electrophilicity (omega_k+) and halogen/chalcogen
+    sigma-hole strengths are written to ``atom_descriptors.csv`` even when ``property.sterics``
+    is false or MORFEUS is not installed.
     """
-    if not _want_sterics(cfg):
-        return pd.DataFrame()
-
+    want_sterics = _want_sterics(cfg)
     work = Path(cfg["execution"]["work_dir"])
     ref = cfg["figures"]["reference_solvent"]
     fukui_tables = fukui_tables or {}
+    mols = _load_mols_best_effort(cfg)
     rows = []
 
     for name in _M.names(cfg):
@@ -386,25 +505,48 @@ def atom_table(cfg: dict, fukui_tables: dict[str, pd.DataFrame] | None = None) -
             if not sp.exists() or not parsers.terminated_normally(sp):
                 continue
             syms, xyz = parsers.geometry(sp)
-            atoms = sterics.atomic(syms, xyz)
-            if not atoms:
+            if not syms:
                 continue
+
+            steric_atoms = sterics.atomic(syms, xyz) if want_sterics else []
 
             fk = fukui_tables.get(name) if solvent == ref else None
             if fk is None and solvent == ref:
                 cached = work / name / f"fukui_{name}_{ref}.csv"
                 if cached.exists():
                     fk = pd.read_csv(cached)
-            fk_by_atom = {}
+            fk_by_atom: dict[int, dict] = {}
             if fk is not None and not fk.empty:
                 drop = {"atom_index_0based", "atom_index_1based", "element"}
                 keep = [c for c in fk.columns if c not in drop]
                 fk_by_atom = {int(r["atom_index_0based"]): {c: r[c] for c in keep}
                               for _, r in fk.iterrows()}
 
-            for a in atoms:
+            _, esp_atoms = _esp_for(cfg, name, solvent, mol=mols.get(name))
+            esp_by_atom: dict[int, dict] = {}
+            if esp_atoms and len(esp_atoms) == len(syms):
+                esp_drop = {"atom_index_0based", "atom_index_1based", "element"}
+                esp_by_atom = {
+                    int(a["atom_index_0based"]): {k: v for k, v in a.items() if k not in esp_drop}
+                    for a in esp_atoms
+                }
+
+            if not (steric_atoms or fk_by_atom or esp_by_atom):
+                continue
+
+            if steric_atoms and len(steric_atoms) == len(syms):
+                spine = steric_atoms
+            else:
+                spine = [
+                    {"atom_index_0based": i, "atom_index_1based": i + 1, "element": syms[i]}
+                    for i in range(len(syms))
+                ]
+
+            for a in spine:
+                idx = int(a["atom_index_0based"])
                 row = {"molecule": name, "medium": solvent, **a}
-                row.update(fk_by_atom.get(a["atom_index_0based"], {}))
+                row.update(fk_by_atom.get(idx, {}))
+                row.update(esp_by_atom.get(idx, {}))
                 rows.append(row)
 
     df = pd.DataFrame(rows)

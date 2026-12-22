@@ -1259,6 +1259,17 @@ G_CUBES = Group(
             advanced=True,
         ),
         Param(
+            "cubes.esp_analysis_isovalue", "Density isovalue for ESP surface descriptors", "float", 0.001,
+            unit="a.u.",
+            help="Electron-density isosurface (a.u.) used to extract quantitative Politzer-Murray "
+                 "surface ESP descriptors (Vs,max, Vs,min, Pi, nu, areas, and halogen/chalcogen sigma-holes).",
+            guidance="0.001 a.u. is the standard Bader/Politzer-Murray molecular surface (~van der Waals "
+                     "envelope) used across QSAR and halogen-bonding benchmarks. Computed directly from "
+                     "eldens.cube and esp.cube at zero extra ORCA cost.",
+            minimum=0.0001, maximum=0.05,
+            advanced=True,
+        ),
+        Param(
             "cubes.keep_cubes", "Keep cube files after rendering", "bool", True,
             help="Whether to retain the .cube files once the figures have been produced.",
             guidance="Keep them if you want to re-render with different isovalues or inspect the orbitals "
@@ -1553,6 +1564,11 @@ G_FIGURES = Group(
                        "nmr.enabled): one line per environment, area proportional to the proton "
                        "count, no coupling. Also writes nmr_spectra.csv. Not drawn unless you "
                        "select it.", ()),
+                Choice("covalent_reactivity", "Covalent reactivity (omega+, dual descriptor)",
+                       "Two-row 2D heavy-atom maps of local electrophilicity omega+ = omega * f+ "
+                       "(candidate covalent warhead sites) and dual descriptor delta_f = f+ - f- "
+                       "(electrophilic vs nucleophilic regions) on shared colour scales. Not drawn "
+                       "unless you select it.", ()),
             ],
         ),
         Param(
@@ -1977,8 +1993,92 @@ G_EXECUTION = Group(
     ],
 )
 
+# -------------------------------------------------------------------------------- strain
+G_STRAIN = Group(
+    "strain", "Bioactive pose strain",
+    "Conformational strain penalty of a supplied 3D docked/crystal pose relative to the solution DFT minimum.",
+    [
+        Param(
+            "strain.enabled", "Compute docked pose conformational strain", "bool", False,
+            help="Evaluates the electronic conformational strain energy (delta-E_strain in kcal/mol) "
+                 "and symmetry-corrected heavy-atom RMSD of each supplied 3D pose relative to the "
+                 "unconstrained solution DFT minimum (and lowest GOAT conformer when ensemble runs).",
+            guidance="Turn on when your 3D SDF/MOL/PDB/XYZ inputs are docked poses or crystal ligands "
+                     "and you want to triage high-strain poses (> 5 kcal/mol) against the unconstrained "
+                     "solution minimum (Perola & Charifson 2004). Molecules supplied only as SMILES "
+                     "(no 3D pose) are skipped cleanly with a note.",
+            cost="Up to 2 extra ORCA jobs per 3D molecule per solvent (H-only relaxation + property SP).",
+        ),
+        Param(
+            "strain.relax_hydrogens", "Relax hydrogens on the docked pose", "bool", True,
+            help="Optimizes only hydrogen positions (%geom OptimizeHydrogens true) while keeping all "
+                 "heavy atoms frozen in the supplied docked pose before evaluating the single-point energy.",
+            guidance="Keep on (recommended). Docking programs and X-ray structures often place hydrogens "
+                     "at force-field or idealized bond lengths that add several kcal/mol of artificial "
+                     "strain; H-only DFT relaxation removes that artifact while preserving the exact "
+                     "heavy-atom binding conformation.",
+        ),
+    ],
+)
+
+# -------------------------------------------------------------------------------- export
+G_EXPORT = Group(
+    "export", "MD & docking charge export",
+    "Export exact, integer-conserved DFT partial charges into Tripos .mol2, .pqr and .sdf files.",
+    [
+        Param(
+            "export.charges", "Export partial-charge files after DFT", "bool", False,
+            help="Automatically writes optimized 3D structures carrying integer-conserved DFT partial "
+                 "charges (.mol2, .pqr, .sdf) into runs/charges/ for MD parameterization and docking.",
+            guidance="Zero extra ORCA cost — reuses atomic populations already computed during the "
+                     "property single point. You can also run `dft export-charges` retroactively on any "
+                     "finished run directory without enabling this flag.",
+        ),
+        Param(
+            "export.charge_scheme", "Charge scheme to export", "choice", "auto",
+            help="Which DFT atomic population scheme to write into the exported charge files.",
+            guidance="'auto' reuses property.population from the run. RESP and CHELPG are standard for "
+                     "AMBER/GAFF/OpenMM MD parameterization; MBIS and Hirshfeld are also supported.",
+            choices=[
+                Choice("auto", "Match property.population",
+                       "Reuse whichever population scheme the property single point computed.",
+                       (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("RESP", "RESP", "Restrained electrostatic potential charges (AMBER/GAFF standard)."),
+                Choice("CHELPG", "CHELPG", "Grid-fitted electrostatic potential charges."),
+                Choice("MBIS", "MBIS", "Minimal Basis Iterative Stockholder charges."),
+                Choice("Hirshfeld", "Hirshfeld", "Hirshfeld stockholder charges."),
+                Choice("Loewdin", "Löwdin", "Löwdin orthogonalized population charges."),
+                Choice("Mulliken", "Mulliken", "Mulliken population charges."),
+            ],
+        ),
+        Param(
+            "export.symmetry_average", "Symmetry-average equivalent atoms", "bool", True,
+            help="Average partial charges across topologically equivalent atoms (e.g. methyl hydrogens, "
+                 "phenyl ortho/meta pairs, carboxylate oxygens) before enforcing exact integer net charge.",
+            guidance="Keep on for MD force fields (AMBER/GROMACS/OpenMM), where chemically equivalent "
+                     "atoms in rotating groups must share identical charges.",
+        ),
+        Param(
+            "export.formats", "Exported charge file formats", "multichoice", ["mol2", "pqr", "sdf"],
+            help="File formats written by charge export.",
+            guidance="mol2 (Tripos SYBYL atom/bond types) feeds acpype, antechamber and docking rescorers; "
+                     "pqr carries Bondi/Cordero VdW radii for APBS/electrostatics; sdf stores "
+                     "atom.dprop.PartialCharge with full provenance tags.",
+            choices=[
+                Choice("mol2", "Tripos .mol2", "SYBYL atom/bond types + conserved DFT charges.",
+                       (TAG_RECOMMENDED, TAG_FAST)),
+                Choice("pqr", "PQR (.pqr)", "Coordinates + conserved charges + Bondi/Cordero VdW radii.",
+                       (TAG_RECOMMENDED,)),
+                Choice("sdf", "Charge-tagged .sdf", "3D SDF with atom.dprop.PartialCharge and provenance tags.",
+                       (TAG_RECOMMENDED,)),
+            ],
+        ),
+    ],
+)
+
 GROUPS = [G_MOLECULES, G_CONFORMERS, G_THEORY, G_SOLVATION, G_PROPERTY,
-          G_FUKUI, G_UVVIS, G_NMR, G_ENSEMBLE, G_CUBES, G_RENDER, G_FIGURES, G_EXECUTION]
+          G_FUKUI, G_UVVIS, G_NMR, G_ENSEMBLE, G_STRAIN, G_CUBES, G_EXPORT,
+          G_RENDER, G_FIGURES, G_EXECUTION]
 
 ALL_PARAMS = {p.key: p for g in GROUPS for p in g.params}
 

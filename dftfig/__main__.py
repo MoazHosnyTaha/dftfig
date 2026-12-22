@@ -7,8 +7,8 @@
 
     python -m dftfig verify -c config.yaml   re-check runs/manifest.json against disk
 
-Stages, in order: build, opt, sp, fukui, uvvis, cubes, descriptors, ensemble, nmr, figures.
-(`uvvis`, `ensemble` and `nmr` do nothing unless their `enabled` setting is true.)
+Stages, in order: build, opt, sp, fukui, uvvis, cubes, descriptors, ensemble, strain, nmr, figures.
+(`uvvis`, `ensemble`, `strain` and `nmr` do nothing unless their `enabled` setting is true.)
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from . import descriptors as descmod
 from . import geom, orca_io, properties, runner
 from .theme import bad, banner, console, note, ok, step, warn
 
-STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensemble", "nmr", "figures"]
+STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensemble", "strain", "nmr", "figures"]
 
 
 def _mols(cfg, announce: bool = True):
@@ -380,11 +380,19 @@ def stage_cubes(cfg):
     return cubemod.generate_all(cfg)
 
 
-def stage_descriptors(cfg):
-    banner("descriptors", "reactivity indices, Fukui functions and steric descriptors")
+def stage_descriptors(cfg, specs=None):
+    banner("descriptors", "reactivity indices, Fukui functions, ESP surface and steric descriptors")
     df = descmod.collect(cfg)
     tables = descmod.fukui(cfg)
     descmod.atom_table(cfg, tables)
+    # Reload descriptors.csv if fukui() added covalent summary columns.
+    desc_path = Path(cfg["execution"]["work_dir"]) / "descriptors.csv"
+    if desc_path.exists():
+        import pandas as pd
+        df = pd.read_csv(desc_path)
+    if cfg.get("export", {}).get("charges"):
+        from . import charge_export
+        charge_export.export_run(cfg, specs)
     if not df.empty:
         _print_descriptor_table(cfg, df)
     return df
@@ -598,13 +606,17 @@ def main(argv=None):
         elif s == "cubes":
             stage_cubes(cfg)
         elif s == "descriptors":
-            df = stage_descriptors(cfg)
+            df = stage_descriptors(cfg, specs)
         elif s == "nmr":
             from . import nmr
             nmr.stage(cfg, specs)
         elif s == "ensemble":
             from . import ensemble
             ensemble.stage(cfg, specs)
+        elif s == "strain":
+            from . import strain
+            strain.stage(cfg, specs)
+            df = None
         elif s == "figures":
             if df is None:
                 df = descmod.collect(cfg)

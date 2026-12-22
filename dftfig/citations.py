@@ -121,6 +121,18 @@ CITATIONS = {
         'Metz B, Stoll H, Dolg M (2000) Small-core multiconfiguration-Dirac–Hartree–Fock-adjusted pseudopotentials for post-d main group elements: Application to PbH and PbO. The Journal of Chemical Physics 113:2563-2569. https://doi.org/10.1063/1.1305880'),
     'peterson2003': (
         'Peterson KA, Figgen D, Goll E, Stoll H, Dolg M (2003) Systematically convergent basis sets with relativistic pseudopotentials. II. Small-core pseudopotentials and correlation consistent basis sets for the post-d group 16–18 elements. The Journal of Chemical Physics 119:11113-11123. https://doi.org/10.1063/1.1622924'),
+    'perola2004': (
+        'Perola E, Charifson PS (2004) Conformational Analysis of Drug-Like Molecules Bound to Proteins: An Extensive Study of Ligand Reorganization upon Binding. Journal of Medicinal Chemistry 47:2499-2510. https://doi.org/10.1021/jm030563w'),
+    'politzer2001': (
+        'Politzer P, Murray JS, Peralta-Inga Z (2001) Molecular surface electrostatic potentials in relation to noncovalent interactions in biological systems. International Journal of Quantum Chemistry 85:676-684. https://doi.org/10.1002/qua.1706'),
+    'murray2011': (
+        'Murray JS, Politzer P (2011) The electrostatic potential: an overview. WIREs Computational Molecular Science 1:153-163. https://doi.org/10.1002/wcms.19'),
+    'parr1999': (
+        'Parr RG, v. Szentpály L, Liu S (1999) Electrophilicity Index. Journal of the American Chemical Society 121:1922-1924. https://doi.org/10.1021/ja983494x'),
+    'chattaraj2003': (
+        'Chattaraj PK, Maiti B, Sarkar U (2003) Philicity: A Unified Treatment of Chemical Reactivity and Selectivity. The Journal of Physical Chemistry A 107:4973-4975. https://doi.org/10.1021/jp034707u'),
+    'morell2005': (
+        'Morell C, Grand A, Toro-Labbé A (2005) New Dual Descriptor for Chemical Reactivity. The Journal of Physical Chemistry A 109:205-212. https://doi.org/10.1021/jp046577a'),
     'rdkit': (
         'RDKit: open-source cheminformatics. https://www.rdkit.org'),
     'pymol': (

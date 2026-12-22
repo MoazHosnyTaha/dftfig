@@ -14,6 +14,7 @@ headless servers:
     dft verify           re-check every file against runs/manifest.json
     dft report           Word/Markdown report written from the run
     dft qvf              one .qvf archive per molecule (structure, modes, orbitals, charges)
+    dft export-charges   export integer-conserved DFT charges (.mol2, .pqr, .sdf) for MD/docking
     dft params [KEY]     the parameter reference
     dft figures          rebuild the figures only
     dft init             scaffold config.yaml, molecules/ and data/ in this folder
@@ -39,7 +40,7 @@ from . import __version__
 from . import config as C
 from .theme import PALETTE, bad, console, ok, warn
 
-STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensemble", "nmr", "figures"]
+STAGES = ["build", "opt", "sp", "fukui", "uvvis", "cubes", "descriptors", "ensemble", "strain", "nmr", "figures"]
 
 STAGE_BLURB = {
     "build": "read the structures, assign charge and multiplicity, make 3D geometries",
@@ -47,10 +48,11 @@ STAGE_BLURB = {
     "sp": "single point at the property basis (orbitals, populations, cubes)",
     "fukui": "N-1 and N+1 ion single points for condensed Fukui indices and delta-SCF IE/EA",
     "cubes": "orbital, density and electrostatic-potential grids",
-    "descriptors": "reactivity indices, the warnings column, descriptors.csv",
+    "descriptors": "reactivity indices, ESP surface stats, the warnings column, descriptors.csv",
     "uvvis": "TDDFT excited states for UV-Vis (off by default)",
     "nmr": "GIAO shieldings and shifts against TMS (off by default)",
     "ensemble": "GOAT conformers, DFT re-optimization, Boltzmann-weighted descriptors (off by default)",
+    "strain": "docked/crystal 3D pose conformational strain penalty and heavy-atom RMSD (off by default)",
     "figures": "render the selected figures - no DFT, safe to repeat",
 }
 
@@ -496,6 +498,8 @@ def main(argv=None) -> int:
         return _report(cfg_path, rest)
     if cmd == "qvf":
         return _qvf(cfg_path, rest)
+    if cmd == "export-charges":
+        return _export_charges(cfg_path, rest)
     if cmd in STAGES or cmd in ("status", "validate", "verify"):
         # status, validate and verify only read what is already on disk, so a missing
         # config is their answer rather than a reason to open the wizard. `verify`
@@ -559,6 +563,53 @@ def _qvf(cfg_path: Path, rest: list) -> int:
         bad(str(exc))
         return 2
     return qvf_export.run(cfg, mol, out)
+
+
+def _export_charges(cfg_path: Path, rest: list) -> int:
+    """`dft export-charges [MOLECULE] [-o DIR] [--scheme S] [--formats mol2,pqr,sdf] [--no-sym-avg] [--solvent S]`."""
+    from . import charge_export
+    from . import config as C
+
+    out, mol, scheme, fmts, solv = None, None, None, None, None
+    sym_avg: bool | None = None
+    it = iter(rest)
+    for a in it:
+        if a in ("-o", "--output"):
+            out = next(it, None)
+        elif a == "--scheme":
+            scheme = next(it, None)
+        elif a.startswith("--scheme="):
+            scheme = a.split("=", 1)[1]
+        elif a == "--formats":
+            fmts = next(it, None)
+        elif a.startswith("--formats="):
+            fmts = a.split("=", 1)[1]
+        elif a == "--solvent":
+            solv = next(it, None)
+        elif a.startswith("--solvent="):
+            solv = a.split("=", 1)[1]
+        elif a == "--no-sym-avg":
+            sym_avg = False
+        elif a == "--sym-avg":
+            sym_avg = True
+        elif not a.startswith("-"):
+            mol = a
+        else:
+            bad(f"unknown option for export-charges: {a}")
+            return 2
+
+    if not Path(cfg_path).exists():
+        bad(f"no config file at {cfg_path}; run `dft init` first")
+        return 2
+    try:
+        cfg = C.load(str(cfg_path))
+    except C.ConfigError as exc:
+        bad(str(exc))
+        return 2
+    return charge_export.run(
+        cfg, mol, out,
+        scheme=scheme, formats=fmts, symmetry_average=sym_avg, solvent=solv,
+    )
 
 
 # ----------------------------------------------------------------------- guided run

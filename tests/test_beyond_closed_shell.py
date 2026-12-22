@@ -1217,3 +1217,26 @@ def test_week3_hash_neutral_keys_preserve_legacy_config_sha():
     cfg_ph = copy.deepcopy(cfg)
     cfg_ph["molecules"]["protonation_ph"] = 7.4
     assert provenance.config_sha(cfg_ph) != base
+
+
+def test_medchem_bridges_hash_neutral_keys_keep_exact_legacy_sha():
+    cfg = P.defaults()
+    base = provenance.config_sha(cfg)
+    assert base == "6fb99591d8ba"
+    for key in (
+        "strain.enabled", "strain.relax_hydrogens",
+        "export.charges", "export.charge_scheme", "export.symmetry_average", "export.formats",
+        "cubes.esp_analysis_isovalue",
+    ):
+        assert key in provenance.HASH_NEUTRAL_AT_DEFAULT
+
+    # Changing cubes.esp_analysis_isovalue changes quantitative ESP surface outputs -> changes sha.
+    cfg_iso = copy.deepcopy(cfg)
+    cfg_iso["cubes"]["esp_analysis_isovalue"] = 0.002
+    assert provenance.config_sha(cfg_iso) != base
+
+    # strain and export are excluded side-job / post-processing sections (like nmr/uvvis/ensemble).
+    cfg_side = copy.deepcopy(cfg)
+    cfg_side["strain"]["enabled"] = True
+    cfg_side["export"]["charges"] = True
+    assert provenance.config_sha(cfg_side) == base
