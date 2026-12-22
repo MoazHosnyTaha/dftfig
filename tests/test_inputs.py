@@ -152,6 +152,23 @@ def test_an_xyz_whose_charge_cannot_be_perceived_says_what_to_set(make_cfg, fold
         inputs.read_file(folder / "acetate.xyz", cfg_for(make_cfg, folder))
 
 
+def test_xyz_auto_mode_uses_per_molecule_charges_override(make_cfg, folder):
+    Chem.MolToXYZFile(embed("CC(=O)[O-]"), str(folder / "acetate.xyz"))
+    Chem.MolToXYZFile(embed("CCO"), str(folder / "ethanol.xyz"))
+    specs = load(make_cfg, folder, **{"molecules.charge_mode": "auto",
+                                      "molecules.charges": {"acetate": -1}})
+    assert specs["acetate"].charge == -1
+    assert "molecules.charges" in specs["acetate"].charge_origin
+    assert specs["ethanol"].charge == 0
+    assert "assumed" in specs["ethanol"].charge_origin
+
+    # Explicit 0 override keeps "set for this molecule" rather than "assumed +0".
+    specs2 = load(make_cfg, folder, **{"molecules.charge_mode": "auto",
+                                       "molecules.charges": {"acetate": -1, "ethanol": 0}})
+    assert specs2["ethanol"].charge == 0
+    assert "molecules.charges" in specs2["ethanol"].charge_origin
+
+
 # ------------------------------------------------------------------- SMILES lists and CSV
 def test_a_smi_file_gives_one_molecule_per_line_with_names(make_cfg, folder):
     (folder / "set.smi").write_text("# a comment\nCCO ethanol\nCC(=O)[O-] acetate\nc1ccccc1\n")

@@ -60,3 +60,92 @@ def test_a_changed_solvator_block_is_detected(tmp_path, old, new):
     assert _keywords_changed(inp, out) is not None
     inp.write_text("\n".join(["! XTB ALPB(DMSO)", *block(old), "* xyzfile 0 1 a.xyz", ""]))
     assert _keywords_changed(inp, out) is None
+
+
+def _echo_out(lines):
+    echo = "".join(f"|{i:3d}> {line}\n" for i, line in enumerate(lines, 1))
+    return "INPUT FILE\n" + echo + "  ****END OF INPUT****\n****ORCA TERMINATED NORMALLY****\n"
+
+
+def test_stability_check_toggle_invalidates_unchecked_output(tmp_path):
+    from dftfig.runner import _keywords_changed
+
+    inp, out = tmp_path / "m_sp.inp", tmp_path / "m_sp.out"
+    out.write_text(_echo_out(["! wB97X-D4 def2-TZVP SP UKS", "* xyzfile 0 2 m.xyz"]))
+    inp.write_text("! wB97X-D4 def2-TZVP SP UKS\n%scf\n  StabPerform true\nend\n* xyzfile 0 2 m.xyz\n")
+    changed = _keywords_changed(inp, out)
+    assert changed is not None and "%scf" in changed[1]
+
+
+def test_dropped_stability_output_is_reused_without_looping(tmp_path):
+    from dftfig import descriptors as D
+    from dftfig.runner import STABILITY_MARK, _keywords_changed
+
+    inp, out = tmp_path / "m_sp.inp", tmp_path / "m_sp.out"
+    # Output produced after _drop_stability() stripped StabPerform and added STABILITY_MARK.
+    out.write_text(_echo_out([
+        f"{STABILITY_MARK} after: Stability equations did not converge",
+        "! wB97X-D4 def2-TZVP SP UKS",
+        "* xyzfile 0 2 m.xyz",
+    ]))
+    # Next run's stage_sp rewrites .inp with StabPerform true again.
+    inp.write_text("! wB97X-D4 def2-TZVP SP UKS\n%scf\n  StabPerform true\nend\n* xyzfile 0 2 m.xyz\n")
+    assert _keywords_changed(inp, out) is None
+
+    # The stability-skipped warning in descriptors still fires from the echoed output even
+    # though .inp was overwritten without STABILITY_MARK.
+    notes = D._open_shell_and_ecp(out, {})
+    assert any("stability analysis failed" in n for n in notes)
+
+    # A different %scf option (not StabPerform) or a %basis change STILL invalidates.
+    inp.write_text("! wB97X-D4 def2-TZVP SP UKS\n%scf\n  MaxIter 300\n  StabPerform true\nend\n* xyzfile 0 2 m.xyz\n")
+    assert _keywords_changed(inp, out) is not None
+
+
+def test_changed_multiline_basis_block_is_detected(tmp_path):
+    from dftfig.runner import _keywords_changed
+
+    old_lines = [
+        "! PBE0 pcSseg-2 SP",
+        "%basis",
+        '  NewGTO Br "def2-TZVP" end',
+        '  NewGTO I "def2-TZVP" end',
+        '  NewECP I "def2-ECP" end',
+        "end",
+        "* xyzfile 0 1 a.xyz",
+    ]
+    new_lines = [
+        "! PBE0 pcSseg-2 SP",
+        "%basis",
+        '  NewGTO Br "def2-TZVP" end',
+        '  NewGTO I "def2-QZVP" end',
+        '  NewECP I "def2-ECP" end',
+        "end",
+        "* xyzfile 0 1 a.xyz",
+    ]
+    inp, out = tmp_path / "b.inp", tmp_path / "b.out"
+    out.write_text(_echo_out(old_lines))
+    inp.write_text("\n".join(new_lines) + "\n")
+    changed = _keywords_changed(inp, out)
+    assert changed is not None and "def2-QZVP" in changed[1]
+    inp.write_text("\n".join(old_lines) + "\n")
+    assert _keywords_changed(inp, out) is None
+
+
+def test_solute_sha256_mismatch_in_solvator_echo(tmp_path):
+    from dftfig.runner import _keywords_changed
+
+    inp, out = tmp_path / "s.inp", tmp_path / "s.out"
+    base_old = ["! XTB ALPB(dmso)", "# dftfig: solute_sha256 aaaa1111bbbb2222",
+                "%SOLVATOR", "  NSOLV 4", "END", "* xyzfile 0 1 a.xyz"]
+    base_new = ["! XTB ALPB(dmso)", "# dftfig: solute_sha256 cccc3333dddd4444",
+                "%SOLVATOR", "  NSOLV 4", "END", "* xyzfile 0 1 a.xyz"]
+    out.write_text(_echo_out(base_old))
+    inp.write_text("\n".join(base_new) + "\n")
+    changed = _keywords_changed(inp, out)
+    assert changed is not None and "solute_sha256" in changed[0]
+
+    # Legacy v1.1.0 output with no solute_sha256 comment is not falsely invalidated by runner alone.
+    legacy = ["! XTB ALPB(dmso)", "%SOLVATOR", "  NSOLV 4", "END", "* xyzfile 0 1 a.xyz"]
+    out.write_text(_echo_out(legacy))
+    assert _keywords_changed(inp, out) is None

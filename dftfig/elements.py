@@ -49,15 +49,19 @@ class Family:
     name: str
     max_z: int                     # highest covered atomic number
     gaps: frozenset = frozenset()  # covered range exceptions
-    ecp: bool = False              # uses the def2-ECP above Kr
+    ecp: bool = False              # uses an ECP on heavier elements
     zeta: str = "TZ"
+    ecp_kind: str = "none"         # "def2" | "pp" | "none"
 
 
-_DEF2 = Family("def2", 86, frozenset(LANTHANIDES), ecp=True)
+_DEF2 = Family("def2", 86, frozenset(LANTHANIDES), ecp=True, ecp_kind="def2")
 _POPLE631 = Family("6-31G", 30)
 _POPLE6311 = Family("6-311G", 36, frozenset(range(21, 31)))
 _PCSEG = Family("pcseg", 36)
 _DUNNING = Family("cc-pVnZ", 36, frozenset({19, 20}))
+_ALL_ELECTRON_REL_PREFIXES = (
+    "x2c-", "dkh-", "zora-", "sarc-", "sarc2-", "old-dkh-", "old-zora-",
+)
 
 
 def family(basis: str) -> Family:
@@ -65,19 +69,29 @@ def family(basis: str) -> Family:
     b = str(basis).strip().lower()
     zeta = "DZ" if any(t in b for t in ("svp", "dz", "6-31g", "pcseg-1", "pcsseg-1", "msvp")) \
         else "QZ" if any(t in b for t in ("qz", "pcseg-3", "pcsseg-3")) else "TZ"
+    # All-electron relativistic bases (checked before def2 / cc-p so DKH-def2-TZVP,
+    # ZORA-def2-TZVP, SARC-DKH-TZVP, x2c-TZVPall and cc-pVTZ-DK never get def2-ECP).
+    if b.startswith(_ALL_ELECTRON_REL_PREFIXES) or (
+        "cc-p" in b and (b.endswith(("-dk", "-dk3")) or "-dk-" in b)
+    ):
+        return Family("all_electron_rel", 86, frozenset(), False, zeta, "none")
+    # Explicit pseudopotential bases (cc-pVnZ-PP, aug-cc-pVTZ-PP, cc-pwCVTZ-PP).
+    # Hyphen-prefixed so def2-TZVPP / ma-def2-TZVPP stay in the def2 family.
+    if b.endswith("-pp") or "-pp-" in b:
+        return Family("pp", 86, frozenset(LANTHANIDES), True, zeta, "pp")
     if "3c" in b or b.startswith(("def2", "ma-def2")):
-        return Family("def2", _DEF2.max_z, _DEF2.gaps, True, zeta)
+        return Family("def2", _DEF2.max_z, _DEF2.gaps, True, zeta, "def2")
     if b.startswith("6-311"):
-        return Family(_POPLE6311.name, _POPLE6311.max_z, _POPLE6311.gaps, False, "TZ")
+        return Family(_POPLE6311.name, _POPLE6311.max_z, _POPLE6311.gaps, False, "TZ", "none")
     if b.startswith("6-31"):
-        return Family(_POPLE631.name, _POPLE631.max_z, _POPLE631.gaps, False, "DZ")
+        return Family(_POPLE631.name, _POPLE631.max_z, _POPLE631.gaps, False, "DZ", "none")
     if "pcseg" in b or "pcsseg" in b:
-        return Family(_PCSEG.name, _PCSEG.max_z, _PCSEG.gaps, False, zeta)
+        return Family(_PCSEG.name, _PCSEG.max_z, _PCSEG.gaps, False, zeta, "none")
     if "cc-p" in b:
-        return Family(_DUNNING.name, _DUNNING.max_z, _DUNNING.gaps, False, zeta)
+        return Family(_DUNNING.name, _DUNNING.max_z, _DUNNING.gaps, False, zeta, "none")
     # Unknown name: assume it covers H-Kr all-electron, which is true of nearly every
     # general-purpose basis ORCA ships, and let ORCA itself complain otherwise.
-    return Family("other", 36, frozenset(), False, zeta)
+    return Family("other", 36, frozenset(), False, zeta, "none")
 
 
 def covers(basis: str, z: int) -> bool:
@@ -102,8 +116,19 @@ def check_supported(atomic_numbers) -> None:
         def2_ecp_core(z)          # raises for unsupported elements
 
 
-def ecp_core_electrons(basis: str, atomic_numbers) -> int:
-    """Electrons removed by ECPs for this basis (main or def2 substitute - both use def2-ECP)."""
+def ecp_core_electrons(basis: str, atomic_numbers) -> int | None:
+    """Electrons removed by ECPs for this basis, or None when non-def2 ECP counts vary (``*-PP``).
+
+    All-electron relativistic bases (``x2c-*``, ``DKH-*``, ``ZORA-*``, ``SARC-*``, ``*-DK``)
+    return 0. Explicit pseudopotential bases (``*-PP``) return 0 when all atoms are H-Ca
+    (Z <= 20) and None otherwise, because their MDF ECP core counts differ from def2-ECP
+    (e.g. 10 core electrons on Cu-Kr). def2 / -3c / substituted bases use ``def2_ecp_core``.
+    """
+    fam = family(basis)
+    if fam.name == "all_electron_rel":
+        return 0
+    if fam.ecp_kind == "pp":
+        return None if any(z >= 21 for z in atomic_numbers) else 0
     total = 0
     for z in atomic_numbers:
         if z > 36:

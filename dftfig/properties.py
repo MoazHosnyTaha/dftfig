@@ -163,19 +163,43 @@ OPTIONAL_NUMERIC = ["logP", "logD74", "TPSA", "MW", "HBD", "pKa_basic_main",
                     "Pgp_substrate"]
 
 
-def outside_drug_domain(mol) -> str:
+def outside_drug_domain(mol, multiplicity: int | None = None) -> str:
     """Why structure-based pKa does not apply to this molecule ('' when it does)."""
     from . import elements as E
-    zs = [a.GetAtomicNum() for a in mol.GetAtoms()]
-    if E.has_transition_metal(zs):
-        return "transition-metal complex"
-    if sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
+    if mol is not None:
+        zs = [a.GetAtomicNum() for a in mol.GetAtoms()]
+        if E.has_transition_metal(zs):
+            return "transition-metal complex"
+    if multiplicity is not None and int(multiplicity) != 1:
+        return "open-shell structure"
+    if mol is not None and sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms()):
         return "open-shell structure"
     return ""
 
 
+def _resolve_multiplicity(cfg: dict, name: str, mol, specs: dict | None) -> int | None:
+    """Multiplicity for `name` from `specs` if available, else from `cfg` and `mol`."""
+    spec = (specs or {}).get(name)
+    if spec is not None:
+        return int(spec.multiplicity)
+    if mol is None:
+        return None
+    from . import molecules as _M
+    q, _ = _M._charge_for(mol, cfg, name)
+    try:
+        m, _ = _M._multiplicity_for(mol, q, cfg, name)
+        return int(m)
+    except ValueError:
+        own = _M._override(cfg, "multiplicities", name)
+        if own is not None:
+            return int(own)
+        if cfg.get("molecules", {}).get("multiplicity_mode") == "fixed":
+            return int(cfg["molecules"]["multiplicity"])
+        return None
+
+
 def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
-                    mols: dict | None = None) -> pd.DataFrame:
+                    mols: dict | None = None, specs: dict | None = None) -> pd.DataFrame:
     """Read the properties CSV and fill structure-derived columns from RDKit."""
     path = Path(cfg["figures"]["properties_csv"])
     names = list(rdkit_props) if rdkit_props else list(cfg["molecules"]["definitions"])
@@ -251,6 +275,7 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
              "about 570 MB from Hugging Face (minutes on a slow link; progress is shown below). "
              "If the connection keeps dropping, download it once and put it in "
              f"{pkasso_dir or pka_pkasso.default_model_dir()}, or set figures.pka_model_dir")
+    outside_domain: set[str] = set()
     for i, row in df.iterrows():
         name = row["molecule"]
         mol = (mols or {}).get(name)
@@ -258,11 +283,13 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
         basic = parse_pka_list(row.get("pKa_basic"))
         have_csv = bool(acidic or basic)
         df.at[i, "pKa_source"] = "csv" if have_csv else "none"
-        if mol is not None and not have_csv and outside_drug_domain(mol):
+        mult = _resolve_multiplicity(cfg, name, mol, specs)
+        why = outside_drug_domain(mol, multiplicity=mult) if (mol is not None or mult is not None) else ""
+        if why and not have_csv:
             # SMARTS classes and the trained models were built on closed-shell organic
             # molecules: a pKa for a metal complex or a radical would be a guess presented
             # as a prediction. Measured values in the CSV are still used.
-            why = outside_drug_domain(mol)
+            outside_domain.add(name)
             df.at[i, "pKa_source"] = f"not predicted ({why})"
             if pd.isna(row.get("logD74")):
                 df.at[i, "logD74_source"] = f"not derived ({why})"
@@ -344,9 +371,14 @@ def load_properties(cfg: dict, rdkit_props: dict[str, dict] | None = None,
              f"pH {ph74:g}: the neutral fraction is below 1e-4, so logD is reported at that "
              f"floor and is a lower bound, not a prediction")
 
-    # CNS MPO from whichever logP is available.
+    # CNS MPO from whichever logP is available (skipped for molecules outside the drug domain
+    # unless measured values were supplied).
     rows = []
+    nan_mpo = {"cns_mpo": float("nan"), **{f"d_{k}": float("nan") for k in MPO_FUNCTIONS}}
     for _, row in df.iterrows():
+        if row["molecule"] in outside_domain and pd.isna(row.get("logD74")):
+            rows.append(dict(nan_mpo))
+            continue
         clogP = row.get("logP")
         if pd.isna(clogP):
             clogP = row.get("clogP_rdkit", np.nan)

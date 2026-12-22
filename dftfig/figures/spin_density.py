@@ -18,8 +18,10 @@ from rdkit.Chem import rdDepictor
 from rdkit.Chem.Draw import SimilarityMaps, rdMolDraw2D
 
 from .. import parsers
+from ..figstyle import panel_label
 from ..figureapi import REQ_DESCRIPTORS, FigureContext
 from ..molecules import heavy_atom_mol
+from ..theme import warn
 
 CMAP = "bwr"          # blue (negative) - white - red (positive), matplotlib name
 NAME = "spin_density"
@@ -34,6 +36,8 @@ def folded_spin(mol: Chem.Mol, spin: dict[int, float]) -> np.ndarray | None:
         return None
     full = np.array([spin.get(i, 0.0) for i in range(n)])
     heavy = [a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
+    if not heavy:
+        return None
     folded = {i: full[i] for i in heavy}
     for a in mol.GetAtoms():
         if a.GetAtomicNum() == 1:
@@ -71,7 +75,18 @@ def _image(mol: Chem.Mol, weights: np.ndarray, scale: float | None = None, size=
     return np.array(PIL.Image.open(io.BytesIO(d.GetDrawingText())))
 
 
-def compose(panels, label_of, solvent: str, footer: str):
+def _panel_prefix(k: int, style: str) -> str:
+    """Format the panel letter prefix honoring figures.panel_label_style without wrapping at 12."""
+    if style == "none":
+        return ""
+    letter = panel_label(k)
+    txt = {"upper": letter.upper(), "lower": letter.lower(),
+           "paren_upper": f"({letter.upper()})"}.get(style, letter.upper())
+    return f"{txt}  "
+
+
+def compose(panels, label_of, solvent: str, footer: str, *,
+            scheme: str = "Loewdin", label_style: str = "upper"):
     """The figure: one signed spin map per open-shell molecule, one scale, one colour bar.
 
     `panels` is a list of (name, mol, heavy-atom weights, <S^2> dict).
@@ -80,23 +95,28 @@ def compose(panels, label_of, solvent: str, footer: str):
 
     from matplotlib import cm
     from matplotlib.colors import Normalize
-    n = len(panels)
-    scale = max(float(np.abs(w).max()) for _, _, w, _ in panels)       # shared by all panels
+    valid = [(name, mol, w, s2) for name, mol, w, s2 in panels if len(w)]
+    n = len(valid)
+    scale = max((float(np.abs(w).max()) for _, _, w, _ in valid), default=0.0)   # shared by all panels
+    if scale <= 0.0:
+        scale = 1e-6
     width = max(2.9 * n + 0.8, 7.4)                                      # room for title and bar
     fig, axes = plt.subplots(1, n, figsize=(width, 4.6), squeeze=False)
-    for k, (ax, (name, mol, w, s2)) in enumerate(zip(axes[0], panels)):
+    for k, (ax, (name, mol, w, s2)) in enumerate(zip(axes[0], valid)):
         ax.imshow(_image(mol, w, scale))
         ax.set_axis_off()
         heavy = [a for a in mol.GetAtoms() if a.GetAtomicNum() > 1]
         big = int(np.argmax(np.abs(w)))
         atom = f"{heavy[big].GetSymbol()}{heavy[big].GetIdx() + 1}"
-        ax.set_title(f"{'ABCDEFGHIJKL'[k % 12]}  {label_of(name)}", fontsize=9, loc="left")
+        ax.set_title(f"{_panel_prefix(k, label_style)}{label_of(name)}", fontsize=9, loc="left")
         cap = f"largest: {atom} ({w[big]:+.2f})"
         if s2:
             cap += f"\n<S²> {s2['S2']:.3f} (ideal {s2['S2_ideal']:.3f})"
         ax.text(0.5, -0.03, cap, transform=ax.transAxes, ha="center", va="top", fontsize=7)
-    title = (f"Loewdin spin populations (α − β) in {solvent}; each hydrogen is added to its heavy "
-             f"atom; red = α excess, blue = β excess")
+    scheme_label = {"Loewdin": "Löwdin", "Mulliken": "Mulliken"}.get(scheme, scheme)
+    medium_txt = "in the gas phase" if solvent == "gas" else f"in {solvent}"
+    title = (f"{scheme_label} spin populations (α − β) {medium_txt}; each hydrogen is added to its "
+             f"heavy atom; red = α excess, blue = β excess")
     fig.suptitle(textwrap.fill(title, int(width * 13)), fontsize=8.5, x=0.02, ha="left")
     fig.text(0.02, 0.012, textwrap.fill(footer, int(width * 17)), fontsize=6.5, color="#707070",
              ha="left", va="bottom")
@@ -113,23 +133,46 @@ def build(ctx: FigureContext) -> list:
     ctx.apply_style()
     solvent = ctx.reference_solvent
     panels = []
+    schemes: set[str] = set()
+    skipped_no_heavy: list[str] = []
     for name in ctx.names:
         sp = ctx.run_dir(name, solvent) / f"{name}_{solvent}_sp.out"
         if not sp.exists() or not parsers.is_unrestricted(sp):
             continue
-        spin = parsers.spin_populations(sp, "Loewdin") or parsers.spin_populations(sp, "Mulliken")
+        spin = parsers.spin_populations(sp, "Loewdin")
+        used = "Loewdin"
+        if not spin:
+            spin = parsers.spin_populations(sp, "Mulliken")
+            used = "Mulliken"
+        if not spin:
+            continue
         comp = ctx.compound(name)
         if comp is None:
             continue
         w = folded_spin(comp.mol, spin)
         if w is None:
+            if not any(a.GetAtomicNum() > 1 for a in comp.mol.GetAtoms()):
+                skipped_no_heavy.append(name)
             continue
         s2 = parsers.s_squared(sp)
+        schemes.add(used)
         panels.append((name, comp.mol, w, s2))
+    if skipped_no_heavy:
+        warn(f"spin_density: skipped all-hydrogen species ({', '.join(skipped_no_heavy)}) - "
+             "no heavy atoms to fold spin onto")
     if not panels:
-        return []          # no open-shell molecule in this run; nothing to draw
+        return []          # no plottable open-shell molecule in this run; nothing to draw
 
+    scheme_name = (
+        "Löwdin" if schemes == {"Loewdin"}
+        else ("Mulliken" if schemes == {"Mulliken"} else "Löwdin/Mulliken")
+    )
+    label_style = str(ctx.param("figures.panel_label_style", "upper"))
     fig = compose(panels, ctx.label, solvent,
                   f"{ctx.level_of_theory()}   |   dftfig {ctx.provenance['dftfig_version']}"
-                  f"   |   config {ctx.provenance['config_sha']}")
-    return ctx.save(fig, NAME)
+                  f"   |   config {ctx.provenance['config_sha']}",
+                  scheme=scheme_name, label_style=label_style)
+    try:
+        return ctx.save(fig, NAME)
+    finally:
+        plt.close(fig)

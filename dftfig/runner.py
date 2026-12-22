@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -186,7 +187,7 @@ def _keyword_line_of(path: Path) -> str | None:
 
 
 def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
-    """Chemistry-affecting %blocks (%cpcm, %tddft, %eprnmr, %freq, %plots, %solvator), normalized."""
+    """Chemistry-affecting %blocks (%cpcm, %tddft, %eprnmr, %freq, %plots, %solvator, %scf, %basis), normalized."""
     if from_output:
         if "INPUT FILE" not in text:
             return {}
@@ -197,7 +198,7 @@ def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
         lines = [raw.strip() for raw in text.splitlines()]
 
     wanted = ("%cpcm", "%tddft", "%eprnmr", "%freq", "%plots",
-              "%solvator")
+              "%solvator", "%scf", "%basis")
     found: dict[str, str] = {}
     cur_name: str | None = None
     cur_lines: list[str] = []
@@ -215,11 +216,40 @@ def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
                     break
         else:
             cur_lines.append(" ".join(line.split()))
-            if low == "end" or low.endswith(" end"):
+            # Inside %basis, nested lines like `NewGTO I "def2-TZVP" end` also end with
+            # `end`; only a standalone `end` closes the enclosing %basis block.
+            if low == "end" or (cur_name != "%basis" and low.endswith(" end")):
                 found[cur_name] = " | ".join(cur_lines)
                 cur_name = None
                 cur_lines = []
     return found
+
+
+def _strip_stabperform(scf_block: str | None) -> str | None:
+    """Remove StabPerform from a normalized %scf block; None if nothing remains."""
+    if not scf_block:
+        return None
+    parts = [p for p in scf_block.split(" | ") if p]
+    if len(parts) == 1:
+        cleaned = re.sub(r"\bstabperform\s+\S+", "", parts[0], flags=re.IGNORECASE)
+        cleaned = " ".join(cleaned.split())
+        return None if cleaned.lower() in ("%scf end", "%scf") else cleaned
+    kept = [p for p in parts if "stabperform" not in p.lower().replace(" ", "")]
+    if len(kept) <= 2:
+        return None
+    return " | ".join(kept)
+
+
+def _solute_sha_of(text: str, from_output: bool) -> str | None:
+    """Extract `# dftfig: solute_sha256 <hex>` from an input file or its ORCA output echo."""
+    if from_output:
+        if "INPUT FILE" not in text:
+            return None
+        src = text.split("INPUT FILE", 1)[1].split("****END OF INPUT****", 1)[0]
+    else:
+        src = text
+    m = re.search(r"#\s*dftfig:\s*solute_sha256\s+([0-9a-fA-F]+)", src)
+    return m.group(1).lower() if m else None
 
 
 def _keywords_changed(inp: Path, out: Path) -> tuple[str, str] | None:
@@ -243,8 +273,23 @@ def _keywords_changed(inp: Path, out: Path) -> tuple[str, str] | None:
         return None
     if "INPUT FILE" not in out_txt:
         return None
+    echo = out_txt.split("INPUT FILE", 1)[1].split("****END OF INPUT****", 1)[0]
+    want_sha = _solute_sha_of(inp_txt, from_output=False)
+    have_sha = _solute_sha_of(out_txt, from_output=True)
+    if want_sha and have_sha and want_sha != have_sha:
+        return f"solute_sha256: {have_sha}", f"solute_sha256: {want_sha}"
     want_b = _significant_blocks(inp_txt, from_output=False)
     have_b = _significant_blocks(out_txt, from_output=True)
+    # If a previous run recovered from a diverging SCF stability check via _drop_stability(),
+    # ORCA echoed STABILITY_MARK into the output. Strip StabPerform from the new input's
+    # %scf block before comparing so resume reuses that recovered output instead of looping,
+    # while still recomputing an ordinary unchecked output when stability_check is turned on.
+    if STABILITY_MARK in echo:
+        stripped = _strip_stabperform(want_b.get("%scf"))
+        if stripped is None:
+            want_b.pop("%scf", None)
+        else:
+            want_b["%scf"] = stripped
     if want_b != have_b:
         changed_keys = sorted(set(want_b) | set(have_b))
         old_s = "; ".join(f"{k}: {have_b.get(k, '(none)')}" for k in changed_keys
