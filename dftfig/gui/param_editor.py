@@ -4,11 +4,22 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import config as C
 from .. import params as P
 from .. import wizard as W
+
+_KV_HEADERS: dict[str, tuple[str, str]] = {
+    "molecules.definitions": ("Molecule", "SMILES"),
+    "molecules.charges": ("Molecule", "Charge (int)"),
+    "molecules.multiplicities": ("Molecule", "Multiplicity (2S+1)"),
+    "figures.labels": ("Molecule", "Display Label"),
+}
+_INT_KVLIST_KEYS: frozenset[str] = frozenset({
+    "molecules.charges",
+    "molecules.multiplicities",
+})
 
 
 def _tag_badges(tags: tuple) -> str:
@@ -220,7 +231,7 @@ class ParamCard(QtWidgets.QFrame):
 
         elif p.kind == "kvlist":
             self._kv_table = QtWidgets.QTableWidget(0, 2)
-            self._kv_table.setHorizontalHeaderLabels(["Key / Molecule", "Value / SMILES"])
+            self._kv_table.setHorizontalHeaderLabels(list(_KV_HEADERS.get(p.key, ("Key", "Value"))))
             self._kv_table.horizontalHeader().setStretchLastSection(True)
             self._kv_table.verticalHeader().setVisible(False)
             self._kv_table.setMinimumHeight(105)
@@ -381,14 +392,46 @@ class ParamCard(QtWidgets.QFrame):
     def _on_kv_changed(self) -> None:
         if self._updating:
             return
-        out: dict[str, str] = {}
-        for r in range(self._kv_table.rowCount()):
-            k_it = self._kv_table.item(r, 0)
-            v_it = self._kv_table.item(r, 1)
-            k = k_it.text().strip() if k_it else ""
-            v = v_it.text().strip() if v_it else ""
-            if k:
-                out[k] = v
+        is_int = self.param.key in _INT_KVLIST_KEYS
+        out: dict[str, object] = {}
+        self._updating = True
+        try:
+            for r in range(self._kv_table.rowCount()):
+                k_it = self._kv_table.item(r, 0)
+                v_it = self._kv_table.item(r, 1)
+                k = k_it.text().strip() if k_it else ""
+                v = v_it.text().strip() if v_it else ""
+                if not is_int:
+                    if k:
+                        out[k] = v
+                    continue
+                if v in ("", "-", "+"):
+                    if v_it is not None:
+                        if v:
+                            v_it.setForeground(QtGui.QColor("#FBBF24"))
+                        else:
+                            v_it.setData(QtCore.Qt.ItemDataRole.ForegroundRole, None)
+                        v_it.setToolTip("Enter a whole number (e.g. -1, 0, 2)")
+                    continue
+                try:
+                    parsed = int(v)
+                except ValueError:
+                    if v_it is not None:
+                        v_it.setForeground(QtGui.QColor("#F87171"))
+                        v_it.setToolTip(f"Expected an integer, got {v!r} (entry ignored until valid)")
+                    continue
+                if self.param.key == "molecules.multiplicities" and parsed < 1:
+                    if v_it is not None:
+                        v_it.setForeground(QtGui.QColor("#F87171"))
+                        v_it.setToolTip("Spin multiplicity (2S+1) must be an integer >= 1")
+                    continue
+                if v_it is not None:
+                    v_it.setData(QtCore.Qt.ItemDataRole.ForegroundRole, None)
+                    v_it.setToolTip("")
+                if k:
+                    out[k] = parsed
+        finally:
+            self._updating = False
         self.valueChanged.emit(self.param.key, out)
 
     def set_relevant(self, rel: bool) -> None:

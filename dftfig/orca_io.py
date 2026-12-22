@@ -227,8 +227,19 @@ def _plots_block(cfg: dict, spec) -> str:
     separately by orca_vpot on the grid of the density cube (see cubes.py).
     """
     from . import elements as E
-    core = E.ecp_core_electrons(stage_basis(cfg, "sp"), atomic_numbers(spec))
+    basis = stage_basis(cfg, "sp")
+    core = E.ecp_core_electrons(basis, atomic_numbers(spec))
     n = int(cfg["cubes"]["grid_points"])
+    if core is None:
+        from .theme import warn
+        warn(f"{spec.name}: {basis} uses non-def2 ECPs whose core electron count is not known "
+             "before ORCA runs - frontier-orbital cubes skipped; density and MEP are still generated")
+        lines = ["%plots", f"  dim1 {n}", f"  dim2 {n}", f"  dim3 {n}",
+                 "  Format Gaussian_Cube", '  ElDens("eldens.cube");']
+        if spec.open_shell:
+            lines.append('  SpinDens("spindens.cube");')
+        lines.append("end")
+        return "\n".join(lines)
     try:
         h = spec.homo_index(ecp_core=core)
     except ValueError:

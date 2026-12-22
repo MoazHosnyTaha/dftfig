@@ -75,12 +75,13 @@ def ion_file(d: Path, name: str, solvent: str, stage: str) -> Path:
     return alt if (e_alt is not None and e_main is not None and e_alt < e_main) else main
 
 
-def _open_shell_and_ecp(sp, row: dict) -> list[str]:
+def _open_shell_and_ecp(sp, row: dict, basis: str | None = None) -> list[str]:
     """Columns and warnings that only exist for open-shell species or ECP elements.
 
     Closed-shell organics get nothing from here, so their descriptors.csv is unchanged.
     """
     from . import elements as E
+    from .runner import STABILITY_MARK
     notes = []
     osh = parsers.open_shell_orbitals(sp)
     row.update(osh)
@@ -91,8 +92,17 @@ def _open_shell_and_ecp(sp, row: dict) -> list[str]:
         if ideal > 0 and s2["S2_excess"] > SPIN_CONTAMINATION_FRACTION * ideal:
             notes.append(f"spin contamination: <S^2> = {s2['S2']:.3f} vs {ideal:.3f} ideal - "
                          f"the unrestricted solution mixes in higher spin states")
-    inp = Path(str(sp)).with_suffix(".inp")
-    if inp.exists() and "# dftfig: stability analysis removed" in inp.read_text(errors="replace"):
+    sp_path = Path(str(sp))
+    inp = sp_path.with_suffix(".inp")
+    stab_removed = False
+    if sp_path.exists():
+        sp_txt = sp_path.read_text(errors="replace")
+        if "INPUT FILE" in sp_txt:
+            echo = sp_txt.split("INPUT FILE", 1)[1].split("****END OF INPUT****", 1)[0]
+            stab_removed = STABILITY_MARK in echo
+    if not stab_removed and inp.exists():
+        stab_removed = STABILITY_MARK in inp.read_text(errors="replace")
+    if stab_removed:
         notes.append("SCF stability analysis failed and was skipped; the SCF solution is not "
                      "verified to be the lowest")
     syms = parsers.atom_symbols(sp)
@@ -102,13 +112,30 @@ def _open_shell_and_ecp(sp, row: dict) -> list[str]:
         zs = [pt.GetAtomicNumber(x) for x in syms]
     except Exception:
         zs = []
-    if zs and max(zs) > 36:
-        core = E.ecp_core_electrons("def2", zs)
-        row["ecp_core_electrons"] = core
-        nel, q = parsers.n_electrons(sp), parsers.total_charge(sp)
-        if nel is not None and q is not None and nel != sum(zs) - q - core:
-            notes.append(f"electron count: ORCA treated {nel} electrons, expected "
-                         f"{sum(zs) - q - core} with the def2-ECP - check the basis/ECP assignment")
+    if zs:
+        eff_basis = basis or "def2"
+        fam = E.family(eff_basis)
+        if max(zs) > 36 or fam.ecp_kind == "pp":
+            core = E.ecp_core_electrons(eff_basis, zs)
+            nel, q = parsers.n_electrons(sp), parsers.total_charge(sp)
+            if core is None:
+                # Explicit *-PP basis: infer the actual ECP core count from ORCA's echoed NEL
+                # rather than fabricating a def2-ECP count or issuing a bogus warning.
+                if nel is not None and q is not None:
+                    inferred = sum(zs) - q - nel
+                    if inferred > 0:
+                        row["ecp_core_electrons"] = inferred
+            else:
+                row["ecp_core_electrons"] = core
+                if nel is not None and q is not None and nel != sum(zs) - q - core:
+                    if core == 0:
+                        notes.append(f"electron count: ORCA treated {nel} electrons, expected "
+                                     f"{sum(zs) - q} for all-electron basis {eff_basis} - "
+                                     "check the basis/ECP assignment")
+                    else:
+                        notes.append(f"electron count: ORCA treated {nel} electrons, expected "
+                                     f"{sum(zs) - q - core} with the def2-ECP - "
+                                     "check the basis/ECP assignment")
     return notes
 
 
@@ -140,7 +167,8 @@ def collect(cfg: dict) -> pd.DataFrame:
                 "dipole_D": parsers.dipole(sp),
                 **hl,
             }
-            extra_notes = _open_shell_and_ecp(sp, row)
+            from . import orca_io
+            extra_notes = _open_shell_and_ecp(sp, row, basis=orca_io.stage_basis(cfg, "sp"))
 
             # Steric and shape descriptors, from the same optimized geometry the single
             # point was run on - so they describe the structure the electronic numbers

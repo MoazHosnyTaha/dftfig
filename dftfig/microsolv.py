@@ -23,11 +23,13 @@ shell - report it as such, or average several (a different conformers.random_see
 """
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pandas as pd
 
 SUFFIX = "microsolv"
+SOLUTE_SHA_MARK = "# dftfig: solute_sha256 "
 #: ALPB solvent names for the continuum solvents dftfig offers (SOLVATOR needs ALPB).
 ALPB_NAME = {
     "water": "water", "methanol": "methanol", "chloroform": "chloroform", "dmso": "dmso",
@@ -37,11 +39,20 @@ ALPB_NAME = {
 }
 
 
+def solute_digest(xyz_text: str) -> str:
+    """Short SHA-256 of normalized XYZ content so line endings do not thrash cache."""
+    norm = "\n".join(line.strip() for line in xyz_text.splitlines() if line.strip())
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
+
+
 def solvator_input(name: str, xyz_name: str, charge: int, mult: int, solvent: str,
-                   n_solvent: int, nprocs: int, random: bool = False) -> str:
+                   n_solvent: int, nprocs: int, random: bool = False,
+                   solute_sha256: str | None = None) -> str:
     """Text of the SOLVATOR input (ORCA 6: GFN2-xTB + ALPB, stochastic placement)."""
     alpb = ALPB_NAME[solvent]
     lines = [f"! XTB ALPB({alpb})"]
+    if solute_sha256:
+        lines.append(f"{SOLUTE_SHA_MARK}{solute_sha256}")
     if nprocs > 1:
         lines.append(f"%pal nprocs {nprocs} end")
     lines += ["%SOLVATOR", f"  NSOLV {int(n_solvent)}", "  CLUSTERMODE STOCHASTIC"]
@@ -109,6 +120,29 @@ def restart_files(cdir: Path, stem: str, symbols: list[str]) -> tuple[str, str |
     return geom.name, saved.name
 
 
+def set_aside_old_solute(d: Path, name: str, solvent: str, opt_xyz_name: str,
+                         new_xyz: str, dry_run: bool = False) -> bool:
+    """Invalidate a cached SOLVATOR run when the solute geometry has changed.
+
+    Compares against the solute geometry previously staged in ``d`` before overwriting it,
+    so existing v1.1.0 benchmark directories are reused untouched when the solute is
+    unchanged and recomputed cleanly when the solute geometry changes.
+    """
+    prev = d / opt_xyz_name
+    if not prev.exists() or solute_digest(prev.read_text(errors="replace")) == solute_digest(new_xyz):
+        return False
+    if dry_run:
+        return True
+    stem = f"{name}_{solvent}_solvator"
+    out = d / f"{stem}.out"
+    if out.exists():
+        out.replace(d / f"{stem}.stale.out")
+    placed_xyz = d / f"{stem}.solvator.xyz"
+    if placed_xyz.exists():
+        placed_xyz.replace(d / f"{stem}.solvator.stale.xyz")
+    return True
+
+
 def set_aside_old_cluster(cdir: Path, cname: str, solvent: str, new_xyz: str) -> None:
     """Keep results computed for an earlier cluster from being reused or continued.
 
@@ -165,6 +199,7 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
     nprocs = int(cfg["execution"]["nprocs"])
 
     # 1. SOLVATOR ---------------------------------------------------------------------
+    dry_run = bool(cfg["execution"].get("dry_run"))
     placed = {}
     jobs = []
     for name, spec in specs.items():
@@ -181,15 +216,19 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
                 continue
             d = work / name / solvent / SUFFIX
             d.mkdir(parents=True, exist_ok=True)
-            (d / opt_xyz.name).write_text(opt_xyz.read_text())
+            new_solute = opt_xyz.read_text(encoding="utf-8", errors="replace")
+            if not dry_run:
+                set_aside_old_solute(d, name, solvent, opt_xyz.name, new_solute, dry_run=False)
+                (d / opt_xyz.name).write_text(new_solute)
             inp = d / f"{name}_{solvent}_solvator.inp"
             inp.write_text(solvator_input(name, opt_xyz.name, spec.charge, spec.multiplicity,
                                           solvent, n_solv, nprocs,
-                                          random=bool(cfg["nmr"].get("solvator_random"))))
+                                          random=bool(cfg["nmr"].get("solvator_random")),
+                                          solute_sha256=solute_digest(new_solute)))
             jobs.append((inp, f"{name} / {solvent} / SOLVATOR ({n_solv} solvent)"))
             placed[(name, solvent)] = d / f"{name}_{solvent}_solvator.solvator.xyz"
     runner.run_many(cfg, jobs)
-    if cfg["execution"].get("dry_run"):
+    if dry_run:
         return None
 
     # 2. cluster optimization in the continuum, no frequencies ----------------------------
@@ -258,16 +297,16 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
                 left.replace(cdir / f"{stem}_opt.stale.carthess")
         geom, hess_name = restart or (None, None)
         blocks, geom_lines = [], []
-        if preopt:
+        if preopt and not restart:
             xout, xxyz, xhess = (cdir / f"{stem}_xtbopt.{e}" for e in ("out", "xyz", "hess"))
             if xxyz.exists() and xout.exists() and parsers.terminated_normally(xout):
-                if parsers.convergence_failed(xout) and not restart:
+                if parsers.convergence_failed(xout):
                     warn(f"{name}/{solvent}: xTB pre-relaxation did not converge - "
                          "starting DFT from its last geometry")
-                geom = geom or xxyz.name
+                geom = xxyz.name
                 if xhess.exists():
-                    hess_name = hess_name or xhess.name
-            elif not restart:
+                    hess_name = xhess.name
+            else:
                 warn(f"{name}/{solvent}: xTB pre-relaxation failed - DFT starts from the SOLVATOR cluster")
         if hess_name:
             geom_lines += ["  InHess Read", f'  InHessName "{hess_name}"']

@@ -523,10 +523,10 @@ def test_unfinished_cluster_optimization_continues_where_it_stopped(tmp_path, mo
     assert launched["carthess"] == "updated hessian"      # ORCA may open <jobname>.carthess itself
 
 
-def test_cluster_restart_without_updated_hessian_keeps_the_xtb_one(tmp_path, monkeypatch):
+def test_cluster_restart_without_updated_hessian_omits_mismatched_xtb_hessian(tmp_path, monkeypatch):
     _, inp, _ = _run_cluster(tmp_path, monkeypatch, {"opt.out": _STEP_LIMIT, "opt.xyz": _LAST})
     assert f"* xyzfile 0 1 {_STEM}_restart.xyz" in inp
-    assert f'InHessName "{_STEM}_xtbopt.hess"' in inp
+    assert "InHess" not in inp
 
 
 def test_cluster_restart_without_xtb_preopt(tmp_path, monkeypatch):
@@ -612,3 +612,291 @@ def test_relaxed_fukui_writes_ion_optimizations_and_adiabatic_ie(tmp_path, monke
     sp = (d / "Me_gas_cat_adiab.inp").read_text()
     assert "Me_gas_cat_relax.xyz" in sp and " SP " in sp
     assert D.ion_file(d, "Me", "gas", "cat_adiab").name == "Me_gas_cat_adiab.out"
+
+
+# ============================================================ Week 1 v1.2.0 bug-fix regressions
+def test_solvator_invalidates_when_solute_geometry_changes_and_preserves_legacy_v110(tmp_path, monkeypatch):
+    from dftfig import microsolv as MS
+    from dftfig import nmr as N
+    from dftfig import runner
+
+    solute_v1 = "3\n\nO 0 0 0\nH 0 0 1\nH 0 1 0\n"
+    solute_v2 = "3\n\nO 0 0 0\nH 0 0 1.05\nH 0 1 0\n"
+    cluster_v1 = _START
+    cluster_v2 = _START.replace("O 3 0 0", "O 0 3 0")
+
+    cfg = _cfg(solvation__solvents=["dmso"], nmr__explicit_solvent=1)
+    cfg["execution"]["work_dir"] = str(tmp_path)
+    cfg["execution"]["dry_run"] = False
+    spec = _spec("O", cfg, name="W")
+
+    d = tmp_path / "W" / "dmso"
+    sdir = d / "microsolv"
+    sdir.mkdir(parents=True)
+    (d / "W_dmso_opt.xyz").write_text(solute_v1)
+    # Simulate an archived v1.1.0 SOLVATOR output (no `# dftfig: solute_sha256` in INPUT FILE).
+    (sdir / "W_dmso_opt.xyz").write_text(solute_v1)
+    (sdir / "W_dmso_solvator.out").write_text(
+        "INPUT FILE\n"
+        "|  1> ! XTB ALPB(dmso)\n"
+        "|  2> %SOLVATOR\n"
+        "|  3>   NSOLV 1\n"
+        "|  4>   CLUSTERMODE STOCHASTIC\n"
+        "|  5> END\n"
+        "|  6> * xyzfile 0 1 W_dmso_opt.xyz\n"
+        "****END OF INPUT****\n"
+        + _DONE
+    )
+    (sdir / "W_dmso_solvator.solvator.xyz").write_text(cluster_v1)
+    cdir = tmp_path / "W_microsolv" / "dmso"
+    cdir.mkdir(parents=True)
+    (cdir / "W_microsolv_start.xyz").write_text(cluster_v1)
+    (cdir / f"{_STEM}_xtbopt.out").write_text("HURRAY" + _DONE)
+    (cdir / f"{_STEM}_opt.out").write_text("GEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE)
+    (cdir / f"{_STEM}_nmr.out").write_text("old" + _DONE)
+
+    ran = []
+
+    def fake_run_many(cfg_, jobs):
+        res = []
+        for inp, label in jobs:
+            inp = Path(inp)
+            out = inp.with_suffix(".out")
+            reused = (cfg_["execution"]["resume"] and out.exists()
+                      and parsers.terminated_normally(out)
+                      and runner._keywords_changed(inp, out) is None)
+            if not reused and not cfg_["execution"].get("dry_run"):
+                ran.append(inp.name)
+                echo = "".join(f"|{i:3d}> {ln}\n" for i, ln in enumerate(inp.read_text().splitlines(), 1))
+                out.write_text("INPUT FILE\n" + echo + "****END OF INPUT****\nGEOMETRY OPTIMIZATION CYCLE\nHURRAY" + _DONE)
+                if "solvator" in inp.name:
+                    inp.with_suffix(".solvator.xyz").write_text(cluster_v2)
+                else:
+                    inp.with_suffix(".xyz").write_text(cluster_v2)
+                    if "xtbopt" in inp.name:
+                        inp.with_suffix(".hess").write_text("$orca_hessian_file\n")
+            res.append({"ok": True, "input": str(inp), "output": str(out), "reused": reused, "label": label})
+        return res
+
+    monkeypatch.setattr(runner, "run_many", fake_run_many)
+    monkeypatch.setattr(N, "_run_nmr_jobs", lambda *a, **k: {})
+
+    # 1. Legacy v1.1.0 directory with unchanged solute: SOLVATOR is reused untouched.
+    MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.0})
+    assert ran == []
+    assert not (sdir / "W_dmso_solvator.stale.out").exists()
+
+    # 2. Change solute geometry, but run dry_run=True: neither stale-rename nor overwrite cached opt.xyz.
+    (d / "W_dmso_opt.xyz").write_text(solute_v2)
+    cfg["execution"]["dry_run"] = True
+    MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.0})
+    assert (sdir / "W_dmso_opt.xyz").read_text() == solute_v1
+    assert (sdir / "W_dmso_solvator.out").exists()
+    assert not (sdir / "W_dmso_solvator.stale.out").exists()
+
+    # 3. Real run with changed solute: invalidates SOLVATOR and downstream cluster outputs.
+    cfg["execution"]["dry_run"] = False
+    MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.0})
+    assert "W_dmso_solvator.inp" in ran
+    assert (sdir / "W_dmso_solvator.stale.out").exists()
+    assert (sdir / "W_dmso_solvator.solvator.stale.xyz").exists()
+    assert (sdir / "W_dmso_opt.xyz").read_text() == solute_v2
+    assert (cdir / f"{_STEM}_opt.stale.out").exists()
+    assert (cdir / f"{_STEM}_nmr.stale.out").exists()
+
+    # 4. Subsequent run with unchanged v2 solute reuses SOLVATOR cleanly.
+    ran.clear()
+    MS.run(cfg, {"W": spec}, {}, lambda s: {"H": 31.0})
+    assert ran == []
+
+
+def test_outside_drug_domain_respects_open_shell_overrides_and_skips_cns_mpo(tmp_path):
+    import pandas as pd
+
+    from dftfig import figureapi, mlp, report
+    from dftfig.figures import mpo_metabolism
+
+    o2_mol = Chem.AddHs(Chem.MolFromSmiles("O=O"))          # no explicit radical electrons drawn
+    etoh_mol = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+
+    assert properties.outside_drug_domain(o2_mol) == ""
+    assert properties.outside_drug_domain(o2_mol, multiplicity=3) == "open-shell structure"
+
+    # Case 1: molecules.multiplicities override (via mols only AND via specs)
+    cfg = _cfg(execution__work_dir=str(tmp_path),
+               molecules__definitions={"O2": "O=O", "ETOH": "CCO"},
+               molecules__multiplicities={"O2": 3})
+    mols = {"O2": o2_mol, "ETOH": etoh_mol}
+    rd = {n: mlp.rdkit_properties(m) for n, m in mols.items()}
+    df_mols = properties.load_properties(cfg, rd, mols=mols)
+    row_o2 = df_mols[df_mols["molecule"] == "O2"].iloc[0]
+    row_et = df_mols[df_mols["molecule"] == "ETOH"].iloc[0]
+    assert row_o2["pKa_source"] == "not predicted (open-shell structure)"
+    assert row_o2["logD74_source"] == "not derived (open-shell structure)"
+    assert pd.isna(row_o2["logD74"]) and pd.isna(row_o2["cns_mpo"])
+    assert pd.notna(row_et["cns_mpo"])
+
+    # Same with specs passed directly (stage_figures path)
+    specs = M.load_molecules(cfg)
+    assert specs["O2"].open_shell
+    df_specs = properties.load_properties(cfg, rd, mols=mols, specs=specs)
+    assert pd.isna(df_specs[df_specs["molecule"] == "O2"].iloc[0]["cns_mpo"])
+
+    # Case 2: multiplicity_mode = fixed (> 1)
+    cfg_fix = _cfg(execution__work_dir=str(tmp_path),
+                   molecules__definitions={"O2": "O=O"},
+                   molecules__multiplicity_mode="fixed",
+                   molecules__multiplicity=3)
+    df_fix = properties.load_properties(cfg_fix, {"O2": rd["O2"]}, mols={"O2": o2_mol})
+    assert df_fix.iloc[0]["pKa_source"] == "not predicted (open-shell structure)"
+    assert pd.isna(df_fix.iloc[0]["cns_mpo"])
+
+    # Downstream mpo_metabolism and report handle all-NaN cns_mpo rows cleanly without errors.
+    o2_only_specs = {"O2": specs["O2"]}
+    ctx = figureapi.build_context(cfg_fix, o2_only_specs, pd.DataFrame([{"molecule": "O2", "medium": "water"}]), df_fix)
+    paths = mpo_metabolism.build(ctx)
+    assert paths and all(Path(p).exists() for p in paths)
+
+    (tmp_path / "descriptors.csv").write_text("molecule,medium,e_homo_eV,e_lumo_eV,gap_eV,is_minimum\nO2,water,-12.0,1.0,13.0,True\n")
+    (tmp_path / "figures").mkdir(exist_ok=True)
+    df_fix.to_csv(tmp_path / "figures" / "properties_resolved.csv", index=False)
+    blocks, _ = report.build_blocks(cfg_fix)
+    assert any(b[0] == "table" and "CNS MPO" in b[1] for b in blocks)
+
+
+def test_custom_relativistic_and_pp_bases_in_elements_orca_io_and_descriptors(tmp_path):
+    from dftfig import descriptors as D
+
+    # All-electron relativistic bases: no NewGTO/NewECP substitution, 0 ECP core electrons.
+    for rel_basis in ("x2c-TZVPall", "DKH-def2-TZVP", "ZORA-def2-TZVP", "SARC-DKH-TZVP",
+                      "old-DKH-TZVP", "old-ZORA-TZVP", "cc-pVTZ-DK", "aug-cc-pVTZ-DK3"):
+        assert E.family(rel_basis).name == "all_electron_rel"
+        assert E.basis_block(rel_basis, [1, 6, 53, 78]) == ""
+        assert E.ecp_core_electrons(rel_basis, [1, 6, 53, 78]) == 0
+
+    # Explicit *-PP bases: no def2 substitution; None for Z >= 21, 0 for H-Ca.
+    for pp_basis in ("cc-pVTZ-PP", "aug-cc-pVTZ-PP", "cc-pwCVTZ-PP"):
+        assert E.family(pp_basis).ecp_kind == "pp"
+        assert E.basis_block(pp_basis, [1, 6, 35, 53, 78]) == ""
+        assert E.ecp_core_electrons(pp_basis, [1, 6, 8]) == 0
+        assert E.ecp_core_electrons(pp_basis, [1, 6, 35]) is None      # Br uses 10e MDF ECP
+        assert E.ecp_core_electrons(pp_basis, [1, 6, 53]) is None      # I uses 28e MDF ECP
+
+    # Regression: def2-TZVPP (no hyphen before pp) stays in the def2 family!
+    assert E.family("def2-TZVPP").ecp_kind == "def2"
+    assert E.ecp_core_electrons("def2-TZVPP", [1, 6, 53]) == 28
+    assert E.ecp_core_electrons("def2-TZVPP", [1, 6, 35]) == 0
+
+    # orca_io._plots_block: all-electron relativistic uses full electron count; *-PP skips MO() cleanly.
+    spec_i = _spec("CI", _cfg())            # CH3I: 6 + 3 + 53 = 62 electrons
+    cfg_rel = _cfg(cubes__enabled=True, property__basis_sp="x2c-TZVPall")
+    blk_rel = orca_io._plots_block(cfg_rel, spec_i)
+    assert f'MO("homo.cube", {62 // 2 - 1}, 0);' in blk_rel
+
+    cfg_pp = _cfg(cubes__enabled=True, property__basis_sp="cc-pVTZ-PP")
+    blk_pp = orca_io._plots_block(cfg_pp, spec_i)
+    assert 'ElDens("eldens.cube");' in blk_pp and 'MO("homo.cube"' not in blk_pp
+
+    # descriptors._open_shell_and_ecp: infers ECP core from NEL for *-PP without bogus warnings,
+    # and validates full all-electron count for x2c-TZVPall.
+    sp_pp = tmp_path / "CH3Br_sp.out"
+    sp_pp.write_text(
+        "CARTESIAN COORDINATES (ANGSTROEM)\n"
+        "---------------------------------\n"
+        "  C  0.0 0.0 0.0\n  Br 1.9 0.0 0.0\n  H  0.0 1.0 0.0\n  H  0.0 0.0 1.0\n  H -1.0 0.0 0.0\n\n"
+        "Total Charge           Charge          ....    0\n"
+        "Number of Electrons    NEL             ....   34\n"   # 44 total - 10 MDF ECP on Br
+    )
+    row_pp = {}
+    notes_pp = D._open_shell_and_ecp(sp_pp, row_pp, basis="cc-pVTZ-PP")
+    assert row_pp["ecp_core_electrons"] == 10 and notes_pp == []
+
+    sp_rel = tmp_path / "CH3I_sp.out"
+    sp_rel.write_text(
+        "CARTESIAN COORDINATES (ANGSTROEM)\n"
+        "---------------------------------\n"
+        "  C  0.0 0.0 0.0\n  I  2.1 0.0 0.0\n  H  0.0 1.0 0.0\n  H  0.0 0.0 1.0\n  H -1.0 0.0 0.0\n\n"
+        "Total Charge           Charge          ....    0\n"
+        "Number of Electrons    NEL             ....   62\n"   # full all-electron count
+    )
+    row_rel = {}
+    notes_rel = D._open_shell_and_ecp(sp_rel, row_rel, basis="x2c-TZVPall")
+    assert row_rel["ecp_core_electrons"] == 0 and notes_rel == []
+
+
+def test_spin_density_edge_cases_title_labels_and_cleanup(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import pandas as pd
+
+    from dftfig import figureapi
+
+    # 1. All-hydrogen open-shell species returns None from folded_spin (no crash).
+    h_rad = Chem.MolFromSmiles("[H]")
+    assert spin_density.folded_spin(h_rad, {0: 1.0}) is None
+
+    # 2. build() on an all-H open-shell batch returns [] gracefully without raising.
+    cfg_h = _cfg(execution__work_dir=str(tmp_path), solvation__solvents=["gas"],
+                 figures__reference_solvent="gas")
+    spec_h = M.MoleculeSpec(name="Hrad", mol=h_rad, charge=0, multiplicity=2, source="smiles")
+    d_h = tmp_path / "Hrad" / "gas"
+    d_h.mkdir(parents=True)
+    (d_h / "Hrad_gas_sp.out").write_text(
+        "ORBITAL ENERGIES\nSPIN UP ORBITALS\n  0  1.0000  -0.5  -13.6\n"
+        "LOEWDIN ATOMIC CHARGES AND SPIN POPULATIONS\n   0 H :  0.000000  1.000000\n"
+        "Sum of atomic charges: 0.0\n"
+    )
+    ctx_h = figureapi.build_context(cfg_h, {"Hrad": spec_h}, pd.DataFrame([{"molecule": "Hrad", "medium": "gas"}]), pd.DataFrame())
+    assert spin_density.build(ctx_h) == []
+
+    # 3. Title wording (Mulliken fallback + gas phase), panel_label_style, and >12 panels without wrapping.
+    m_o2 = Chem.AddHs(Chem.MolFromSmiles("[O][O]"))
+    w_o2 = spin_density.folded_spin(m_o2, {0: 1.0, 1: 1.0})
+    panels_14 = [(f"M{i}", m_o2, w_o2, {"S2": 2.01, "S2_ideal": 2.0}) for i in range(14)]
+    fig_m = spin_density.compose(panels_14, lambda x: x, "gas", "foot",
+                                 scheme="Mulliken", label_style="paren_upper")
+    try:
+        sup = fig_m._suptitle.get_text()
+        assert "Mulliken" in sup and "in the gas phase" in sup and "in gas;" not in sup
+        titles = [ax.get_title(loc="left") for ax in fig_m.axes[:-1]]
+        assert titles[0].startswith("(A)  M0")
+        assert titles[12].startswith("(M)  M12") and titles[13].startswith("(N)  M13")
+    finally:
+        plt.close(fig_m)
+
+    fig_none = spin_density.compose(panels_14[:2], lambda x: x, "water", "foot",
+                                    scheme="Loewdin", label_style="none")
+    try:
+        sup = fig_none._suptitle.get_text()
+        assert "Löwdin" in sup and "in water" in sup
+        assert fig_none.axes[0].get_title(loc="left") == "M0"
+    finally:
+        plt.close(fig_none)
+
+    # 4. build() closes its matplotlib figure even if ctx.save() raises, and detects Mulliken fallback.
+    cfg_m = _cfg(execution__work_dir=str(tmp_path / "mull"), solvation__solvents=["gas"],
+                 figures__reference_solvent="gas", figures__panel_label_style="lower")
+    spec_o2 = _spec("[O][O]", cfg_m, name="O2")
+    d_o2 = Path(cfg_m["execution"]["work_dir"]) / "O2" / "gas"
+    d_o2.mkdir(parents=True)
+    (d_o2 / "O2_gas_sp.out").write_text(
+        "ORBITAL ENERGIES\nSPIN UP ORBITALS\n  0  1.0000  -0.5  -13.6\n"
+        "MULLIKEN ATOMIC CHARGES AND SPIN POPULATIONS\n"
+        "   0 O :  0.000000  1.000000\n   1 O :  0.000000  1.000000\nSum of atomic charges: 0.0\n"
+    )
+    ctx_m = figureapi.build_context(cfg_m, {"O2": spec_o2}, pd.DataFrame([{"molecule": "O2", "medium": "gas"}]), pd.DataFrame())
+    seen_fig = {}
+
+    def boom_save(fig, stem):
+        seen_fig["title"] = fig._suptitle.get_text()
+        seen_fig["ax0"] = fig.axes[0].get_title(loc="left")
+        raise RuntimeError("save failed")
+
+    ctx_m.save = boom_save
+    before_figs = set(plt.get_fignums())
+    with pytest.raises(RuntimeError, match="save failed"):
+        spin_density.build(ctx_m)
+    assert set(plt.get_fignums()) == before_figs
+    assert "Mulliken" in seen_fig["title"] and "in the gas phase" in seen_fig["title"]
+    assert seen_fig["ax0"].startswith("a  O2")

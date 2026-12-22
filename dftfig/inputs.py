@@ -144,18 +144,26 @@ def _read_xyz(path, cfg):
     raw = Chem.MolFromXYZFile(str(path))
     if raw is None:
         raise ValueError("RDKit cannot read this XYZ file")
-    q = int(cfg["molecules"]["charge"]) if cfg["molecules"]["charge_mode"] == "fixed" else 0
+    own = M._override(cfg, "charges", path.stem)
+    if own is not None:
+        q = own
+    elif cfg["molecules"]["charge_mode"] == "fixed":
+        q = int(cfg["molecules"]["charge"])
+    else:
+        q = 0
+    assumed = own is None and cfg["molecules"]["charge_mode"] != "fixed"
     try:
         rdDetermineBonds.DetermineBonds(raw, charge=q)
     except Exception as exc:
         raise ValueError(
             f"bonds could not be perceived from the geometry for charge {q:+d} ({exc}). Give "
-            f"the SMILES under molecules.definitions, or set molecules.charge_mode: fixed "
-            f"and molecules.charge") from exc
+            f"the SMILES under molecules.definitions, set a per-molecule charge under "
+            f"molecules.charges, or set molecules.charge_mode: fixed and molecules.charge") from exc
     spec = _spec_from_mol(path.stem, raw, path, cfg, "xyz",
                           f"bond orders perceived from the geometry for charge {q:+d} - check "
                           f"the charge, it cannot be read from an XYZ file")
-    spec.charge_origin = f"assumed {q:+d} for an XYZ file" if q == 0 else spec.charge_origin
+    if assumed:
+        spec.charge_origin = f"assumed {q:+d} for an XYZ file"
     return [spec]
 
 

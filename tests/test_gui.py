@@ -704,3 +704,60 @@ def test_qvf_surface_smoothness_control_and_taubin_fairing(tmp_path):
     pix = viewer.canvas.grab()
     assert not pix.isNull()
     viewer.stop_animation()
+
+
+def test_param_editor_int_kvlist_coercion_headers_and_config_sha_parity():
+    _qapp()
+    from PySide6 import QtWidgets
+
+    from dftfig import provenance
+    from dftfig.gui.param_editor import ParamEditorWidget
+
+    cfg = P.defaults()
+    editor = ParamEditorWidget(cfg)
+
+    def headers(key):
+        tbl = editor._cards[key]._kv_table
+        return [tbl.horizontalHeaderItem(c).text() for c in range(tbl.columnCount())]
+
+    assert headers("molecules.definitions") == ["Molecule", "SMILES"]
+    assert headers("molecules.charges") == ["Molecule", "Charge (int)"]
+    assert headers("molecules.multiplicities") == ["Molecule", "Multiplicity (2S+1)"]
+    assert headers("figures.labels") == ["Molecule", "Display Label"]
+
+    # Charges: intermediate "-", "+", "", invalid "abc" are handled gracefully and omitted;
+    # valid integer "-1" coerces to int and hashes identically to hand-written YAML.
+    c_card = editor._cards["molecules.charges"]
+    c_card._add_kv_row()
+    c_card._kv_table.item(0, 0).setText("Acetate")
+    assert editor.config()["molecules"]["charges"] == {}
+    for bad_txt in ("-", "+", "abc", "1.5"):
+        c_card._kv_table.item(0, 1).setText(bad_txt)
+        assert editor.config()["molecules"]["charges"] == {}
+        assert c_card._kv_table.item(0, 1).text() == bad_txt
+    c_card._kv_table.item(0, 1).setText("-1")
+    assert editor.config()["molecules"]["charges"] == {"Acetate": -1}
+    assert isinstance(editor.config()["molecules"]["charges"]["Acetate"], int)
+
+    # Multiplicities: reject <= 0, coerce valid "3" to int, and match hand-written YAML config_sha.
+    m_card = editor._cards["molecules.multiplicities"]
+    m_card._add_kv_row()
+    m_card._kv_table.item(0, 0).setText("O2")
+    m_card._kv_table.item(0, 1).setText("0")
+    assert editor.config()["molecules"]["multiplicities"] == {}
+    m_card._kv_table.item(0, 1).setText("3")
+    assert editor.config()["molecules"]["multiplicities"] == {"O2": 3}
+    assert isinstance(editor.config()["molecules"]["multiplicities"]["O2"], int)
+
+    yaml_cfg = P.defaults()
+    yaml_cfg["molecules"]["charges"] = {"Acetate": -1}
+    yaml_cfg["molecules"]["multiplicities"] = {"O2": 3}
+    assert provenance.config_sha(editor.config()) == provenance.config_sha(yaml_cfg)
+
+    # Non-int kvlist (definitions) stays str.
+    d_card = editor._cards["molecules.definitions"]
+    d_card._add_kv_row()
+    d_card._kv_table.item(0, 0).setText("ETOH")
+    d_card._kv_table.item(0, 1).setText("CCO")
+    assert editor.config()["molecules"]["definitions"] == {"ETOH": "CCO"}
+    assert isinstance(d_card._kv_table, QtWidgets.QTableWidget)

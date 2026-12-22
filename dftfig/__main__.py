@@ -407,7 +407,7 @@ def stage_figures(cfg, specs, df):
 
     mols = {n: s.mol for n, s in specs.items()}
     rd = {n: mlpmod.rdkit_properties(m) for n, m in mols.items()}
-    prop_df = properties.load_properties(cfg, rd, mols=mols)
+    prop_df = properties.load_properties(cfg, rd, mols=mols, specs=specs)
     out = Path(cfg["execution"]["work_dir"]) / "figures"
     out.mkdir(parents=True, exist_ok=True)
     prop_df.to_csv(out / "properties_resolved.csv", index=False, float_format="%.4f")
