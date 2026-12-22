@@ -25,6 +25,10 @@ htmlcov/
 .idea/
 .DS_Store
 
+# private working notes / agent plans (keep outside public git)
+HANDOFF.md
+docs/superpowers/
+
 # scratch directories used while reproducing a user run
 repro/
 relabel/
