@@ -57,7 +57,7 @@ MANIFEST_NAME = "manifest.json"
 #: regardless - but two runs with the same config_sha can have produced Fukui CSVs for
 #: different media. The medium is in the file name and in the `medium` column, so it is
 #: never ambiguous in practice.
-HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble", "uvvis", "nmr")
+HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble", "uvvis", "nmr", "strain", "export")
 
 #: Individual keys excluded for the same reason: they decide where the work happens and
 #: how fast, not what comes out.
@@ -91,7 +91,7 @@ HASH_EXCLUDED_KEYS = (
 #: calculation, so including them would make `dft verify` report differences that mean
 #: nothing. The .out file is the record of what the calculation found.
 TRACKED_SUFFIXES = (".inp", ".out", ".xyz", ".cube", ".csv", ".pml", ".pdb",
-                    ".png", ".pdf", ".svg")
+                    ".png", ".pdf", ".svg", ".mol2", ".pqr", ".sdf")
 
 
 #: Keys added after v1.0.0, with the value that reproduces the earlier behaviour. At that
@@ -108,6 +108,13 @@ HASH_NEUTRAL_AT_DEFAULT = {
     "figures.nmr_13c_fwhm_ppm": 0.5,
     "figures.nmr_13c_range_ppm": "-5,220",
     "figures.pka_source": "predict",
+    "strain.enabled": False,
+    "strain.relax_hydrogens": True,
+    "export.charges": False,
+    "export.charge_scheme": "auto",
+    "export.symmetry_average": True,
+    "export.formats": ["mol2", "pqr", "sdf"],
+    "cubes.esp_analysis_isovalue": 0.001,
 }
 
 

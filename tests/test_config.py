@@ -486,3 +486,27 @@ def test_week3_config_validation_and_repair_for_protonation_ph_nuclei_and_builti
 
     # 3. figures.pka_source = "builtin" validates cleanly
     C.validate(make_cfg(**{"figures.pka_source": "builtin"}))
+
+
+def test_medchem_bridges_config_validation_and_repair(make_cfg, four_cores):
+    # 1. export.formats accepts list and repair() normalizes comma-separated string
+    cfg_f = make_cfg(**{"export.charges": True, "export.formats": "mol2, pqr", "execution.nprocs": 4})
+    C.repair(cfg_f)
+    assert cfg_f["export"]["formats"] == ["mol2", "pqr"]
+    C.validate(cfg_f)
+
+    # 2. cubes.esp_analysis_isovalue bounds enforced
+    C.validate(make_cfg(**{"cubes.esp_analysis_isovalue": 0.001}))
+    with pytest.raises(C.ConfigError, match="esp_analysis_isovalue"):
+        C.validate(make_cfg(**{"cubes.esp_analysis_isovalue": 0.5}))
+    with pytest.raises(C.ConfigError, match="esp_analysis_isovalue"):
+        C.validate(make_cfg(**{"cubes.esp_analysis_isovalue": 1e-6}))
+
+    # 3. strain + export + covalent_reactivity figure validate cleanly
+    C.validate(make_cfg(**{
+        "strain.enabled": True,
+        "strain.relax_hydrogens": True,
+        "export.charges": True,
+        "export.charge_scheme": "RESP",
+        "figures.which": ["frontier_orbitals", "covalent_reactivity"],
+    }))

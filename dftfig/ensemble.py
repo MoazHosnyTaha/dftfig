@@ -164,6 +164,8 @@ def sub_config(cfg: dict, root: Path) -> dict:
     c["fukui"]["enabled"] = False
     c["cubes"]["enabled"] = False
     c["ensemble"]["enabled"] = False
+    c["strain"]["enabled"] = False
+    c["export"]["charges"] = False
     c["figures"]["which"] = ["speciation"]     # never drawn: the sub-run stops before `figures`
     c["property"]["sterics"] = False
     return c

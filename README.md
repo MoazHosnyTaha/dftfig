@@ -24,11 +24,12 @@ that nobody records, and that nobody can reproduce afterwards.
 - **Structures in, figures out.** SDF, MOL, MOL2, PDB, XYZ, SMILES or CSV. Charge and multiplicity come from the
   formal charges, so cations, anions, zwitterions and neutrals run in one batch and one solvent loop.
 - **Desktop-first, CLI when you need it.** `dft` opens the PySide6 Desktop Studio (guided settings with explanations
-  and cost estimates for all 136 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
+  and cost estimates for all 147 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
   MEP surfaces, Fukui colouring and normal modes). On a cluster or over SSH the same workflow runs headless.
-- **Ten stages, one command.** Optimization + frequencies, property single point, N±1 single points, cubes and
-  electrostatic potential, optional TDDFT UV-Vis, GIAO ¹H NMR, GOAT conformer ensembles with Boltzmann weighting,
-  descriptors, figures and a Word/Markdown report.
+- **Eleven stages, one command.** Optimization + frequencies, property single point, N±1 single points, cubes and
+  electrostatic potential (plus quantitative Politzer–Murray surface ESP descriptors and σ-holes), optional TDDFT
+  UV-Vis, GIAO ¹H/¹³C NMR, GOAT conformer ensembles with Boltzmann weighting, bioactive pose conformational strain,
+  descriptors, MD/docking charge exports, figures and a Word/Markdown report.
 - **It checks its own geometries.** Every optimization is followed by a frequency job. A saddle point is restarted
   automatically (displacement along the imaginary mode, then a finer grid and tighter convergence), the best
   attempt is kept, and a structure that is still not a minimum is stamped on the figure — never silently plotted.
@@ -212,6 +213,7 @@ dft run opt sp                 # run selected stages non-interactively
 | `uv_spectrum` | UV-Vis spectra from the TDDFT excitations of `uvvis.enabled` (off by default); also writes `uv_spectra.csv` |
 | `ir_spectrum` | harmonic IR spectra from the frequency job already run (off by default; add it to `figures.which`); also writes `ir_peaks.csv` and `ir_spectra.csv` |
 | `spin_density` | Löwdin (or Mulliken fallback) atomic spin populations (α − β) mapped on open-shell structures with ⟨S²⟩ annotations (off by default; add it to `figures.which`) |
+| `covalent_reactivity` | heavy-atom maps of local electrophilicity ω<sub>k</sub><sup>+</sup> (eV) and the dual descriptor Δf<sub>k</sub> = f<sub>k</sub><sup>+</sup> − f<sub>k</sub><sup>−</sup> for covalent warhead triage (off by default; add it to `figures.which`) |
 
 Plus two descriptor tables and a manifest:
 
@@ -288,6 +290,8 @@ dft validate        check settings against this machine
 dft params [KEY]    the parameter reference
 dft verify          confirm the results match the manifest
 dft run ensemble    with ensemble.enabled: GOAT conformers, DFT re-optimization, Boltzmann-weighted descriptors
+dft run strain      with strain.enabled: docked/crystal 3D pose conformational strain and heavy-atom RMSD
+dft export-charges  export exact integer-conserved DFT partial charges (.mol2, .pqr, .sdf) for MD and docking
 dft qvf             one .qvf archive per molecule for vibe-view (needs the QVF writer, see docs/usage.md)
 dft report          write runs/report.docx (or --format md): methods paragraph, tables, figures, warnings
 ```
@@ -347,14 +351,14 @@ and were continued by hand; dftfig now continues such runs automatically. Result
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 136 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 147 parameters |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending
 
 Figures are plugins. Drop a `.py` file into `./dft_figures` declaring `NAME`, `TITLE`,
 `REQUIRES` and `build(ctx)`, and it appears in `figures.which` — no install, no edit to
-dftfig. The eight built-ins are the reference implementations;
+dftfig. The nine built-ins are the reference implementations;
 [examples/fukui_bars](examples/fukui_bars/) is a complete one in 59 lines.
 
 ## Known limits

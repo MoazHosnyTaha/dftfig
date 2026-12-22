@@ -30,6 +30,7 @@ FIGURE_TITLES = {
     "nmr_spectrum": "1H NMR spectra (GIAO chemical shifts)",
     "nmr_13c_spectrum": "13C NMR spectra (GIAO chemical shifts)",
     "spin_density": "Atomic spin populations of open-shell molecules",
+    "covalent_reactivity": "Covalent reactivity: local electrophilicity and dual descriptor",
 }
 
 _SYMBOL_TO_Z = {sym: z for z, sym in enumerate(_E.SYMBOL) if z > 0}
@@ -168,6 +169,8 @@ def gather(cfg: dict) -> dict:
         "nmr_env_microsolv": _read_csv(work / "nmr_environments_microsolv.csv"),
         "cluster_opt": _read_csv(work / "cluster_opt_microsolv.csv"),
         "ens_conformers": _read_csv(work / "ensemble_conformers.csv"),
+        "pose_strain": _read_csv(work / "pose_strain.csv"),
+        "charges_summary": _read_csv(work / "charges" / "charges_summary.csv"),
         "figures": figures,
     }
 
@@ -398,6 +401,15 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
         if fu.get("enabled", True):
             s += (f" Condensed Fukui functions were obtained by finite differences of the {pop} charges "
                   f"of the N, N+1 and N-1 electron species {cite('yang1986')}.")
+            has_cov = (
+                (desc is not None and "max_omega_plus_eV" in desc and desc["max_omega_plus_eV"].notna().any())
+                or any(p.stem == "covalent_reactivity" for p in data.get("figures", ()))
+            )
+            if has_cov:
+                s += (f" Global electrophilicity {cite('parr1999')}, atom-condensed local electrophilicity "
+                      f"(omega_k+ = omega * f_k+) {cite('chattaraj2003')} and the dual descriptor "
+                      f"(Delta f_k = f_k+ - f_k-) {cite('morell2005')} were derived from the same "
+                      f"condensed Fukui tables.")
         if desc is not None and "ecp_core_electrons" in desc and desc["ecp_core_electrons"].fillna(0).gt(0).any():
             heavy = sorted(desc.loc[desc["ecp_core_electrons"].fillna(0) > 0, "molecule"].unique())
             zs = _ecp_atomic_numbers(data, heavy)
@@ -458,6 +470,14 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
          f"potential is mapped on the {rn['density_isovalue']} a.u. density surface with one colour "
          f"range shared by all panels"
          + (f", rendered with PyMOL {pym} {cite('pymol')}" if pym else "") + ".")
+    if desc is not None and "esp_vs_max_kcal" in desc and desc["esp_vs_max_kcal"].notna().any():
+        iso_esp = float((c.get("cubes") or {}).get("esp_analysis_isovalue", 0.001))
+        s += (f" Quantitative Politzer-Murray surface electrostatic potential descriptors (Vs,max, "
+              f"Vs,min, surface areas, average deviation Pi, variance sigma_tot^2 and balance "
+              f"parameter nu) {cite('politzer2001', 'murray2011')} were evaluated on the native "
+              f"rho = {iso_esp:g} a.u. density isosurface, with per-atom extrema partitioned by "
+              f"van der Waals-scaled distance and directional halogen/chalcogen sigma-hole maxima "
+              f"sampled over 45-degree rear polar caps along each covalent bond extension.")
     paras.append(s)
 
     # --- derived properties -------------------------------------------------------------
@@ -591,6 +611,33 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
             f"{en.get('duplicate_dg', 0.1)} kcal/mol) were counted once, and conformers with an "
             f"imaginary frequency were left out of the weights unless none was a minimum. Descriptors "
             f"are Boltzmann-weighted means over the conformers that were calculated.")
+    ps_df = data.get("pose_strain")
+    if ps_df is not None and len(ps_df):
+        st_cfg = c.get("strain") or cfg.get("strain", {})
+        relax_h = bool(st_cfg.get("relax_hydrogens", True))
+        h_clause = (
+            "Hydrogen positions on each supplied 3D pose were relaxed at the geometry-optimization "
+            "level while holding all heavy atoms fixed (ORCA OptimizeHydrogens), followed by a "
+            if relax_h else
+            "Each supplied 3D pose was evaluated directly with a "
+        )
+        paras.append(
+            f"Bioactive pose conformational strain was evaluated against the unconstrained solution "
+            f"DFT minimum (electronic energy differences without harmonic free-energy corrections, "
+            f"following the triage thresholds of Perola and Charifson {cite('perola2004')}). "
+            f"{h_clause}single-point calculation at the property level in the same implicit medium, "
+            f"and symmetry-corrected heavy-atom RMSD values were computed with RDKit {cite('rdkit')}.")
+    chg_df = data.get("charges_summary")
+    if chg_df is not None and len(chg_df):
+        schemes = sorted({str(x) for x in chg_df["scheme"].dropna()}) if "scheme" in chg_df else []
+        fmts_s = sorted({f.strip() for row in chg_df["formats"].dropna() for f in str(row).split(",") if f.strip()}) if "formats" in chg_df else []
+        sym_any = bool(chg_df["symmetry_averaged"].map(_as_bool).any()) if "symmetry_averaged" in chg_df else False
+        paras.append(
+            f"DFT partial charges ({_join(schemes) or 'property scheme'}) on the optimized geometries "
+            f"were exported to {_join(fmts_s) or 'mol2, pqr and sdf'} format"
+            + (" after averaging topologically equivalent atoms" if sym_any else "")
+            + " with exact integer net-charge conservation to six decimal places for molecular "
+              "dynamics and docking workflows.")
     return paras
 
 
@@ -673,6 +720,71 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
     blocks.append(("table", ["Molecule"] + [h for _, h in cols], rows,
                    "Electronic descriptors from the property step"
                    + (f" {_in_medium(med)}." if has_med else ".")))
+
+    if "esp_vs_max_kcal" in sub.columns and sub["esp_vs_max_kcal"].notna().any():
+        esp_cols = [
+            ("esp_vs_max_kcal", "Vs,max (kcal/mol)"),
+            ("esp_vs_min_kcal", "Vs,min (kcal/mol)"),
+            ("esp_area_total_A2", "Area (A^2)"),
+            ("esp_pi_kcal", "Pi (kcal/mol)"),
+            ("esp_var_tot_kcal2", "sigma_tot^2"),
+            ("esp_nu", "nu"),
+        ]
+        esp_cols = [(k, h) for k, h in esp_cols if k in sub.columns]
+        esp_rows = []
+        for _, r in sub.drop_duplicates("molecule").iterrows():
+            if pd.isna(r.get("esp_vs_max_kcal")):
+                continue
+            esp_rows.append([str(r["molecule"])] + [
+                _f(r[k], 3 if k == "esp_nu" else (1 if k == "esp_area_total_A2" else 2))
+                for k, _ in esp_cols
+            ])
+        if esp_rows:
+            blocks.append(("table", ["Molecule"] + [h for _, h in esp_cols], esp_rows,
+                           "Quantitative Politzer-Murray ESP surface descriptors on the electron-density "
+                           "isosurface" + (f" {_in_medium(med)}." if has_med else ".")))
+
+    ps_df = data.get("pose_strain")
+    if ps_df is not None and len(ps_df):
+        has_ens_col = ("pose_strain_vs_ensemble_kcal" in ps_df.columns
+                       and ps_df["pose_strain_vs_ensemble_kcal"].notna().any())
+        p_head = ["Molecule", "Medium", "Delta E_strain (kcal/mol)"]
+        if has_ens_col:
+            p_head.append("vs GOAT ensemble (kcal/mol)")
+        p_head += ["Heavy RMSD (A)", "Triage", "Status"]
+        p_rows = []
+        for _, r in ps_df.iterrows():
+            row_cells = [str(r.get("molecule", "")), str(r.get("medium", "")),
+                         _f(r.get("pose_strain_kcal"), 2)]
+            if has_ens_col:
+                row_cells.append(_f(r.get("pose_strain_vs_ensemble_kcal"), 2))
+            row_cells += [
+                _f(r.get("pose_heavy_rmsd_A"), 3),
+                "" if pd.isna(r.get("pose_strain_class")) else str(r.get("pose_strain_class")),
+                "" if pd.isna(r.get("status")) else str(r.get("status")),
+            ]
+            p_rows.append(row_cells)
+        blocks.append(("table", p_head, p_rows,
+                       "Bioactive / docked pose conformational strain relative to the unconstrained "
+                       "solution DFT minimum (electronic energy differences; < 3 low, 3-5 moderate, > 5 high kcal/mol)."))
+
+    chg_df = data.get("charges_summary")
+    if chg_df is not None and len(chg_df):
+        c_rows = []
+        for _, r in chg_df.iterrows():
+            q_net = "" if pd.isna(r.get("net_charge")) else f"{int(r['net_charge']):+d}" if int(r["net_charge"]) else "0"
+            c_rows.append([
+                str(r.get("molecule", "")),
+                str(r.get("medium", "")),
+                str(r.get("scheme", "")),
+                "yes" if _as_bool(r.get("symmetry_averaged")) else "no",
+                q_net,
+                _f(r.get("conserved_sum"), 6),
+                str(r.get("formats", "")),
+            ])
+        blocks.append(("table", ["Molecule", "Medium", "Scheme", "Sym-avg", "Net Q", "Exported sum", "Formats"],
+                       c_rows,
+                       "Exported integer-conserved partial-charge files for MD parameterization and docking."))
 
     nme = data.get("nmr_env")
     if nme is not None and len(nme):

@@ -446,3 +446,54 @@ def test_week3_report_cluster_restarts_13c_tables_and_protonation_provenance(run
     assert "1 after automatic continuation: CAFF/water: 2 restarts" in text
     co_tbl = next(b for b in blocks if b[0] == "table" and "Cluster atoms" in b[1])
     assert co_tbl[2][0] == ["CAFF", "water", "36", "yes", "2", "64", "yes", "converged"]
+
+
+def test_medchem_bridges_report_tables_methods_and_citations(run):
+    from PIL import Image
+
+    cfg, work = run
+    desc = pd.read_csv(work / "descriptors.csv")
+    desc["esp_vs_max_kcal"] = 34.25
+    desc["esp_vs_min_kcal"] = -41.80
+    desc["esp_area_total_A2"] = 212.4
+    desc["esp_pi_kcal"] = 14.32
+    desc["esp_var_tot_kcal2"] = 188.50
+    desc["esp_nu"] = 0.214
+    desc["most_electrophilic_atom"] = "C3"
+    desc["max_omega_plus_eV"] = 1.15
+    desc.to_csv(work / "descriptors.csv", index=False)
+
+    pd.DataFrame([{
+        "molecule": "CAFF", "medium": "water", "relax_hydrogens": True, "energy_level": "sp",
+        "E_pose_Eh": -680.244, "E_ref_Eh": -680.250, "pose_strain_kcal": 3.76,
+        "E_ens_min_Eh": -680.252, "pose_strain_vs_ensemble_kcal": 5.02,
+        "pose_heavy_rmsd_A": 0.412, "pose_strain_class": "moderate", "status": "ok",
+    }]).to_csv(work / "pose_strain.csv", index=False)
+
+    (work / "charges").mkdir(parents=True, exist_ok=True)
+    pd.DataFrame([{
+        "molecule": "CAFF", "medium": "water", "scheme": "RESP", "symmetry_averaged": True,
+        "n_atoms": 24, "net_charge": 0, "raw_sum": -0.000012, "conserved_sum": 0.0,
+        "max_abs_adjustment_e": 0.0001, "formats": "mol2,pqr,sdf",
+        "files": "CAFF_water.mol2;CAFF_water.pqr;CAFF_water.sdf",
+    }]).to_csv(work / "charges" / "charges_summary.csv", index=False)
+
+    Image.new("RGB", (80, 60), "white").save(work / "figures" / "covalent_reactivity.png")
+
+    blocks, cite, text = _text(cfg)
+    assert "Politzer-Murray" in text
+    assert "politzer2001" in cite.order and "murray2011" in cite.order
+    assert "Bioactive pose conformational strain" in text
+    assert "perola2004" in cite.order
+    assert "local electrophilicity" in text
+    assert "parr1999" in cite.order and "chattaraj2003" in cite.order and "morell2005" in cite.order
+    assert "exact integer net-charge conservation" in text
+
+    esp_tbl = next(b for b in blocks if b[0] == "table" and "Vs,max (kcal/mol)" in b[1])
+    assert esp_tbl[2][0][0] == "CAFF" and esp_tbl[2][0][1] == "34.25"
+    strain_tbl = next(b for b in blocks if b[0] == "table" and "Delta E_strain (kcal/mol)" in b[1])
+    assert strain_tbl[2][0][2] == "3.76" and "vs GOAT ensemble (kcal/mol)" in strain_tbl[1]
+    chg_tbl = next(b for b in blocks if b[0] == "table" and "Exported sum" in b[1])
+    assert chg_tbl[2][0][2] == "RESP" and chg_tbl[2][0][5] == "0.000000"
+    cov_img = next(b for b in blocks if b[0] == "image" and b[1].endswith("covalent_reactivity.png"))
+    assert "Covalent reactivity: local electrophilicity and dual descriptor." in cov_img[2]

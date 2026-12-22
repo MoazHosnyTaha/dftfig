@@ -182,6 +182,14 @@ def repair(cfg: dict) -> list[str]:
         if canon_nuc in allowed_nuc and str(raw_nuc) != canon_nuc:
             set_("nmr", "nuclei", canon_nuc, f"normalized nmr.nuclei {raw_nuc!r} to {canon_nuc!r}")
 
+    # Normalize comma-separated string on export.formats (e.g. 'mol2,pqr,sdf') to a list.
+    raw_efmt = cfg.get("export", {}).get("formats")
+    if isinstance(raw_efmt, str):
+        parsed_efmt = [tok.strip().lower() for tok in raw_efmt.replace(";", ",").split(",") if tok.strip()]
+        if parsed_efmt:
+            set_("export", "formats", parsed_efmt,
+                 f"normalized export.formats {raw_efmt!r} to {parsed_efmt!r}")
+
     # Normalize empty/'none'/'off' strings on nullable numeric params to None.
     for key, p in P.ALL_PARAMS.items():
         if p.nullable and p.kind in ("int", "float"):
@@ -544,8 +552,8 @@ def advisories(cfg: dict) -> list[str]:
     return out
 
 
-def _estimate_batch_profile(cfg: dict) -> tuple[int, int, int]:
-    """Return ``(nmol, n_open, n_xtb)`` for cost estimation without failing on unloaded inputs."""
+def _estimate_batch_profile(cfg: dict) -> tuple[int, int, int, int]:
+    """Return ``(nmol, n_open, n_xtb, n_3d)`` for cost estimation without failing on unloaded inputs."""
     from . import geom
     from . import molecules as _M
 
@@ -560,7 +568,8 @@ def _estimate_batch_profile(cfg: dict) -> tuple[int, int, int]:
         n_open = sum(1 for s in specs.values() if s.open_shell)
         n_xtb = (nmol if xtb_forced
                  else sum(1 for s in specs.values() if geom.needs_xtb_preopt(cfg, s)))
-        return nmol, n_open, n_xtb
+        n_3d = sum(1 for s in specs.values() if s.has_3d or s.source == "xyz")
+        return nmol, n_open, n_xtb, n_3d
 
     nmol = _M.count(cfg)
     n_open = 0
@@ -580,14 +589,15 @@ def _estimate_batch_profile(cfg: dict) -> tuple[int, int, int]:
                 continue
         n_open = min(n_open, nmol)
     n_xtb = nmol if xtb_forced else 0
-    return nmol, n_open, n_xtb
+    n_3d = nmol if cfg["molecules"].get("structure_source") in ("sdf", "xyz", "auto") else 0
+    return nmol, n_open, n_xtb, n_3d
 
 
 def estimate(cfg: dict) -> dict:
     """Rough job accounting so the cost of a settings choice is visible before launching."""
     from . import microsolv
 
-    nmol, n_open, xtb_preopt = _estimate_batch_profile(cfg)
+    nmol, n_open, xtb_preopt, n_3d = _estimate_batch_profile(cfg)
     n_closed = max(nmol - n_open, 0)
     solvents = cfg["solvation"]["solvents"]
     nsolv = len(solvents)
@@ -619,6 +629,13 @@ def estimate(cfg: dict) -> dict:
         max_dft = int(cfg["ensemble"].get("max_dft", 5))
         ens_jobs = nmol + nmol * max_dft * (2 if cfg["property"]["enabled"] else 1)
 
+    strain_jobs = 0
+    strain_cfg = cfg.get("strain") or {}
+    if strain_cfg.get("enabled"):
+        relax_h = bool(strain_cfg.get("relax_hydrogens", True))
+        per_pose = (2 if cfg["property"]["enabled"] else 1) if relax_h else 1
+        strain_jobs = n_3d * nsolv * per_pose
+
     n_orb = {"homo_lumo": 2, "homo_lumo_pm1": 4, "homo_lumo_pm2": 6}.get(cfg["cubes"]["orbitals"], 2)
     g = cfg["cubes"]["grid_points"]
     esp_extra = 1 if cfg["cubes"]["esp"] else 0
@@ -639,7 +656,7 @@ def estimate(cfg: dict) -> dict:
         "property_jobs": sp,
         "fukui_jobs": fuk,
         "total_orca_jobs": (xtb_preopt + opt + sp + fuk + uv
-                            + nmr_jobs + nmr_microsolv_jobs + ens_jobs),
+                            + nmr_jobs + nmr_microsolv_jobs + ens_jobs + strain_jobs),
         "cube_files": cube_files,
         "cube_disk_mb": round(cubes_mb, 1),
         "peak_ram_gb": round(cfg["execution"]["maxcore_mb"] * cfg["execution"]["nprocs"]
@@ -655,4 +672,6 @@ def estimate(cfg: dict) -> dict:
         out["nmr_microsolv_jobs"] = nmr_microsolv_jobs
     if ens_jobs:
         out["ensemble_jobs_max"] = ens_jobs
+    if strain_jobs:
+        out["strain_jobs"] = strain_jobs
     return out

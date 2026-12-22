@@ -68,7 +68,7 @@ ENTRY_POINT_GROUP = "dftfig.figures"
 #: exactly the kind of difference that only shows up in somebody else's CI.
 BUILTIN_MODULES = ("frontier_orbitals", "speciation", "lipophilicity",
                    "mpo_metabolism", "ir_spectrum", "uv_spectrum", "nmr_spectrum",
-                   "spin_density")
+                   "spin_density", "covalent_reactivity")
 
 # Legacy figure names (fig2, fig12, fig13, fig14) are preserved here and migrated
 # automatically by config.repair so older config files continue to work cleanly.

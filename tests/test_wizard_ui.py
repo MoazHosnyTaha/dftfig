@@ -62,19 +62,23 @@ def test_relevant_gates_disabled_processes_and_exposes_when_enabled():
 
 def test_interview_enable_all_and_pick_single_and_jump_review(monkeypatch, make_cfg):
     cfg = make_cfg()
-    # 13 groups:
+    # 15 groups:
     # - Keep groups 0..5, then at group 6 (UV-Vis, disabled) pick "all" -> sets uvvis.enabled=True & walks nroots, tda
     # - At group 7 (NMR, disabled) skip
     # - At group 8 (Ensemble, disabled) skip
-    # - At group 9 (Cubes) pick "pick", choose "cubes.keep_cubes" (advanced), then "__done__"
-    # - At groups 10..12 keep
+    # - At group 9 (Bioactive pose strain, disabled) skip
+    # - At group 10 (Cubes) pick "pick", choose "cubes.keep_cubes" (advanced), then "__done__"
+    # - At group 11 (MD & docking charge export) keep
+    # - At groups 12..14 keep
     # - At review select "jump" -> jump to group 2 ("Level of theory") -> keep -> then "done"
     select_answers = iter([
         "keep", "keep", "keep", "keep", "keep", "keep",  # Molecules..Fukui
         "all",                                           # UV-Vis (enables & walks nroots, tda)
         "skip",                                          # NMR
         "skip",                                          # Ensemble
+        "skip",                                          # Bioactive pose strain
         "pick", "cubes.keep_cubes", "__done__",          # Cubes: edit single advanced param
+        "keep",                                          # MD & docking charge export
         "keep", "keep", "keep",                          # Render, Figures, Execution
         "jump", "2", "keep", "done",                     # Review jump & exit
     ])
@@ -212,3 +216,20 @@ def test_wizard_nullable_float_prompt_and_week3_relevance(monkeypatch):
     assert wizard._relevant("nmr.cluster_max_restarts", cfg)
     assert wizard._relevant("figures.nmr_13c_fwhm_ppm", cfg)
     assert wizard._relevant("figures.nmr_13c_range_ppm", cfg)
+
+    # 3. Medicinal-chemistry bridge relevance gating
+    cfg2 = P.defaults()
+    assert not wizard._relevant("strain.relax_hydrogens", cfg2)
+    assert not wizard._relevant("export.charge_scheme", cfg2)
+    assert not wizard._relevant("export.symmetry_average", cfg2)
+    assert not wizard._relevant("export.formats", cfg2)
+    assert wizard._relevant("cubes.esp_analysis_isovalue", cfg2)
+
+    cfg2["strain"]["enabled"] = True
+    cfg2["export"]["charges"] = True
+    cfg2["cubes"]["esp"] = False
+    assert wizard._relevant("strain.relax_hydrogens", cfg2)
+    assert wizard._relevant("export.charge_scheme", cfg2)
+    assert wizard._relevant("export.symmetry_average", cfg2)
+    assert wizard._relevant("export.formats", cfg2)
+    assert not wizard._relevant("cubes.esp_analysis_isovalue", cfg2)
