@@ -82,6 +82,7 @@ ir_spectrum = "dftfig.figures.ir_spectrum"
 spin_density = "dftfig.figures.spin_density"
 uv_spectrum = "dftfig.figures.uv_spectrum"
 nmr_spectrum = "dftfig.figures.nmr_spectrum"
+covalent_reactivity = "dftfig.figures.covalent_reactivity"
 
 # One source of truth for the version: dftfig/__init__.py. Declaring it in both this
 # file and the package is how they drifted to 1.1.0 and 1.4.0 simultaneously.

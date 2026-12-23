@@ -36,7 +36,7 @@ pip install -e .
 dftfig is not on PyPI; pip installs it from the GitHub release:
 
 ```bash
-pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.1.0"
+pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.2.0"
 ```
 
 RDKit and everything else comes with it. PyMOL does not — the open-source build is not on

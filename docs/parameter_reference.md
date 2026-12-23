@@ -80,6 +80,13 @@ The charge applied to every compound when charge_mode = 'fixed'. Ignored in 'aut
 
 **How to choose.** Use this to force a charge state the structure does not encode - for example to study the anion of a neutral acid without editing the input file. Remember it then applies to the whole set.
 
+### `molecules.protonation_ph`
+**Target pH for protonation** · type `float` · default `None` · range `0.0–14.0`
+
+Optional pH (0-14, e.g. 7.4) at which to generate the dominant protonation microspecies before DFT optimization. Leave empty/off to compute structures as supplied.
+
+**How to choose.** Leave off (default) when your inputs are already in the charge state you want to calculate. Set to 7.4 to compute physiological microspecies (e.g. carboxylate anions and protonated amines) automatically before geometry optimization. Uses pKasso when installed (unless figures.pka_source is 'builtin') and falls back to built-in SMARTS rules otherwise. Explicit charge overrides (molecules.charges / charge_mode = 'fixed') and species outside the organic drug domain (transition metals, open-shell radicals) are never modified; RDKit clogP, logD(7.4) and CNS MPO remain computed from the neutral parent structure so ionization is never double-counted.
+
 ### `molecules.multiplicity_mode`
 **Spin multiplicity handling** · type `choice` · default `auto`
 
@@ -665,14 +672,15 @@ GIAO shieldings at the optimized geometry of every molecule, plus the same calcu
 ### `nmr.nuclei`
 **Nuclei** · type `choice` · default `H`
 
-Which elements get shieldings.
+Which elements get GIAO chemical shieldings.
 
-**How to choose.** 1H is cheap and the figure draws it. 13C roughly doubles the cost of the shielding step and is written to the tables but not drawn.
+**How to choose.** 1H and 13C are computed in the same ORCA GIAO single point against the same TMS reference, so adding 13C adds almost no overhead beyond the NMR job. When 13C is enabled, a separate proton-decoupled 13C spectrum figure (nmr_13c_spectrum) and 13C shift table are produced alongside 1H.
 
 | value | name | what it means | preset |
 |---|---|---|---|
-| `H` | 1H only | Proton shifts. |  |
-| `H,C` | 1H and 13C | Proton and carbon shifts. |  |
+| `H` | 1H only | Proton chemical shifts. | `recommended` |
+| `C` | 13C only | Proton-decoupled carbon-13 chemical shifts. |  |
+| `H,C` | 1H and 13C | Both proton and carbon-13 chemical shifts. |  |
 
 ### `nmr.functional`  *(advanced)*
 **Functional for the shieldings** · type `str` · default ``
@@ -746,9 +754,16 @@ Optimizes each SOLVATOR cluster with GFN2-xTB (ALPB continuum) and computes its 
 ### `nmr.cluster_opt_maxiter`  *(advanced)*
 **Step limit for the DFT cluster optimization** · type `int` · default `0` · range `0–1000`
 
-Maximum geometry steps for the DFT cluster optimization. 0 keeps ORCA's default (3 x number of atoms).
+Maximum geometry steps for each DFT cluster optimization attempt. 0 keeps ORCA's default (3 x number of atoms).
 
-**How to choose.** Lower it to bound the run time. A cluster that does not converge within the limit is reported and left out of the cluster NMR rather than used as if it were a minimum.
+**How to choose.** Lower it to bound the run time per attempt. A cluster that still does not converge after nmr.cluster_max_restarts continuations is reported and left out of the cluster NMR rather than used as if it were a minimum.
+
+### `nmr.cluster_max_restarts`  *(advanced)*
+**Automatic cluster continuation restarts** · type `int` · default `2` · range `0–5`
+
+Maximum automatic continuation attempts inside `dft run` when a microsolvation cluster optimization hits the step limit without converging. 0 disables automatic restarts.
+
+**How to choose.** Floppy explicit-solvent clusters (e.g. 4 DMSO around a small solute) can hit the initial BFGS step limit before converging. With 2 (recommended), dftfig automatically archives the unconverged attempt and continues from the last geometry at the exact same DFT level using RAM-safe %geom escalations (damped trust radius on restart 1; Cartesian L-BFGS on restart 2). Raising to 3+ enables an exact DFT Hessian refresh on later restarts (expensive on large clusters). Any cluster still unconverged after the budget remains excluded from NMR tables.
 
 ### `nmr.use_ensemble`  *(advanced)*
 **Average over the conformer ensemble** · type `bool` · default `True`
@@ -824,6 +839,25 @@ How the energies on the comment lines of the GOAT ensemble file are read.
 | `Eh` | Hartree | The comment lines hold absolute energies in Eh. |  |
 | `kcal/mol` | kcal/mol | The comment lines hold energies relative to the lowest conformer in kcal/mol. |  |
 
+## Bioactive pose strain  (`strain`)
+*Conformational strain penalty of a supplied 3D docked/crystal pose relative to the solution DFT minimum.*
+
+### `strain.enabled`
+**Compute docked pose conformational strain** · type `bool` · default `False`
+
+Evaluates the electronic conformational strain energy (delta-E_strain in kcal/mol) and symmetry-corrected heavy-atom RMSD of each supplied 3D pose relative to the unconstrained solution DFT minimum (and lowest GOAT conformer when ensemble runs).
+
+**How to choose.** Turn on when your 3D SDF/MOL/PDB/XYZ inputs are docked poses or crystal ligands and you want to triage high-strain poses (> 5 kcal/mol) against the unconstrained solution minimum (Perola & Charifson 2004). Molecules supplied only as SMILES (no 3D pose) are skipped cleanly with a note.
+
+**Cost.** Up to 2 extra ORCA jobs per 3D molecule per solvent (H-only relaxation + property SP).
+
+### `strain.relax_hydrogens`
+**Relax hydrogens on the docked pose** · type `bool` · default `True`
+
+Optimizes only hydrogen positions (%geom OptimizeHydrogens true) while keeping all heavy atoms frozen in the supplied docked pose before evaluating the single-point energy.
+
+**How to choose.** Keep on (recommended). Docking programs and X-ray structures often place hydrogens at force-field or idealized bond lengths that add several kcal/mol of artificial strain; H-only DFT relaxation removes that artifact while preserving the exact heavy-atom binding conformation.
+
 ## Volumetric data (cube files)  (`cubes`)
 *The 3D grids behind the orbital and MEP panels of the frontier_orbitals figure.*
 
@@ -874,12 +908,66 @@ Number of MPI processes for orca_vpot. 1 runs the serial binary, which is the on
 
 **How to choose.** Leave this at 1. The parallel build of orca_vpot re-reads the SHARK basis scratch file <job>.SHARKINP.tmp, and ORCA deletes that file whenever a calculation terminates normally - so the parallel path fails for exactly the jobs you want a MEP from, with a 'Failed to read NAtoms, NBasis, NShells' error. The serial binary rebuilds everything from the .gbw and is fast enough: 512,000 grid points on a 12-atom molecule takes about 37 s. If you do raise it, a failure falls back to serial automatically.
 
+### `cubes.esp_analysis_isovalue`  *(advanced)*
+**Density isovalue for ESP surface descriptors** — a.u. · type `float` · default `0.001` · range `0.0001–0.05`
+
+Electron-density isosurface (a.u.) used to extract quantitative Politzer-Murray surface ESP descriptors (Vs,max, Vs,min, Pi, nu, areas, and halogen/chalcogen sigma-holes).
+
+**How to choose.** 0.001 a.u. is the standard Bader/Politzer-Murray molecular surface (~van der Waals envelope) used across QSAR and halogen-bonding benchmarks. Computed directly from eldens.cube and esp.cube at zero extra ORCA cost.
+
 ### `cubes.keep_cubes`  *(advanced)*
 **Keep cube files after rendering** · type `bool` · default `True`
 
 Whether to retain the .cube files once the figures have been produced.
 
 **How to choose.** Keep them if you want to re-render with different isovalues or inspect the orbitals in Avogadro later - regenerating means rerunning the SCF. Set to false only if disk space is tight: an 80^3 cube is about 14 MB and you get four or more per molecule per solvent.
+
+## MD & docking charge export  (`export`)
+*Export exact, integer-conserved DFT partial charges into Tripos .mol2, .pqr and .sdf files.*
+
+### `export.charges`
+**Export partial-charge files after DFT** · type `bool` · default `False`
+
+Automatically writes optimized 3D structures carrying integer-conserved DFT partial charges (.mol2, .pqr, .sdf) into runs/charges/ for MD parameterization and docking.
+
+**How to choose.** Zero extra ORCA cost — reuses atomic populations already computed during the property single point. You can also run `dft export-charges` retroactively on any finished run directory without enabling this flag.
+
+### `export.charge_scheme`
+**Charge scheme to export** · type `choice` · default `auto`
+
+Which DFT atomic population scheme to write into the exported charge files.
+
+**How to choose.** 'auto' reuses property.population from the run. RESP and CHELPG are standard for AMBER/GAFF/OpenMM MD parameterization; MBIS and Hirshfeld are also supported.
+
+| value | name | what it means | preset |
+|---|---|---|---|
+| `auto` | Match property.population | Reuse whichever population scheme the property single point computed. | `recommended` `fast` |
+| `RESP` | RESP | Restrained electrostatic potential charges (AMBER/GAFF standard). |  |
+| `CHELPG` | CHELPG | Grid-fitted electrostatic potential charges. |  |
+| `MBIS` | MBIS | Minimal Basis Iterative Stockholder charges. |  |
+| `Hirshfeld` | Hirshfeld | Hirshfeld stockholder charges. |  |
+| `Loewdin` | Löwdin | Löwdin orthogonalized population charges. |  |
+| `Mulliken` | Mulliken | Mulliken population charges. |  |
+
+### `export.symmetry_average`
+**Symmetry-average equivalent atoms** · type `bool` · default `True`
+
+Average partial charges across topologically equivalent atoms (e.g. methyl hydrogens, phenyl ortho/meta pairs, carboxylate oxygens) before enforcing exact integer net charge.
+
+**How to choose.** Keep on for MD force fields (AMBER/GROMACS/OpenMM), where chemically equivalent atoms in rotating groups must share identical charges.
+
+### `export.formats`
+**Exported charge file formats** · type `multichoice` · default `['mol2', 'pqr', 'sdf']`
+
+File formats written by charge export.
+
+**How to choose.** mol2 (Tripos SYBYL atom/bond types) feeds acpype, antechamber and docking rescorers; pqr carries Bondi/Cordero VdW radii for APBS/electrostatics; sdf stores atom.dprop.PartialCharge with full provenance tags.
+
+| value | name | what it means | preset |
+|---|---|---|---|
+| `mol2` | Tripos .mol2 | SYBYL atom/bond types + conserved DFT charges. | `recommended` `fast` |
+| `pqr` | PQR (.pqr) | Coordinates + conserved charges + Bondi/Cordero VdW radii. | `recommended` |
+| `sdf` | Charge-tagged .sdf | 3D SDF with atom.dprop.PartialCharge and provenance tags. | `recommended` |
 
 ## 3D rendering  (`render`)
 *How the orbital, MEP and lipophilicity surfaces are drawn.*
@@ -1084,6 +1172,7 @@ Selects which figures are assembled. The four below are built in; any plugin dis
 | `uv_spectrum` | UV-Vis spectra | Spectrum from the TDDFT excitations (needs uvvis.enabled), Gaussian-broadened, with the oscillator strengths as sticks. Also writes uv_spectra.csv. Not drawn unless you select it. |  |
 | `spin_density` | Spin density of open-shell molecules | Loewdin spin populations (alpha minus beta) of radicals, triplets and other open-shell molecules on the 2D structure, with <S^2>. Closed-shell molecules are left out. Not drawn unless you select it. |  |
 | `nmr_spectrum` | 1H NMR spectra | Stick-and-line spectrum of the computed proton environments (needs nmr.enabled): one line per environment, area proportional to the proton count, no coupling. Also writes nmr_spectra.csv. Not drawn unless you select it. |  |
+| `covalent_reactivity` | Covalent reactivity (omega+, dual descriptor) | Two-row 2D heavy-atom maps of local electrophilicity omega+ = omega * f+ (candidate covalent warhead sites) and dual descriptor delta_f = f+ - f- (electrophilic vs nucleophilic regions) on shared colour scales. Not drawn unless you select it. |  |
 
 ### `figures.plugin_dir`  *(advanced)*
 **Where your own figures live** · type `path` · default `dft_figures`
@@ -1237,6 +1326,20 @@ Lower and upper limit of the plotted 1H axis, comma separated.
 
 **How to choose.** Plotted with the larger value on the left, as NMR spectra are.
 
+### `figures.nmr_13c_fwhm_ppm`
+**13C NMR line width (ppm)** · type `float` · default `0.5` · range `0.05–5.0`
+
+Full width at half maximum of the Lorentzian drawn for each carbon-13 environment.
+
+**How to choose.** Only the drawing depends on it. Carbon shifts span ~220 ppm, so a 0.3-0.8 ppm line width keeps proton-decoupled singlets cleanly visible at publication DPI.
+
+### `figures.nmr_13c_range_ppm`
+**13C NMR range (ppm)** · type `str` · default `-5,220`
+
+Lower and upper limit of the plotted 13C axis, comma separated.
+
+**How to choose.** Plotted with the larger value on the left (220 to -5 ppm covers aliphatic through aldehyde/ketone carbonyl carbons).
+
 ### `figures.mlp_transparency`
 **Lipophilicity surface transparency** · type `float` · default `0.35` · range `0.0–1.0`
 
@@ -1286,6 +1389,7 @@ How the acidic and basic pKa values behind the speciation figure and logD are ob
 | value | name | what it means | preset |
 |---|---|---|---|
 | `predict` | Predict from structure | SMARTS class averages; fills any pKa the CSV does not give. | `recommended` `fast` |
+| `builtin` | Built-in SMARTS only (never invoke pKasso) | Same SMARTS class averages as 'predict', and keeps molecules.protonation_ph strictly on built-in SMARTS without invoking pKasso/Uni-pKa. |  |
 | `pkasso` | Predict with pKasso (Uni-pKa / MolGpKa) | Microstate-based macroscopic pKa from a trained model; optional install. |  |
 | `csv` | Only what the properties CSV gives | Nothing is inferred. Panels without a value say so. |  |
 | `none` | No ionization model | Every compound is drawn at its formal charge. |  |

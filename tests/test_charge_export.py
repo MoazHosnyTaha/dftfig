@@ -293,3 +293,16 @@ def test_zero_charge_sum_never_prints_negative_zero(tmp_path):
     csv_text = (work / "charges" / "charges_summary.csv").read_text(encoding="utf-8")
     assert "-0.000000" not in csv_text
     assert "0.000000" in csv_text
+
+
+def test_export_charges_cli_help(capsys):
+    from dftfig import cli
+
+    assert cli.main(["export-charges", "--help"]) == 0
+    assert cli.main(["export-charges", "-h"]) == 0
+    assert cli.main(["report", "--help"]) == 0
+    assert cli.main(["qvf", "--help"]) == 0
+    out = capsys.readouterr().out
+    assert "usage: dft export-charges" in out
+    assert "--scheme" in out
+    assert "--formats" in out
