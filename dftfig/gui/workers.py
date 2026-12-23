@@ -186,6 +186,15 @@ class WorkerTracker:
         def _cleanup() -> None:
             if worker in self._active:
                 self._active.remove(worker)
+            try:
+                worker.finishedResult.disconnect(_deliver)
+            except RuntimeError:
+                pass
+            try:
+                worker.finished.disconnect(_cleanup)
+            except RuntimeError:
+                pass
+            worker.setParent(None)
             worker.deleteLater()
 
         worker.finishedResult.connect(_deliver)
@@ -201,6 +210,8 @@ class WorkerTracker:
                 if w.isRunning():
                     w.wait(50)
             QtCore.QCoreApplication.processEvents()
+        QtCore.QCoreApplication.processEvents()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
         QtCore.QCoreApplication.processEvents()
 
 

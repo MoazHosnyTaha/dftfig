@@ -59,6 +59,36 @@ def _qapp():
     return app
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _qt_session_cleanup():
+    """Close lingering offscreen widgets and flush DeferredDelete before QApplication exits."""
+    yield
+    try:
+        from PySide6 import QtCore, QtWidgets
+    except ImportError:
+        return
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return
+    import gc
+
+    for w in list(app.topLevelWidgets()):
+        try:
+            if hasattr(w, "_dirty"):
+                w._dirty = False
+            if hasattr(w, "wait_for_tasks"):
+                w.wait_for_tasks(2000)
+            w.close()
+            w.deleteLater()
+        except RuntimeError:
+            pass
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    app.processEvents()
+    gc.collect()
+    app.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+    app.processEvents()
+
+
 def test_main_window_pages_and_theme_toggle(tmp_path):
     _qapp()
     from dftfig.gui.main_window import DftfigMainWindow
@@ -1012,7 +1042,7 @@ def test_workflow_presets_apply_valid_configs_and_preserve_project_paths():
     base["molecules"]["multiplicities"] = {"Rad": 2}
     base["execution"]["work_dir"] = "custom_runs"
     base["execution"]["orca_path"] = "/opt/orca/orca"
-    base["execution"]["nprocs"] = 4
+    base["execution"]["nprocs"] = 1
     base["execution"]["maxcore_mb"] = 1500
     base["render"]["pymol_path"] = "/opt/pymol/bin/pymol"
 
