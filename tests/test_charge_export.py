@@ -241,3 +241,55 @@ def test_pqr_sdf_auto_scheme_cli_retroactive_and_manifest_tracking(tmp_path):
     assert not (custom / "Acetate_water.pqr").exists()
     s_df = pd.read_csv(custom / "charges_summary.csv")
     assert bool(s_df.iloc[0]["symmetry_averaged"]) is False
+
+
+def test_zero_charge_sum_never_prints_negative_zero(tmp_path):
+    import math
+
+    from dftfig import report
+
+    # IEEE-754 cancellation: -0.3 + 0.1 + 0.2 == -5.55e-17; must normalize to +0.0, never -0.0.
+    assert report._f(-0.0, 6) == "0.000000"
+    assert report._f(-5.55e-17, 6) == "0.000000"
+    assert report._f(-1e-9, 6) == "0.000000"
+    assert not math.copysign(1.0, CE._clean_zero(-5.55e-17)) < 0
+
+    mol = Chem.AddHs(Chem.MolFromSmiles("O"))  # H2O (3 atoms, neutral q=0)
+    raw = [-0.300000, 0.100000, 0.200000]
+    conserved = CE.conserve_charges(raw, target_int=0, decimals=6)
+    assert sum(conserved) == pytest.approx(0.0, abs=1e-12)
+    assert all(not (q == 0.0 and math.copysign(1.0, q) < 0) for q in conserved)
+
+    # Full export_run on neutral H2O where float sum of conserved charges cancels to -5.55e-17
+    work = tmp_path / "runs"
+    d = work / "Water" / "water"
+    d.mkdir(parents=True)
+    # Give asymmetric raw charges summing to -0.3 + 0.1 + 0.2 so float sum can be -5.55e-17
+    coords = [(0.0, 0.0, 0.0), (0.96, 0.0, 0.0), (-0.24, 0.93, 0.0)]
+    coord_lines = "\n".join(f"  {a.GetSymbol():<2s}  {x:10.6f}  {y:10.6f}  {z:10.6f}"
+                            for a, (x, y, z) in zip(mol.GetAtoms(), coords))
+    h_lines = "\n".join(f"  {i:3d} {a.GetSymbol():<2s}  {q:10.6f}   0.000000"
+                        for i, (a, q) in enumerate(zip(mol.GetAtoms(), [-0.3, 0.1, 0.2])))
+    (d / "Water_water_sp.out").write_text(
+        "Program Version 6.1.0\n"
+        "CARTESIAN COORDINATES (ANGSTROEM)\n"
+        "---------------------------------\n"
+        f"{coord_lines}\n\n"
+        "HIRSHFELD ANALYSIS\n"
+        "  ATOM     CHARGE      SPIN\n"
+        f"{h_lines}\n"
+        "------------------\n\n"
+        "****ORCA TERMINATED NORMALLY****\n",
+        encoding="utf-8",
+    )
+
+    cfg = P.defaults()
+    cfg["molecules"]["structure_source"] = "smiles"
+    cfg["molecules"]["definitions"] = {"Water": "O"}
+    cfg["solvation"]["solvents"] = ["water"]
+    cfg["execution"]["work_dir"] = str(work)
+
+    CE.export_run(cfg, scheme="Hirshfeld", symmetry_average=False, formats=["mol2", "pqr", "sdf"])
+    csv_text = (work / "charges" / "charges_summary.csv").read_text(encoding="utf-8")
+    assert "-0.000000" not in csv_text
+    assert "0.000000" in csv_text

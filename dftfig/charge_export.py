@@ -80,6 +80,12 @@ def equivalence_groups(mol: Chem.Mol) -> list[list[int]]:
     return [sorted(g) for _, g in sorted(by_rank.items(), key=lambda kv: kv[1][0])]
 
 
+def _clean_zero(value: float, tol: float = 1e-12) -> float:
+    """Eliminate IEEE-754 signed negative zero (``-0.0``) near zero."""
+    v = float(value)
+    return 0.0 if abs(v) < tol else v
+
+
 def conserve_charges(
     raw: list[float],
     target_int: int,
@@ -147,7 +153,7 @@ def conserve_charges(
                 ticks[i] += step
             rem -= take
 
-    return [t / scale for t in ticks]
+    return [0.0 if t == 0 else t / scale for t in ticks]
 
 
 # ------------------------------------------------------------------ SYBYL .mol2 typing
@@ -690,9 +696,9 @@ def export_run(
 
             groups = equivalence_groups(spec.mol) if sym_avg else None
             conserved = conserve_charges(raw, target_q, equiv_groups=groups, decimals=6)
-            raw_sum = sum(raw)
-            final_sum = sum(conserved)
-            max_adj = max(abs(a - b) for a, b in zip(conserved, raw)) if raw else 0.0
+            raw_sum = _clean_zero(sum(raw))
+            final_sum = _clean_zero(sum(conserved))
+            max_adj = _clean_zero(max(abs(a - b) for a, b in zip(conserved, raw)) if raw else 0.0)
 
             lvl = _level_label(cfg, solv)
             comment = (f"{name} {used_scheme} charges | {lvl} | net_q={target_q:+d} | "

@@ -121,8 +121,9 @@ def build(ctx: FigureContext) -> list:
     # footnote is measured here: a margin sized for one line puts the second line of the
     # title through the panel titles and the second line of the label through the
     # footnote. At one molecule both of them wrap, and both collisions happened.
+    medium_txt = "in the gas phase" if solvent == "gas" else f"in {solvent}"
     title_text = (f"Optimized geometry, frontier orbitals and electrostatic potential "
-                  f"in {solvent} ($\\epsilon$ = {ctx.dielectric():g})")
+                  f"{medium_txt} ($\\epsilon$ = {ctx.dielectric():g})")
     title = fig.suptitle(title_text, fontsize=9.5, y=0.985, x=0.055, ha="left")
     # Shrink first, then wrap if the floor was not enough: a one-line title reads better,
     # but at a single molecule the canvas is 2.9 in and this sentence is 4.3 in even at
