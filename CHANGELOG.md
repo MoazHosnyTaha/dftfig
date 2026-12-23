@@ -4,18 +4,93 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-23 - medicinal-chemistry bridges, scientific upgrades & redesigned Desktop Studio
+
+### Added
+
+- **Self-healing microsolvation cluster continuation** (`dftfig/microsolv.py`, `nmr.cluster_max_restarts`):
+  automatically continues unconverged explicit-solvent cluster optimizations within a single `dft run`
+  using bounded, RAM-safe ORCA 6 `%geom` escalations while keeping the DFT functional, basis, and
+  solvation strictly identical, logging attempts in `cluster_opt_microsolv.csv`, and maintaining the
+  strict convergence gate before GIAO NMR.
+- **¹³C GIAO NMR support** (`dftfig/nmr.py`, `dftfig/figures/nmr_spectrum.py`, `dftfig/report.py`,
+  `nmr.nuclei`): computes ¹H, ¹³C, or combined `H,C` isotropic shieldings in the same single ORCA GIAO
+  job referenced against computed TMS, averages chemically equivalent carbons by RDKit symmetry, writes
+  Boltzmann-weighted ¹³C shifts when ensembles run, emits a dedicated `nmr_13c_spectrum.png`
+  (220 → 0 ppm) alongside `nmr_spectrum.png`, and renders ¹³C shift tables in `dft report`.
+- **Opt-in pH-aware protonation** (`molecules.protonation_ph`): generates the dominant microspecies at
+  a target pH (e.g., `7.4`) prior to geometry optimization using `pKasso` (with RDKit SMARTS fallback,
+  honoring `figures.pka_source: builtin` so non-commercial models are never invoked unexpectedly),
+  preserving 3D heavy-atom coordinates, skipping open-shell/metal complexes and explicit charge overrides
+  cleanly, and anchoring downstream `properties.py`, `speciation.py`, and `lipophilicity.py` to the
+  canonical parent structure.
+- **Bioactive / docked pose conformational strain** (`dftfig/strain.py`, `strain.enabled`,
+  `strain.relax_hydrogens`): relaxes only hydrogens of supplied 3D poses (`%geom OptimizeHydrogens true end`)
+  at the `opt` level, runs an `sp` single point, computes ΔE_strain (kcal/mol) against the unconstrained
+  minimum (and lowest GOAT conformer when present) plus symmetry-corrected heavy-atom RMSD, assigns
+  `low` / `moderate` / `high` triage labels in `pose_strain.csv` and `descriptors.csv`, and adds
+  Perola & Charifson (2004) Methods/citations in `dft report`.
+- **MD & docking partial-charge export** (`dftfig/charge_export.py`, `export.*`, `dft export-charges`):
+  zero-ORCA-cost export of exact 6-decimal integer-conserved (and optionally symmetry-averaged) DFT
+  partial charges into Tripos `.mol2` (pure-Python/RDKit SYBYL atom & bond typing), `.pqr`, and
+  charge-tagged `.sdf` files, usable both during `dft run` and retroactively on any finished run.
+- **Quantitative Politzer–Murray surface ESP & σ-holes** (`dftfig/esp_surface.py`,
+  `cubes.esp_analysis_isovalue`): headless marching-tetrahedra extraction on the 0.001 a.u. density
+  isosurface from existing `eldens.cube` / `esp.cube` grids, computing global V_s,max, V_s,min,
+  positive/negative/total surface areas, average deviation Π, variances, electrostatic balance ν,
+  per-atom surface extrema, and directional halogen/chalcogen σ-hole maxima (`sigma_hole_max_kcal`),
+  with Politzer & Murray citations and summary tables in `dft report`.
+- **Covalent warhead reactivity descriptors & 9th built-in figure** (`dftfig/descriptors.py`,
+  `dftfig/figures/covalent_reactivity.py`): adds per-atom local electrophilicity ω_k⁺ and nucleophilicity
+  ω_k⁻ (eV) to `atom_descriptors.csv`, top reactive-site columns to `descriptors.csv`, and the opt-in
+  `covalent_reactivity` figure mapping heavy-atom ω_k⁺ and dual descriptor Δf_k = f_k⁺ − f_k⁻.
+- **Redesigned PySide6 Desktop Studio & upgraded Linux launcher** (`dftfig/gui/`): 6-stage workflow
+  navigation rail (`Project & Molecules`, `Workflow & Presets`, `Parameters`, `Run & Monitor`,
+  `Results`, `Diagnostics & Guide`), 7 curated medicinal-chemistry workflow presets with one-click Undo,
+  non-blocking live pH protonation preview, Basic/Advanced + Modified filtering with search spanning all
+  147 parameters across 15 groups, unified Results Workspace (Figures Gallery, interactive Data & MedChem
+  tables, 3D QVF Viewer, one-click Charge Export / Report / Manifest Verification), Dark & Light themes,
+  and upgraded `dft install-desktop` (`--desktop` shortcut, scalable SVG app icon, `StartupWMClass=dftfig`,
+  and one-click GUI installer button).
+- **Report, QVF & descriptor integration**: `dft report` now renders cluster-continuum NMR shift and
+  convergence tables, adds `spin_density` and `covalent_reactivity` captions, and auto-cites
+  `peterson2003` (post-d groups 16–18) and `andrae1990` (4d/5d transition metals); `qvf_export.py`
+  exports `spindens.cube` with `α-SOMO`/`α-LUMO` labels, omits solvation models in gas phase, and cleans
+  `-3c` level strings; `qvf_viewer.py` expands transition-metal covalent radii and CPK colours;
+  `descriptors.py` records `adiabatic_cation_multiplicity` / `adiabatic_anion_multiplicity` for relaxed
+  ions; `config.estimate()` accounts for microsolvation, relaxed Fukui, open-shell `_alt` ions,
+  `conformers.xtb_preopt`, and `strain` jobs.
 
 ### Fixed
 
-- **Install instructions pointed at PyPI, where dftfig is not published**: the README and
-  docs/usage.md said `pip install dftfig`, and the GUI and Word-report messages said
-  `pip install "dftfig[gui]"` / `'dftfig[report]'`; all of these fail. The docs now install
-  from the GitHub release (`pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.1.0"`),
-  and the messages name the package that is missing (`PySide6>=6.6`, `python-docx`).
-- **setuptools warned that the demo-data folders were not in the package configuration**, and
-  said a future version may leave their files out. Packages are now found (`dftfig*`) rather
-  than listed; the wheel's contents are unchanged.
+- **Microsolvation restart & cache hygiene** (`microsolv.py`): unfinished cluster restarts no longer
+  fall back to `*_xtbopt.hess`; SHA-256 solute-geometry staleness checks invalidate stale `*_solvator.out`
+  when solute coordinates change while keeping archived `v1.1.0` outputs reusable; `dry_run` no longer
+  overwrites cached solute files.
+- **Open-shell domain & stability caching** (`properties.py`, `runner.py`): `outside_drug_domain()` now
+  catches open-shell overrides from `molecules.multiplicities` and `multiplicity_mode: fixed (>1)`;
+  `_significant_blocks()` tracks `%scf` and `%basis` changes without triggering re-execution loops after
+  `_drop_stability()` recovery.
+- **XYZ charge overrides & custom relativistic / `*-PP` bases** (`inputs.py`, `elements.py`,
+  `descriptors.py`, `report.py`): `_read_xyz()` now applies `molecules.charges` even in `auto` mode;
+  custom all-electron relativistic (`x2c-*`, `DKH-*`, `ZORA-*`, `SARC-*`) and explicit `*-PP` bases no
+  longer receive unwanted `def2-TZVP`/`def2-ECP` injections or mislabelled ECP methods text.
+- **Figure, wizard, GUI & table polish**: fixed `spin_density.py` all-hydrogen edge case, Mulliken/Löwdin
+  title wording, `panel_label_style` (>12 panels), and figure cleanup; fixed `"in the gas phase"` wording
+  in `frontier_orbitals.py` and `report.py`; coerced `molecules.charges`/`molecules.multiplicities` to
+  `int` in both GUI `ParamCard` and CLI `wizard.py` for exact `config_sha` parity; preserved covalent
+  Fukui summary columns across subsequent `descriptors.collect()` / `dft figures` runs; eliminated signed
+  `-0.000000` zero formatting in `charge_export.py` and `report.py`.
+- **Packaging & install instructions**: updated docs from non-existent PyPI `pip install dftfig` to
+  GitHub release installs (`@v1.2.0`), named missing optional packages (`PySide6>=6.6`, `python-docx`),
+  switched setuptools to `packages.find` (`dftfig*`) so `demo_data` is cleanly packaged, and registered
+  `covalent_reactivity` under `[project.entry-points."dftfig.figures"]`.
+
+### Unchanged on purpose
+
+- Every new `1.2.0` parameter defaults to legacy behavior and is registered in
+  `provenance.HASH_NEUTRAL_AT_DEFAULT`: default `1.0.0`/`1.1.0` configurations produce the exact same
+  `config_sha` (`6fb99591d8ba`), and archived `1.1.0` benchmark directories resume without invalidation.
 
 ## [1.1.0] - 2026-12-16 - beyond closed-shell organics
 

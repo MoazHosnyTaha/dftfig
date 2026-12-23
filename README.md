@@ -23,9 +23,11 @@ that nobody records, and that nobody can reproduce afterwards.
 
 - **Structures in, figures out.** SDF, MOL, MOL2, PDB, XYZ, SMILES or CSV. Charge and multiplicity come from the
   formal charges, so cations, anions, zwitterions and neutrals run in one batch and one solvent loop.
-- **Desktop-first, CLI when you need it.** `dft` opens the PySide6 Desktop Studio (guided settings with explanations
-  and cost estimates for all 147 parameters, live ORCA progress, figure gallery, built-in 3D QVF viewer for orbitals,
-  MEP surfaces, Fukui colouring and normal modes). On a cluster or over SSH the same workflow runs headless.
+- **Desktop-first, CLI when you need it.** `dft` opens the PySide6 Desktop Studio (6-stage workflow rail,
+  7 curated medicinal-chemistry presets, Basic/Advanced explanations and cost estimates for all 147 parameters
+  across 15 groups, live ORCA progress, interactive Data & MedChem tables, figure gallery, and built-in 3D QVF
+  viewer for orbitals, MEP surfaces, spin density, Fukui colouring and normal modes). On a cluster or over SSH
+  the same workflow runs headless.
 - **Eleven stages, one command.** Optimization + frequencies, property single point, N±1 single points, cubes and
   electrostatic potential (plus quantitative Politzer–Murray surface ESP descriptors and σ-holes), optional TDDFT
   UV-Vis, GIAO ¹H/¹³C NMR, GOAT conformer ensembles with Boltzmann weighting, bioactive pose conformational strain,
@@ -74,7 +76,7 @@ If you would rather use an environment you already have, install from the GitHub
 (dftfig is not on PyPI):
 
 ```bash
-pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.1.0"
+pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.2.0"
 ```
 
 That brings RDKit and everything else — but not PyMOL, whose open-source build is not on
@@ -169,18 +171,21 @@ Running `dft` (or `dftfig` / `dftfig-gui`) opens the **Desktop Studio** automati
 PySide6 and a graphical display are available:
 
 ```bash
-dft                    # opens the Desktop GUI (falls back to CLI on headless servers)
-dft install-desktop    # optional (Linux): add dftfig app shortcut + icon to your app menu
+dft                            # opens the Desktop GUI (falls back to CLI on headless servers)
+dft install-desktop            # optional (Linux): add dftfig app shortcut + SVG icon to your app menu
+dft install-desktop --desktop  # optional (Linux): also place a clickable launcher on ~/Desktop
 ```
 
-Inside the GUI you can browse the built-in **Guide & DFT Primer** (covering drug-discovery
-applications, workflow steps, `theory.functional`, `theory.dispersion`, and basis sets),
-switch between **Dark (Calm)** and **Light (Clean)** themes (`Ctrl+T`), drag-and-drop ligands or
-paste SMILES with live 2D RDKit previews, adjust every parameter with explanations and cost
-estimates, run or stop ORCA stages live, zoom rendered figures, inspect exported `.qvf`
-compounds interactively in the built-in **3D QVF Viewer** (HOMO/LUMO lobes, MEP surfaces,
-Fukui/charge coloring, and vibrational modes), verify SHA-256 manifests, and export
-Markdown/Word reports or QVF (`.qvf`) 3D archives.
+Inside the redesigned **Desktop Studio** you move cleanly through six workspace views:
+**1. Project & Molecules** (drag-and-drop ligands or paste SMILES with 2D RDKit cards and a live
+non-blocking `molecules.protonation_ph` preview), **2. Workflow & Presets** (7 one-click medicinal-chemistry
+recipes with live job/RAM/disk estimates and Undo), **3. Parameters** (Basic/Advanced and Modified filters
+with search across all **147 parameters** in **15 groups**), **4. Run & Monitor** (live stage stepper and
+searchable ORCA logs), **5. Results** (Figures Gallery for all **9 built-in figures**, sortable Data & MedChem
+tables for descriptors, pose strain, atom reactivity and NMR, the built-in **3D QVF Viewer**, and one-click
+MD/docking charge export, Markdown/Word reports, and SHA-256 manifest verification), and
+**6. Diagnostics & Guide** (toolchain checks, one-click Linux desktop icon installer, and the built-in
+DFT Method Primer). Switch between **Dark (Calm)** and **Light (Clean)** themes anytime (`Ctrl+T`).
 
 **Structures are the only required input.** Charge and multiplicity come from the formal
 charges in each file, so neutrals, cations and anions run together in one batch. MW, TPSA,
@@ -209,7 +214,7 @@ dft run opt sp                 # run selected stages non-interactively
 | `speciation` | every ionizable centre annotated, and net charge across pH 0–14 |
 | `lipophilicity` | per-atom Crippen logP painted on the molecular surface |
 | `mpo_metabolism` | logD against TPSA with the CNS MPO score, plus sites of metabolism from the radical Fukui index |
-| `nmr_spectrum` | 1H NMR spectra from GIAO shifts against computed TMS (`nmr.enabled`, off by default); also writes `nmr_spectra.csv` |
+| `nmr_spectrum` | ¹H and ¹³C NMR spectra from GIAO shifts against computed TMS (`nmr.enabled`, `nmr.nuclei: H / C / H,C`, off by default); emits `nmr_13c_spectrum.png` when ¹³C is included and writes `nmr_spectra.csv` |
 | `uv_spectrum` | UV-Vis spectra from the TDDFT excitations of `uvvis.enabled` (off by default); also writes `uv_spectra.csv` |
 | `ir_spectrum` | harmonic IR spectra from the frequency job already run (off by default; add it to `figures.which`); also writes `ir_peaks.csv` and `ir_spectra.csv` |
 | `spin_density` | Löwdin (or Mulliken fallback) atomic spin populations (α − β) mapped on open-shell structures with ⟨S²⟩ annotations (off by default; add it to `figures.which`) |
@@ -351,7 +356,7 @@ and were continued by hand; dftfig now continues such runs automatically. Result
 | [Usage](docs/usage.md) | installing, the ten setting steps, stages, inputs, runtimes |
 | [Methods](docs/methods.md) | which choices matter, how pKa and logD are derived, what is checked, what it cannot do |
 | [Writing a figure](docs/writing-a-figure.md) | the plugin API, with a worked example |
-| [Parameter reference](docs/parameter_reference.md) | all 147 parameters |
+| [Parameter reference](docs/parameter_reference.md) | all 147 parameters across 15 groups |
 | [Troubleshooting](docs/troubleshooting.md) | symptoms and fixes |
 
 ## Extending
@@ -392,9 +397,9 @@ version you ran:
 @software{hassanein_dftfig_2026,
   author    = {Hassanein, Moaz H. T.},
   title     = {{dftfig}: an automated ORCA DFT and figure pipeline for molecular structures},
-  version   = {1.1.0},
+  version   = {1.2.0},
   year      = {2026},
-  doi       = {10.5281/zenodo.25299534},
+  doi       = {10.5281/zenodo.24472276},
   url       = {https://github.com/MoazHosnyTaha/dftfig},
   note      = {ORCID 0009-0001-1389-9305}
 }

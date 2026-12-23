@@ -526,6 +526,14 @@ def main(argv=None) -> int:
 
 def _report(cfg_path: Path, rest: list) -> int:
     """`dft report [-o FILE] [--format docx|md]`: read-only, so a missing run is its own answer."""
+    if "-h" in rest or "--help" in rest:
+        console.print(
+            "usage: dft report [-c CONFIG] [-o FILE] [--format auto|docx|md]\n\n"
+            "  -c, --config PATH    path to config.yaml (default: ./config.yaml)\n"
+            "  -o, --output FILE    destination file (default: <work_dir>/report.docx or .md)\n"
+            "  --format FORMAT      auto (default), docx, or md"
+        )
+        return 0
     from . import config as C
     from . import report
 
@@ -554,6 +562,14 @@ def _report(cfg_path: Path, rest: list) -> int:
 
 def _qvf(cfg_path: Path, rest: list) -> int:
     """`dft qvf [MOLECULE] [-o DIR]`: one .qvf archive per finished molecule and solvent."""
+    if "-h" in rest or "--help" in rest:
+        console.print(
+            "usage: dft qvf [MOLECULE] [-c CONFIG] [-o DIR]\n\n"
+            "  MOLECULE             optional molecule name (defaults to all molecules in the run)\n"
+            "  -c, --config PATH    path to config.yaml (default: ./config.yaml)\n"
+            "  -o, --output DIR     destination directory (default: <work_dir>/qvf)"
+        )
+        return 0
     from . import config as C
     from . import qvf_export
 
@@ -577,6 +593,20 @@ def _qvf(cfg_path: Path, rest: list) -> int:
 
 def _export_charges(cfg_path: Path, rest: list) -> int:
     """`dft export-charges [MOLECULE] [-o DIR] [--scheme S] [--formats mol2,pqr,sdf] [--no-sym-avg] [--solvent S]`."""
+    if "-h" in rest or "--help" in rest:
+        console.print(
+            "usage: dft export-charges [MOLECULE] [-c CONFIG] [-o DIR] "
+            "[--scheme S] [--formats mol2,pqr,sdf] [--sym-avg|--no-sym-avg] [--solvent S]\n\n"
+            "  MOLECULE             optional molecule name (defaults to all molecules in the run)\n"
+            "  -c, --config PATH    path to config.yaml (default: ./config.yaml)\n"
+            "  -o, --output DIR     destination directory (default: <work_dir>/charges)\n"
+            "  --scheme S           charge scheme: auto, resp, chelpg, mbis, hirshfeld, loewdin, mulliken\n"
+            "  --formats LIST       comma-separated formats: mol2,pqr,sdf\n"
+            "  --sym-avg            average charges across topologically equivalent atoms\n"
+            "  --no-sym-avg         keep per-atom charges without symmetry averaging\n"
+            "  --solvent S          export only one solvent/medium (default: all solvents in config)"
+        )
+        return 0
     from . import charge_export
     from . import config as C
 
