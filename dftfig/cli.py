@@ -6,7 +6,7 @@ headless servers:
 
     dft                  desktop GUI (or interactive guided CLI if headless)
     dft gui              explicitly launch the desktop GUI (needs `pip install "PySide6>=6.6"`)
-    dft install-desktop  add (or --uninstall) a Linux application-menu shortcut
+    dft install-desktop  add (--desktop, --uninstall) a Linux app-menu & Desktop shortcut
     dft wizard           interactive CLI parameter setup -> config.yaml
     dft run              run every stage
     dft run opt sp       run selected stages
@@ -454,8 +454,18 @@ def main(argv=None) -> int:
             gui_args = ["-c", str(cfg_path)] + gui_args
         return gui_main(gui_args)
     if cmd == "install-desktop":
+        if "-h" in rest or "--help" in rest:
+            console.print(
+                "usage: dft install-desktop [--desktop] [--uninstall]\n\n"
+                "  --desktop     also place a trusted executable shortcut on ~/Desktop\n"
+                "  --uninstall   remove the application-menu entry, icon, and Desktop shortcut"
+            )
+            return 0
         from .gui import install_desktop_entry
-        return install_desktop_entry(uninstall="--uninstall" in rest)
+        return install_desktop_entry(
+            desktop_shortcut="--desktop" in rest,
+            uninstall="--uninstall" in rest,
+        )
     if cmd == "doctor":
         return _doctor()
     if cmd == "install-pkasso":

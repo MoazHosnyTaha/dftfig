@@ -9,6 +9,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from .. import config as C
 from .. import params as P
 from .. import wizard as W
+from .themes import get_palette
 
 _KV_HEADERS: dict[str, tuple[str, str]] = {
     "molecules.definitions": ("Molecule", "SMILES"),
@@ -33,19 +34,21 @@ class ParamCard(QtWidgets.QFrame):
 
     valueChanged = QtCore.Signal(str, object)
 
-    def __init__(self, param: P.Param, initial_value, parent=None) -> None:
+    def __init__(self, param: P.Param, initial_value, theme_name: str = "dark", parent=None) -> None:
         super().__init__(parent)
         self.param = param
+        self._theme = "light" if theme_name == "light" else "dark"
         self._updating = False
         self._relevant = True
+        self._is_modified = False
         self._choice_list = (W._choices(param)
                              if (param.kind in ("choice", "multichoice") or param.choices)
                              else [])
 
         self.setProperty("card", True)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(7)
+        lay.setContentsMargins(14, 11, 14, 11)
+        lay.setSpacing(6)
 
         # Header row: label + unit + key + badges + control
         head = QtWidgets.QHBoxLayout()
@@ -58,6 +61,7 @@ class ParamCard(QtWidgets.QFrame):
         row1.setSpacing(6)
         lbl = QtWidgets.QLabel(param.label + (f" ({param.unit})" if param.unit else ""))
         lbl.setStyleSheet("font-size: 13px; font-weight: 700;")
+        lbl.setWordWrap(True)
         row1.addWidget(lbl)
 
         key_lbl = QtWidgets.QLabel(param.key)
@@ -68,6 +72,19 @@ class ParamCard(QtWidgets.QFrame):
             adv = QtWidgets.QLabel("Advanced")
             adv.setProperty("badge", "violet")
             row1.addWidget(adv)
+
+        self._mod_pill = QtWidgets.QLabel("Modified")
+        self._mod_pill.setProperty("badge", "warn")
+        self._mod_pill.setVisible(False)
+        row1.addWidget(self._mod_pill)
+
+        self._reset_btn = QtWidgets.QPushButton("Reset")
+        self._reset_btn.setProperty("kind", "ghost")
+        self._reset_btn.setProperty("compact", True)
+        self._reset_btn.setToolTip(f"Reset {param.key} to its default value")
+        self._reset_btn.setVisible(False)
+        self._reset_btn.clicked.connect(self._reset_to_default)
+        row1.addWidget(self._reset_btn)
 
         self._inactive_pill = QtWidgets.QLabel("Inactive (gated off)")
         self._inactive_pill.setProperty("badge", "warn")
@@ -80,15 +97,18 @@ class ParamCard(QtWidgets.QFrame):
         rec_row.setSpacing(6)
         rec_pill = QtWidgets.QLabel(f"Recommended: {W._recommendation(param)}")
         rec_pill.setProperty("badge", "ok")
+        rec_pill.setSizePolicy(QtWidgets.QSizePolicy.Policy.Maximum, QtWidgets.QSizePolicy.Policy.Fixed)
         rec_row.addWidget(rec_pill)
         rec_row.addStretch(1)
         title_col.addLayout(rec_row)
+        title_col.addStretch(1)
 
         head.addLayout(title_col, 1)
 
         # Control widget(s)
         self._control_host = QtWidgets.QWidget()
-        self._control_host.setMinimumWidth(250)
+        self._control_host.setMinimumWidth(215)
+        self._control_host.setMaximumWidth(285)
         ctrl_lay = QtWidgets.QVBoxLayout(self._control_host)
         ctrl_lay.setContentsMargins(0, 0, 0, 0)
         ctrl_lay.setSpacing(4)
@@ -118,7 +138,8 @@ class ParamCard(QtWidgets.QFrame):
         p = self.param
         if p.kind == "choice":
             self._combo = QtWidgets.QComboBox()
-            self._combo.setMinimumWidth(260)
+            self._combo.setMinimumWidth(210)
+            self._combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             for c in self._choice_list:
                 tag_txt = _tag_badges(c.tags)
                 text = f"{c.value} — {c.label}" + (f"  {tag_txt}" if tag_txt else "")
@@ -199,7 +220,8 @@ class ParamCard(QtWidgets.QFrame):
             self._combo = QtWidgets.QComboBox()
             self._combo.setEditable(True)
             self._combo.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
-            self._combo.setMinimumWidth(260)
+            self._combo.setMinimumWidth(210)
+            self._combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             for idx, c in enumerate(self._choice_list):
                 tag_txt = _tag_badges(c.tags)
                 disp = f"(auto) — {c.label}" if c.value == "" else f"{c.value} — {c.label}"
@@ -321,8 +343,34 @@ class ParamCard(QtWidgets.QFrame):
                     self._kv_table.insertRow(r)
                     self._kv_table.setItem(r, 0, QtWidgets.QTableWidgetItem(str(key)))
                     self._kv_table.setItem(r, 1, QtWidgets.QTableWidgetItem(str(val)))
+            self.set_modified(value != self.param.default)
         finally:
             self._updating = False
+
+    @property
+    def is_modified(self) -> bool:
+        return self._is_modified
+
+    def set_modified(self, modified: bool) -> None:
+        flag = bool(modified)
+        if flag == self._is_modified and self.property("modified") == flag:
+            return
+        self._is_modified = flag
+        self._mod_pill.setVisible(flag)
+        self._reset_btn.setVisible(flag)
+        self.setProperty("modified", flag)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def _reset_to_default(self) -> None:
+        default_val = copy.deepcopy(self.param.default)
+        self.set_value(default_val)
+        self.valueChanged.emit(self.param.key, default_val)
+
+    def set_theme(self, theme_name: str) -> None:
+        self._theme = "light" if theme_name == "light" else "dark"
+        if self.param.kind == "kvlist" and self.param.key in _INT_KVLIST_KEYS:
+            self._restyle_int_kv_cells()
 
     def _refresh_choice_detail(self, val=None) -> None:
         if val is None:
@@ -419,9 +467,40 @@ class ParamCard(QtWidgets.QFrame):
             self._kv_table.removeRow(row)
             self._on_kv_changed()
 
+    def _restyle_int_kv_cells(self) -> None:
+        pal = get_palette(self._theme)
+        warn_c = QtGui.QColor(pal["warn"])
+        bad_c = QtGui.QColor(pal["bad"])
+        was = self._updating
+        self._updating = True
+        try:
+            for r in range(self._kv_table.rowCount()):
+                v_it = self._kv_table.item(r, 1)
+                if v_it is None:
+                    continue
+                v = v_it.text().strip()
+                if v in ("-", "+"):
+                    v_it.setForeground(warn_c)
+                elif v == "":
+                    v_it.setData(QtCore.Qt.ItemDataRole.ForegroundRole, None)
+                else:
+                    try:
+                        parsed = int(v)
+                        if self.param.key == "molecules.multiplicities" and parsed < 1:
+                            v_it.setForeground(bad_c)
+                        else:
+                            v_it.setData(QtCore.Qt.ItemDataRole.ForegroundRole, None)
+                    except ValueError:
+                        v_it.setForeground(bad_c)
+        finally:
+            self._updating = was
+
     def _on_kv_changed(self) -> None:
         if self._updating:
             return
+        pal = get_palette(self._theme)
+        warn_c = QtGui.QColor(pal["warn"])
+        bad_c = QtGui.QColor(pal["bad"])
         is_int = self.param.key in _INT_KVLIST_KEYS
         out: dict[str, object] = {}
         self._updating = True
@@ -438,7 +517,7 @@ class ParamCard(QtWidgets.QFrame):
                 if v in ("", "-", "+"):
                     if v_it is not None:
                         if v:
-                            v_it.setForeground(QtGui.QColor("#FBBF24"))
+                            v_it.setForeground(warn_c)
                         else:
                             v_it.setData(QtCore.Qt.ItemDataRole.ForegroundRole, None)
                         v_it.setToolTip("Enter a whole number (e.g. -1, 0, 2)")
@@ -447,12 +526,12 @@ class ParamCard(QtWidgets.QFrame):
                     parsed = int(v)
                 except ValueError:
                     if v_it is not None:
-                        v_it.setForeground(QtGui.QColor("#F87171"))
+                        v_it.setForeground(bad_c)
                         v_it.setToolTip(f"Expected an integer, got {v!r} (entry ignored until valid)")
                     continue
                 if self.param.key == "molecules.multiplicities" and parsed < 1:
                     if v_it is not None:
-                        v_it.setForeground(QtGui.QColor("#F87171"))
+                        v_it.setForeground(bad_c)
                         v_it.setToolTip("Spin multiplicity (2S+1) must be an integer >= 1")
                     continue
                 if v_it is not None:
@@ -486,9 +565,10 @@ class ParamEditorWidget(QtWidgets.QWidget):
     configChanged = QtCore.Signal(dict)
     saveRequested = QtCore.Signal()
 
-    def __init__(self, cfg: dict | None = None, parent=None) -> None:
+    def __init__(self, cfg: dict | None = None, theme_name: str = "dark", parent=None) -> None:
         super().__init__(parent)
         self._cfg = copy.deepcopy(cfg) if cfg is not None else P.defaults()
+        self._theme = "light" if theme_name == "light" else "dark"
         self._cards: dict[str, ParamCard] = {}
         self._group_pages: list[tuple[P.Group, QtWidgets.QWidget, QtWidgets.QVBoxLayout]] = []
 
@@ -496,42 +576,60 @@ class ParamEditorWidget(QtWidgets.QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(10)
 
-        # Toolbar
+        # Toolbar: search + Basic / All segmented toggle + Modified filter + Repair + Save
         top_card = QtWidgets.QFrame()
         top_card.setProperty("card", True)
         tb = QtWidgets.QHBoxLayout(top_card)
-        tb.setContentsMargins(12, 10, 12, 10)
-        tb.setSpacing(8)
+        tb.setContentsMargins(12, 9, 12, 9)
+        tb.setSpacing(7)
 
         self._search = QtWidgets.QLineEdit()
         self._search.setPlaceholderText(
-            f"Search all {len(P.ALL_PARAMS)} parameters (e.g. functional, solvation, fukui, dpi)..."
+            f"Search all {len(P.ALL_PARAMS)} parameters (Basic & Advanced)..."
         )
+        self._search.setClearButtonEnabled(True)
         self._search.textChanged.connect(self._apply_filters)
         tb.addWidget(self._search, 1)
 
-        self._show_adv = QtWidgets.QCheckBox("Show Advanced")
-        self._show_adv.setChecked(True)
-        self._show_adv.toggled.connect(self._apply_filters)
-        tb.addWidget(self._show_adv)
+        self._mode_group = QtWidgets.QButtonGroup(self)
+        self._mode_group.setExclusive(True)
+        n_basic = sum(1 for p in P.ALL_PARAMS.values() if not p.advanced)
+        self._btn_basic = QtWidgets.QPushButton(f"Basic ({n_basic})")
+        self._btn_basic.setProperty("seg", True)
+        self._btn_basic.setCheckable(True)
+        self._btn_basic.setChecked(True)
+        self._btn_basic.setToolTip("Show everyday medicinal-chemistry parameters (search still searches all 147).")
+
+        self._btn_all = QtWidgets.QPushButton(f"All ({len(P.ALL_PARAMS)})")
+        self._btn_all.setProperty("seg", True)
+        self._btn_all.setCheckable(True)
+        self._btn_all.setToolTip("Show all Basic and Advanced parameters.")
+
+        self._mode_group.addButton(self._btn_basic, 0)
+        self._mode_group.addButton(self._btn_all, 1)
+        self._btn_basic.toggled.connect(lambda _on: self._apply_filters())
+        tb.addWidget(self._btn_basic)
+        tb.addWidget(self._btn_all)
+
+        self._btn_modified = QtWidgets.QPushButton("Modified (0)")
+        self._btn_modified.setProperty("seg", True)
+        self._btn_modified.setCheckable(True)
+        self._btn_modified.setToolTip("Show only parameters whose current value differs from default.")
+        self._btn_modified.toggled.connect(lambda _on: self._apply_filters())
+        tb.addWidget(self._btn_modified)
 
         self._show_inactive = QtWidgets.QCheckBox("Show Inactive")
         self._show_inactive.setChecked(True)
         self._show_inactive.toggled.connect(self._apply_filters)
         tb.addWidget(self._show_inactive)
 
-        rec_btn = QtWidgets.QPushButton("Recommended Preset")
-        rec_btn.clicked.connect(lambda: self._apply_preset(P.TAG_RECOMMENDED))
-        fast_btn = QtWidgets.QPushButton("Fast Test Preset")
-        fast_btn.clicked.connect(lambda: self._apply_preset(P.TAG_FAST))
         repair_btn = QtWidgets.QPushButton("Auto-Repair")
         repair_btn.clicked.connect(self._run_repair)
-        save_btn = QtWidgets.QPushButton("Save config.yaml")
+        save_btn = QtWidgets.QPushButton("Save Config")
         save_btn.setProperty("kind", "primary")
         save_btn.clicked.connect(self.saveRequested.emit)
-
-        for b in (rec_btn, fast_btn, repair_btn, save_btn):
-            tb.addWidget(b)
+        tb.addWidget(repair_btn)
+        tb.addWidget(save_btn)
         root.addWidget(top_card)
 
         # Master-detail splitter
@@ -539,8 +637,8 @@ class ParamEditorWidget(QtWidgets.QWidget):
         split.setChildrenCollapsible(False)
 
         self._group_list = QtWidgets.QListWidget()
-        self._group_list.setMinimumWidth(265)
-        self._group_list.setMaximumWidth(305)
+        self._group_list.setMinimumWidth(250)
+        self._group_list.setMaximumWidth(295)
         self._group_list.currentRowChanged.connect(self._on_group_selected)
         split.addWidget(self._group_list)
 
@@ -549,7 +647,6 @@ class ParamEditorWidget(QtWidgets.QWidget):
         split.setStretchFactor(1, 1)
         root.addWidget(split, 1)
 
-        # Search results page (index 0 when search text is active, stacked separately)
         self._build_groups()
         self._sync_from_cfg()
 
@@ -559,20 +656,21 @@ class ParamEditorWidget(QtWidgets.QWidget):
 
             scroll = QtWidgets.QScrollArea()
             scroll.setWidgetResizable(True)
+            scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             container = QtWidgets.QWidget()
             container.setProperty("scrollbody", True)
             v = QtWidgets.QVBoxLayout(container)
-            v.setContentsMargins(6, 4, 12, 16)
-            v.setSpacing(10)
+            v.setContentsMargins(6, 4, 10, 14)
+            v.setSpacing(9)
 
             purpose = W.STEP_PURPOSE.get(g.title, g.blurb)
             banner = QtWidgets.QFrame()
             banner.setProperty("card", True)
             bl = QtWidgets.QVBoxLayout(banner)
-            bl.setContentsMargins(16, 12, 16, 12)
-            bl.setSpacing(4)
+            bl.setContentsMargins(14, 11, 14, 11)
+            bl.setSpacing(3)
             t = QtWidgets.QLabel(f"{i + 1}. {g.title}")
-            t.setStyleSheet("font-size: 16px; font-weight: 700;")
+            t.setStyleSheet("font-size: 15px; font-weight: 700;")
             p_lbl = QtWidgets.QLabel(purpose)
             p_lbl.setProperty("role", "muted")
             p_lbl.setWordWrap(True)
@@ -581,7 +679,7 @@ class ParamEditorWidget(QtWidgets.QWidget):
             v.addWidget(banner)
 
             for param in g.params:
-                card = ParamCard(param, C.get(self._cfg, param.key))
+                card = ParamCard(param, C.get(self._cfg, param.key), theme_name=self._theme)
                 card.valueChanged.connect(self._on_param_edited)
                 self._cards[param.key] = card
                 v.addWidget(card)
@@ -592,6 +690,20 @@ class ParamEditorWidget(QtWidgets.QWidget):
             self._group_pages.append((g, scroll, v))
 
         self._group_list.setCurrentRow(0)
+
+    def set_theme(self, theme_name: str) -> None:
+        self._theme = "light" if theme_name == "light" else "dark"
+        for card in self._cards.values():
+            card.set_theme(self._theme)
+
+    def set_advanced_visible(self, show_all: bool) -> None:
+        if show_all:
+            self._btn_all.setChecked(True)
+        else:
+            self._btn_basic.setChecked(True)
+
+    def modified_count(self) -> int:
+        return sum(1 for card in self._cards.values() if card.is_modified)
 
     def config(self) -> dict:
         return copy.deepcopy(self._cfg)
@@ -615,6 +727,8 @@ class ParamEditorWidget(QtWidgets.QWidget):
             if g.name == group_name:
                 if self._search.text():
                     self._search.clear()
+                if self._btn_modified.isChecked():
+                    self._btn_modified.setChecked(False)
                 self._group_list.setCurrentRow(row)
                 return True
         return False
@@ -622,43 +736,69 @@ class ParamEditorWidget(QtWidgets.QWidget):
     def _on_param_edited(self, key: str, value) -> None:
         sec, name = key.split(".", 1)
         self._cfg.setdefault(sec, {})[name] = value
+        card = self._cards.get(key)
+        if card is not None:
+            card.set_modified(value != card.param.default)
         self._apply_filters()
         self.configChanged.emit(copy.deepcopy(self._cfg))
 
     def _apply_filters(self) -> None:
         query = self._search.text().strip()
-        show_adv = self._show_adv.isChecked()
+        show_adv = self._btn_all.isChecked()
+        mod_only = self._btn_modified.isChecked()
         show_inact = self._show_inactive.isChecked()
+        total_mod = 0
 
         for row, (g, _scroll, _v) in enumerate(self._group_pages):
             visible_count = 0
+            mod_in_group = 0
             for param in g.params:
                 card = self._cards[param.key]
                 rel = W._relevant(param.key, self._cfg)
                 card.set_relevant(rel)
+                if card.is_modified:
+                    mod_in_group += 1
+                    total_mod += 1
+
                 vis = True
-                if not show_adv and param.advanced:
-                    vis = False
-                if not show_inact and not rel:
-                    vis = False
-                if query and not card.matches(query):
-                    vis = False
+                if query:
+                    # Search always spans all 147 Basic + Advanced parameters (Guardrail #2).
+                    if not card.matches(query):
+                        vis = False
+                    if mod_only and not card.is_modified:
+                        vis = False
+                else:
+                    if mod_only:
+                        if not card.is_modified:
+                            vis = False
+                    else:
+                        if not show_adv and param.advanced:
+                            vis = False
+                        if not show_inact and not rel:
+                            vis = False
+
                 card.setVisible(vis)
                 if vis:
                     visible_count += 1
+
             item = self._group_list.item(row)
             if item is not None:
                 base = f"{row + 1}. {g.title}"
-                item.setText(f"{base} ({visible_count}/{len(g.params)})" if query else f"{base} ({len(g.params)})")
+                suffix = f" ({visible_count}/{len(g.params)})" if (query or mod_only or not show_adv) else f" ({len(g.params)})"
+                if mod_in_group > 0:
+                    suffix += f"  • {mod_in_group}"
+                item.setText(base + suffix)
 
-        if query:
+        self._btn_modified.setText(f"Modified ({total_mod})")
+
+        if query or mod_only:
             cur = self._group_list.currentRow()
             cur_has_hits = False
             if 0 <= cur < len(self._group_pages):
-                cur_has_hits = any(self._cards[p.key].isVisible() for p in self._group_pages[cur][0].params)
+                cur_has_hits = any(not self._cards[p.key].isHidden() for p in self._group_pages[cur][0].params)
             if not cur_has_hits:
                 for row, (g, _, _) in enumerate(self._group_pages):
-                    if any(self._cards[p.key].isVisible() for p in g.params):
+                    if any(not self._cards[p.key].isHidden() for p in g.params):
                         self._group_list.setCurrentRow(row)
                         break
 

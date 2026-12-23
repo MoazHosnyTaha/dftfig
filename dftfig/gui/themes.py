@@ -144,7 +144,7 @@ QPushButton[nav="true"] {{
     border: none;
     border-left: 3px solid transparent;
     border-radius: 6px;
-    padding: 10px 14px;
+    padding: 9px 12px;
     text-align: left;
     font-size: 13px;
     font-weight: 500;
@@ -166,6 +166,32 @@ QFrame[card="true"] {{
     background-color: {p['card']};
     border: 1px solid {p['border']};
     border-radius: 10px;
+}}
+
+QFrame[card="true"][modified="true"] {{
+    border: 1px solid {p['border']};
+    border-left: 3px solid {p['warn']};
+}}
+
+QFrame[preset="true"] {{
+    background-color: {p['card']};
+    border: 1px solid {p['border']};
+    border-radius: 10px;
+}}
+
+QFrame[preset="true"]:hover {{
+    border-color: {p['border_strong']};
+}}
+
+QFrame[preset="true"][active="true"] {{
+    background-color: {p['card']};
+    border: 2px solid {p['accent']};
+}}
+
+QFrame[banner="accent"] {{
+    background-color: {p['accent_soft']};
+    border: 1px solid {p['accent']};
+    border-radius: 8px;
 }}
 
 QFrame[subcard="true"] {{
@@ -191,7 +217,7 @@ QFrame#DropZone:hover {{
 }}
 
 QLabel[role="page-title"] {{
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 700;
     color: {p['text']};
 }}
@@ -311,6 +337,13 @@ QPushButton[kind="primary"]:hover {{
     border-color: {p['accent_hover']};
 }}
 
+QPushButton[kind="primary"]:disabled {{
+    background-color: {p['subcard']};
+    color: {p['text_dim']};
+    border: 1px solid {p['border']};
+    font-weight: 500;
+}}
+
 QPushButton[kind="danger"] {{
     background-color: {p['bad_soft']};
     color: {p['bad']};
@@ -332,6 +365,33 @@ QPushButton[kind="ghost"] {{
 QPushButton[kind="ghost"]:hover {{
     background-color: {p['hover']};
     color: {p['text']};
+}}
+
+QPushButton[seg="true"] {{
+    background-color: {p['subcard']};
+    color: {p['text_muted']};
+    border: 1px solid {p['border']};
+    border-radius: 6px;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+
+QPushButton[seg="true"]:hover {{
+    background-color: {p['hover']};
+    color: {p['text']};
+}}
+
+QPushButton[seg="true"]:checked {{
+    background-color: {p['accent_soft']};
+    color: {p['accent']};
+    border: 1px solid {p['accent']};
+    font-weight: 600;
+}}
+
+QPushButton[compact="true"] {{
+    padding: 3px 9px;
+    font-size: 11px;
 }}
 
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTextEdit {{

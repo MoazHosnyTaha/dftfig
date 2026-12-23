@@ -171,23 +171,23 @@ def _mission_html(p: dict[str, str]) -> str:
   </tr>
   <tr>
     <td><b>2. Metabolic Soft Spots &amp; Covalent / CYP Reactivity</b></td>
-    <td><i>N</i> &plusmn; 1 radical/ionic single points producing condensed Hirshfeld or MBIS Fukui indices (<code>f<sup>0</sup></code> radical, <code>f<sup>+</sup></code> nucleophilic, <code>f<sup>-</sup></code> electrophilic) and dual descriptor (&Delta;<i>f</i>).</td>
-    <td>Highlight atoms most vulnerable to cytochrome P450 oxidative metabolism (<code>f<sup>0</sup></code>) or covalent warhead attack (<code>f<sup>+</sup></code>) to guide metabolic blocking strategies (e.g., fluorination or deuteration).</td>
+    <td><i>N</i> &plusmn; 1 radical/ionic single points producing condensed Hirshfeld or MBIS Fukui indices (<code>f<sup>0</sup></code> radical, <code>f<sup>+</sup></code> nucleophilic, <code>f<sup>-</sup></code> electrophilic), local electrophilicity (<code>&omega;<sub>k</sub><sup>+</sup></code>), and dual descriptor (&Delta;<i>f</i><sub>k</sub>), plus the dedicated <code>covalent_reactivity</code> figure.</td>
+    <td>Highlight atoms most vulnerable to cytochrome P450 oxidative metabolism (<code>f<sup>0</sup></code>) or covalent warhead attack (<code>&omega;<sub>k</sub><sup>+</sup></code>, &Delta;<i>f</i><sub>k</sub>) for Michael acceptors, nitriles, and acrylamides.</td>
   </tr>
   <tr>
-    <td><b>3. Physicochemical &amp; CNS / Oral Drug Space</b></td>
-    <td>Microscopic p<i>K</i><sub>a</sub> speciation curves across pH 0-14, log<i>D</i><sub>7.4</sub>, Crippen log<i>P</i> mapped on the 3D surface, TPSA, HBD/HBA, CNS MPO score, plus MORFEUS 3D sterics (SASA, buried volume %<i>V</i><sub>bur</sub>, dispersion <i>P</i><sub>int</sub>, pyramidalization).</td>
-    <td>Flag excessive basicity, efflux/BBB risk (CNS MPO), and steric shielding around labile functional groups before synthesis.</td>
+    <td><b>3. Physiological Speciation, Docking Strain &amp; MD Prep</b></td>
+    <td>Optional pH-aware protonation (<code>molecules.protonation_ph</code>), H-relaxed docked pose conformational strain (&Delta;<i>E</i><sub>strain</sub> &amp; heavy-atom RMSD via <code>strain.enabled</code>), integer-conserved RESP/CHELPG/MBIS partial-charge export (<code>.mol2</code>/<code>.pqr</code>/<code>.sdf</code>), plus p<i>K</i><sub>a</sub>, log<i>D</i><sub>7.4</sub>, CNS MPO, and MORFEUS sterics.</td>
+    <td>Bridge quantum chemistry directly into molecular docking, MD force-field parameterization, and ADME triage without hand-editing scripts or breaking net-charge conservation.</td>
   </tr>
   <tr>
-    <td><b>4. True Minimum Verification</b></td>
-    <td>Analytic Hessian frequency calculation with automatic imaginary-mode detection and saddle-point displacement restarts (<code>theory.saddle_max_attempts</code>).</td>
-    <td>Prevents a subtle but common mistake in drug-discovery DFT: reporting orbital energies or thermochemistry from a saddle point instead of a genuine equilibrium structure.</td>
+    <td><b>4. Quantitative ESP Surfaces &amp; True Minimum Verification</b></td>
+    <td>Analytic Hessian frequency verification with automatic saddle-point recovery (<code>theory.saddle_max_attempts</code>) plus Politzer&ndash;Murray quantitative ESP surface descriptors (<i>V</i><sub>s,max</sub>, <i>V</i><sub>s,min</sub>, &Pi;, &nu;, and halogen/chalcogen &sigma;-holes).</td>
+    <td>Guarantees genuine equilibrium structures and converts qualitative MEP maps into quantitative QSAR/ML and halogen-bonding descriptors at zero extra ORCA cost.</td>
   </tr>
   <tr>
-    <td><b>5. Spectroscopy &amp; Metabolite ID</b></td>
-    <td>Optional Boltzmann-averaged GIAO <sup>1</sup>H/<sup>13</sup>C NMR shifts vs. computed TMS, TD-DFT UV-Vis spectra, and harmonic IR spectra (plus CSV spectral exports).</td>
-    <td>Verify synthetic regioisomers, metabolites, tautomer ratios, or photosensitizer excitation wavelengths within the same reproducible workflow.</td>
+    <td><b>5. Spectroscopy &amp; Explicit-Solvent NMR</b></td>
+    <td>Boltzmann-averaged GIAO <sup>1</sup>H and <sup>13</sup>C NMR shifts vs. computed TMS (with optional cluster-continuum microsolvation &amp; self-healing restarts), TD-DFT UV-Vis spectra, harmonic IR spectra, and open-shell spin-density maps.</td>
+    <td>Verify synthetic regioisomers, metabolites, OH/NH hydrogen-bond shifts, or open-shell/metal spin localization within the same reproducible workflow.</td>
   </tr>
   <tr>
     <td><b>6. QSAR / ML Readiness &amp; Auditability</b></td>
@@ -220,34 +220,34 @@ def _workflow_html(p: dict[str, str]) -> str:
     <th width="40%">What dftfig Does for You</th>
   </tr>
   <tr>
-    <td><b>Step 0: Dashboard</b><br><span class="tag-fast">Start Here</span></td>
-    <td>Open an existing folder or click <b>Init Folder</b> to scaffold a new project (<code>config.yaml</code>, <code>molecules/</code>, <code>data/</code>). New to the tool? Click <b>Try Demo (No ORCA)</b>.</td>
-    <td>Displays real-time job counts, estimated cube disk usage, peak RAM checks, and <b>Scientific Advisories</b> before any ORCA calculation begins. The bundled demo renders real aniline &amp; phenol figures in ~30s without ORCA.</td>
+    <td><b>Step 1: Project &amp; Molecules</b><br><span class="tag-fast">Start Here</span></td>
+    <td>Open/initialize a project, drag &amp; drop <code>.sdf</code>, <code>.mol</code>, <code>.mol2</code>, <code>.pdb</code>, <code>.xyz</code>, <code>.smi</code>, or <code>.csv</code> files, paste SMILES, or preview live physiological <b>Protonation at pH</b>.</td>
+    <td>Generates live 2D structures, detects net charge and spin multiplicity automatically per compound, preserves 3D docked/crystal poses, and previews pH charge shifts before running ORCA.</td>
   </tr>
   <tr>
-    <td><b>Step 1: Diagnostics</b></td>
-    <td>Confirm that <b>ORCA</b>, <b>PyMOL</b>, <b>MORFEUS</b>, and Python libraries show green OK status. Use <b>Browse ORCA...</b> if ORCA lives in a custom folder.</td>
-    <td>Verifies real ORCA (ignoring Linux's <code>/usr/bin/orca</code> screen reader) alongside <code>orca_plot</code> and <code>orca_vpot</code>, and saves machine paths cleanly.</td>
+    <td><b>Step 2: Workflow &amp; Presets (Dashboard)</b></td>
+    <td>Pick one of the seven curated medicinal-chemistry workflows (Drug Series, pH 7.4, Docked Pose Strain, MD Charge Prep, <sup>1</sup>H+<sup>13</sup>C NMR, Covalent Warhead, Radicals/Metals) or click <b>Try Demo (No ORCA)</b>.</td>
+    <td>Configures coherent method recipes while preserving your molecules and paths, and displays real-time job counts, cube disk usage, peak RAM, and <b>Scientific Advisories</b>.</td>
   </tr>
   <tr>
-    <td><b>Step 2: Molecules</b></td>
-    <td>Drag &amp; drop <code>.sdf</code>, <code>.mol</code>, <code>.mol2</code>, <code>.pdb</code>, <code>.xyz</code>, <code>.smi</code>, or <code>.csv</code> files, or paste SMILES strings with compound names.</td>
-    <td>Generates live 2D structures, detects net charge and spin multiplicity automatically per compound (so acids, bases, and quaternary salts run together), and preserves 3D docking/crystal coordinates when present.</td>
-  </tr>
-  <tr>
-    <td><b>Step 3: Settings</b></td>
-    <td>Pick the <b>Recommended Preset</b> (publication accuracy) or <b>Fast Test Preset</b> (rapid screening), then fine-tune solvation, NMR, UV-Vis, or figure palettes. Click <b>Save Config</b>.</td>
-    <td>Explains all parameters with help, guidance, and runtime cost notes. Automatically grays out inactive knobs (live gating) and provides <b>Auto-Repair</b> for conflicting settings.</td>
+    <td><b>Step 3: Parameters (Settings)</b></td>
+    <td>Stay in <b>Basic</b> mode for everyday knobs, toggle <b>All</b> to expose advanced controls, or search across all parameters. Check the <b>Modified</b> pill to review overrides and click <b>Save Config</b>.</td>
+    <td>Explains all parameters with help, guidance, and runtime cost notes. Automatically grays out inactive knobs (live gating) and provides <b>Auto-Repair</b> and per-parameter <b>Reset</b>.</td>
   </tr>
   <tr>
     <td><b>Step 4: Run Pipeline</b></td>
-    <td>Leave all stages checked for a full run (or pick individual stages like <code>figures</code>) and click <b>Run Selected Stages</b>.</td>
-    <td>Runs conformer search, ORCA optimization + frequencies, saddle-point recovery, triple-zeta property SP, Fukui N&plusmn;1, volumetric cubes, descriptors, and PyMOL + Matplotlib figure assembly with live progress logs.</td>
+    <td>Review the pre-flight cost summary and active safeguards, toggle <b>Resume</b> or individual stages, and click <b>Run Selected Stages</b>.</td>
+    <td>Runs conformer search, ORCA optimization + frequencies, saddle-point recovery, pose strain, property SP, Fukui, NMR, cubes, descriptors, and PyMOL + Matplotlib figures with searchable live logs.</td>
   </tr>
   <tr>
-    <td><b>Step 5: Results &amp; Figures</b></td>
-    <td>Browse &amp; zoom figures (PNG/PDF), filter the interactive descriptors table, export CSV, generate Markdown or Word (<code>.docx</code>) reports, export <code>.qvf</code> archives, and run SHA-256 verification.</td>
-    <td>Keeps every plot, table, and report linked to <code>manifest.json</code> so collaborators and reviewers can verify file integrity and exact settings hashes.</td>
+    <td><b>Step 5: Results Workspace</b></td>
+    <td>Browse &amp; zoom all 9 figure types, inspect sortable Descriptors / Pose Strain / Atom / NMR tables, explore the <b>3D QVF Viewer</b>, export <code>.mol2</code>/<code>.pqr</code>/<code>.sdf</code> charges, and generate reports.</td>
+    <td>Keeps every plot, table, exported charge file, and report linked to SHA-256 <code>manifest.json</code> so collaborators and reviewers can audit reproducibility.</td>
+  </tr>
+  <tr>
+    <td><b>Step 6: Diagnostics &amp; Guide</b></td>
+    <td>Confirm that <b>ORCA</b>, <b>PyMOL</b>, <b>MORFEUS</b>, <b>pKasso</b>, and Python libraries show green OK status, install missing optional packages, and verify active-project manifests.</td>
+    <td>Verifies real ORCA (ignoring Linux's <code>/usr/bin/orca</code> screen reader) alongside <code>orca_plot</code> and <code>orca_vpot</code>, and saves machine paths cleanly.</td>
   </tr>
 </table>
 
@@ -650,7 +650,7 @@ class GuidePage(QtWidgets.QWidget):
         al.addWidget(QtWidgets.QLabel("Jump straight to:"))
 
         btn_mol = QtWidgets.QPushButton("1. Load Molecules")
-        btn_mol.clicked.connect(lambda: self.navigateRequested.emit(1))
+        btn_mol.clicked.connect(lambda: self.navigateRequested.emit(0))
 
         btn_theory = QtWidgets.QPushButton("2. Edit Functional / Dispersion / Opt Basis (theory.*)")
         btn_theory.setProperty("kind", "primary")

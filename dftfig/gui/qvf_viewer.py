@@ -1044,9 +1044,10 @@ class QvfViewerWidget(QtWidgets.QWidget):
 
         # Toolbar
         bar = QtWidgets.QHBoxLayout()
+        bar.setSpacing(6)
         bar.addWidget(QtWidgets.QLabel("Archive:"))
         self._archive_combo = QtWidgets.QComboBox()
-        self._archive_combo.setMinimumWidth(230)
+        self._archive_combo.setMinimumWidth(210)
         self._archive_combo.currentIndexChanged.connect(self._on_archive_selected)
         bar.addWidget(self._archive_combo, 1)
 
@@ -1077,13 +1078,17 @@ class QvfViewerWidget(QtWidgets.QWidget):
         self.canvas.atomPicked.connect(self._on_atom_picked)
         split.addWidget(self.canvas)
 
+        side_scroll = QtWidgets.QScrollArea()
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        side_scroll.setMinimumWidth(295)
+        side_scroll.setMaximumWidth(370)
+
         side_card = QtWidgets.QFrame()
         side_card.setProperty("card", True)
-        side_card.setMinimumWidth(300)
-        side_card.setMaximumWidth(370)
         sl = QtWidgets.QVBoxLayout(side_card)
-        sl.setContentsMargins(14, 12, 14, 12)
-        sl.setSpacing(8)
+        sl.setContentsMargins(13, 11, 13, 11)
+        sl.setSpacing(7)
 
         # Structure appearance
         sl.addWidget(self._sec_lbl("Molecular Representation"))
@@ -1181,7 +1186,8 @@ class QvfViewerWidget(QtWidgets.QWidget):
         sl.addWidget(self._atom_box)
 
         sl.addStretch(1)
-        split.addWidget(side_card)
+        side_scroll.setWidget(side_card)
+        split.addWidget(side_scroll)
         split.setStretchFactor(0, 1)
         lay.addWidget(split, 1)
 

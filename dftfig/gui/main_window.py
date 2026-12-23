@@ -1,4 +1,4 @@
-"""Main PySide6 window shell tying navigation, project lifecycle, theme switching, and all 7 pages."""
+"""Main PySide6 window shell tying workflow-first navigation, project lifecycle, and themes."""
 from __future__ import annotations
 
 import copy
@@ -10,17 +10,26 @@ from .. import __version__
 from .. import cli as CLI
 from .. import config as C
 from .. import params as P
-from .themes import build_qss
+from .icons import make_icon
+from .themes import build_qss, get_palette
 from .views import (
-    DashboardPage,
-    DoctorPage,
-    GuidePage,
     MoleculesPage,
     ResultsPage,
     RunPage,
     SettingsPage,
+    ToolsPage,
+    WorkflowPage,
 )
 from .workers import DoctorWorker, PipelineRunner
+
+_NAV_SPECS: tuple[tuple[str, str], ...] = (
+    ("molecules", "Project && Molecules"),
+    ("workflow", "Workflow && Presets"),
+    ("parameters", "Parameters"),
+    ("run", "Run && Monitor"),
+    ("results", "Results"),
+    ("tools", "Diagnostics && Guide"),
+)
 
 
 class DftfigMainWindow(QtWidgets.QMainWindow):
@@ -43,12 +52,14 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._cfg = self._load_or_default_cfg(self._cfg_path)
         self._runner = PipelineRunner(self)
         self._doctor_thread: DoctorWorker | None = None
+        self._compound_count = 0
+        self._figure_count = 0
 
         self.setWindowTitle(f"dftfig v{__version__} — Automated DFT & Publication Figure Studio")
         icon_file = Path(__file__).with_name("icon.svg")
         if icon_file.is_file():
             self.setWindowIcon(QtGui.QIcon(str(icon_file)))
-        self.setMinimumSize(1160, 740)
+        self.setMinimumSize(1024, 660)
         self.resize(1380, 860)
 
         self._build_ui()
@@ -72,17 +83,24 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         root_lay.setContentsMargins(0, 0, 0, 0)
         root_lay.setSpacing(0)
 
-        # Top header bar
+        # Top header bar (54px)
         topbar = QtWidgets.QFrame()
         topbar.setObjectName("TopBar")
-        topbar.setFixedHeight(58)
+        topbar.setFixedHeight(54)
         tb = QtWidgets.QHBoxLayout(topbar)
-        tb.setContentsMargins(18, 8, 18, 8)
-        tb.setSpacing(10)
+        tb.setContentsMargins(16, 6, 16, 6)
+        tb.setSpacing(9)
+
+        icon_file = Path(__file__).with_name("icon.svg")
+        if icon_file.is_file():
+            logo_lbl = QtWidgets.QLabel()
+            logo_pm = QtGui.QIcon(str(icon_file)).pixmap(24, 24)
+            logo_lbl.setPixmap(logo_pm)
+            tb.addWidget(logo_lbl)
 
         brand = QtWidgets.QLabel("dftfig")
         brand.setObjectName("BrandTitle")
-        ver = QtWidgets.QLabel(f"v{__version__}  |  ORCA DFT & Figure Studio")
+        ver = QtWidgets.QLabel(f"v{__version__}  |  ORCA DFT & MedChem Studio")
         ver.setObjectName("BrandSub")
         tb.addWidget(brand)
         tb.addWidget(ver)
@@ -97,10 +115,15 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._dirty_pill.setVisible(False)
         tb.addWidget(self._dirty_pill)
 
-        open_btn = QtWidgets.QPushButton("Open Project...")
+        open_btn = QtWidgets.QPushButton("Open...")
         open_btn.setShortcut(QtGui.QKeySequence.StandardKey.Open)
         open_btn.clicked.connect(self._open_project_dialog)
         tb.addWidget(open_btn)
+
+        init_btn = QtWidgets.QPushButton("Init")
+        init_btn.setToolTip("Initialize a new dftfig project folder.")
+        init_btn.clicked.connect(self._init_project)
+        tb.addWidget(init_btn)
 
         self._save_btn = QtWidgets.QPushButton("Save Config")
         self._save_btn.setProperty("kind", "primary")
@@ -116,7 +139,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
 
         root_lay.addWidget(topbar)
 
-        # Body: left sidebar rail + stacked pages
+        # Body: left workflow-first icon rail + stacked pages
         body = QtWidgets.QWidget()
         body.setObjectName("MainContentArea")
         bl = QtWidgets.QHBoxLayout(body)
@@ -125,59 +148,59 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
 
         sidebar = QtWidgets.QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(218)
+        sidebar.setFixedWidth(228)
         sl = QtWidgets.QVBoxLayout(sidebar)
-        sl.setContentsMargins(12, 16, 12, 14)
-        sl.setSpacing(6)
+        sl.setContentsMargins(10, 14, 10, 12)
+        sl.setSpacing(5)
 
-        nav_title = QtWidgets.QLabel("WORKSPACE")
+        nav_title = QtWidgets.QLabel("WORKFLOW")
         nav_title.setProperty("role", "muted")
-        nav_title.setStyleSheet("font-size: 11px; font-weight: 700; padding-left: 8px;")
+        nav_title.setStyleSheet("font-size: 11px; font-weight: 700; padding-left: 8px; letter-spacing: 0.6px;")
         sl.addWidget(nav_title)
 
         self._nav_group = QtWidgets.QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self._nav_buttons: list[QtWidgets.QPushButton] = []
-        nav_items = [
-            "Dashboard",
-            "Molecules",
-            f"Settings ({len(P.ALL_PARAMS)})",
-            "Run Pipeline",
-            "Results && Figures",
-            "Diagnostics",
-            "Guide && DFT Primer",
-        ]
-        for idx, text in enumerate(nav_items):
-            btn = QtWidgets.QPushButton(text)
+        for idx, (_icon_kind, label) in enumerate(_NAV_SPECS):
+            btn = QtWidgets.QPushButton(label)
             btn.setProperty("nav", True)
             btn.setCheckable(True)
+            btn.setIconSize(QtCore.QSize(17, 17))
             btn.clicked.connect(lambda _=False, i=idx: self.switch_page(i))
             self._nav_group.addButton(btn, idx)
             self._nav_buttons.append(btn)
             sl.addWidget(btn)
 
         sl.addStretch(1)
-        foot = QtWidgets.QLabel("CLI compatible:\ndft run  |  dft gui")
+        foot = QtWidgets.QLabel("CLI compatible:\ndft run  |  dft export-charges")
         foot.setObjectName("SidebarFooter")
         sl.addWidget(foot)
         bl.addWidget(sidebar)
 
-        # Main stack
+        # Main stack (Option A: 6 workflow-first pages)
         stack_wrap = QtWidgets.QWidget()
         swl = QtWidgets.QVBoxLayout(stack_wrap)
-        swl.setContentsMargins(16, 14, 16, 10)
+        swl.setContentsMargins(14, 12, 14, 10)
         self._stack = QtWidgets.QStackedWidget()
 
-        self.dashboard_page = DashboardPage()
         self.molecules_page = MoleculesPage()
-        self.settings_page = SettingsPage()
+        self.workflow_page = WorkflowPage()
+        self.dashboard_page = self.workflow_page  # Backwards-compatible alias
+        self.settings_page = SettingsPage(theme_name=self._theme)
         self.run_page = RunPage(self._runner)
-        self.results_page = ResultsPage()
-        self.doctor_page = DoctorPage()
-        self.guide_page = GuidePage(theme_name=self._theme)
+        self.results_page = ResultsPage(theme_name=self._theme)
+        self.tools_page = ToolsPage(theme_name=self._theme)
+        self.doctor_page = self.tools_page.doctor_page
+        self.guide_page = self.tools_page.guide_page
 
-        for page in (self.dashboard_page, self.molecules_page, self.settings_page,
-                     self.run_page, self.results_page, self.doctor_page, self.guide_page):
+        for page in (
+            self.molecules_page,
+            self.workflow_page,
+            self.settings_page,
+            self.run_page,
+            self.results_page,
+            self.tools_page,
+        ):
             self._stack.addWidget(page)
 
         swl.addWidget(self._stack, 1)
@@ -189,18 +212,27 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._status_bar.showMessage("Ready")
 
         # Signals
-        self.dashboard_page.navigateRequested.connect(self.switch_page)
-        self.dashboard_page.openProjectRequested.connect(self._open_project_dialog)
-        self.dashboard_page.initProjectRequested.connect(self._init_project)
-        self.dashboard_page.demoRequested.connect(self._launch_demo_from_dashboard)
-        self.dashboard_page.saveRequested.connect(self.save_config)
-
         self.molecules_page.configChanged.connect(self._on_cfg_modified)
+        self.molecules_page.openProjectRequested.connect(self._open_project_dialog)
+        self.molecules_page.initProjectRequested.connect(self._init_project)
+        self.molecules_page.demoRequested.connect(self._launch_demo_from_dashboard)
+        self.molecules_page.compoundsChanged.connect(self._on_compounds_changed)
+
+        self.workflow_page.navigateRequested.connect(self.switch_page)
+        self.workflow_page.openProjectRequested.connect(self._open_project_dialog)
+        self.workflow_page.initProjectRequested.connect(self._init_project)
+        self.workflow_page.demoRequested.connect(self._launch_demo_from_dashboard)
+        self.workflow_page.saveRequested.connect(self.save_config)
+        self.workflow_page.configChanged.connect(self._on_cfg_modified)
+
         self.settings_page.configChanged.connect(self._on_cfg_modified)
         self.settings_page.saveRequested.connect(self.save_config)
 
         self.run_page.runFinished.connect(self._on_run_finished)
         self.run_page.demoCompleted.connect(self._on_demo_completed)
+        self.run_page.configChanged.connect(self._on_cfg_modified)
+
+        self.results_page.figuresChanged.connect(self._on_figures_changed)
 
         self.doctor_page.recheckRequested.connect(self._start_doctor_check)
         self.doctor_page.pathRemembered.connect(self._on_path_remembered)
@@ -211,10 +243,34 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
 
         self._nav_buttons[0].setChecked(True)
 
-    # ------------------------------------------------------------------ theme
+    # ------------------------------------------------------------------ theme & nav icons
     @property
     def theme_name(self) -> str:
         return self._theme
+
+    def _refresh_nav_icons(self) -> None:
+        pal = get_palette(self._theme)
+        cur = self._stack.currentIndex()
+        for idx, ((icon_kind, _label), btn) in enumerate(zip(_NAV_SPECS, self._nav_buttons)):
+            col = pal["accent"] if idx == cur else pal["text_muted"]
+            btn.setIcon(make_icon(icon_kind, col, size=17))
+
+    def _refresh_nav_badges(self) -> None:
+        mol_lbl = f"Project && Molecules ({self._compound_count})" if self._compound_count > 0 else "Project && Molecules"
+        self._nav_buttons[0].setText(mol_lbl)
+        n_mod = self.settings_page.editor.modified_count()
+        param_lbl = f"Parameters ({n_mod} edited)" if n_mod > 0 else "Parameters"
+        self._nav_buttons[2].setText(param_lbl)
+        res_lbl = f"Results ({self._figure_count})" if self._figure_count > 0 else "Results"
+        self._nav_buttons[4].setText(res_lbl)
+
+    def _on_compounds_changed(self, count: int) -> None:
+        self._compound_count = count
+        self._refresh_nav_badges()
+
+    def _on_figures_changed(self, count: int) -> None:
+        self._figure_count = count
+        self._refresh_nav_badges()
 
     def apply_theme(self, theme_name: str) -> None:
         self._theme = "light" if theme_name == "light" else "dark"
@@ -225,10 +281,19 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
             app.setStyleSheet(qss)
         else:
             self.setStyleSheet(qss)
-        self._theme_btn.setText("Switch to Light Theme" if self._theme == "dark" else "Switch to Dark Theme")
+        pal = get_palette(self._theme)
+        if self._theme == "dark":
+            self._theme_btn.setText("Light Mode")
+            self._theme_btn.setIcon(make_icon("sun", pal["warn"], size=16))
+        else:
+            self._theme_btn.setText("Dark Mode")
+            self._theme_btn.setIcon(make_icon("moon", pal["accent"], size=16))
+
         self.molecules_page.set_theme(self._theme)
+        self.settings_page.set_theme(self._theme)
         self.results_page.set_theme(self._theme)
-        self.guide_page.set_theme(self._theme)
+        self.tools_page.set_theme(self._theme)
+        self._refresh_nav_icons()
 
     def toggle_theme(self) -> None:
         self.apply_theme("light" if self._theme == "dark" else "dark")
@@ -238,12 +303,23 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         if 0 <= index < self._stack.count():
             self._stack.setCurrentIndex(index)
             self._nav_buttons[index].setChecked(True)
+            self._refresh_nav_icons()
             if index == 0:
-                self.dashboard_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
+                self.molecules_page.set_context(self._cfg, self._project_dir, self._theme, force_reload=False)
             elif index == 1:
-                self.molecules_page.reload_molecules()
+                self.workflow_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
             elif index == 4:
                 self.results_page.refresh()
+
+    def open_guide(self) -> None:
+        """Navigate to Diagnostics & Guide and activate the Researcher Guide tab."""
+        self.switch_page(5)
+        self.tools_page.open_guide()
+
+    def open_diagnostics(self) -> None:
+        """Navigate to Diagnostics & Guide and activate the Toolchain Diagnostics tab."""
+        self.switch_page(5)
+        self.tools_page.open_diagnostics()
 
     def _open_settings_group(self, group_name: str) -> None:
         self.switch_page(2)
@@ -255,10 +331,12 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._dirty_pill.setVisible(self._dirty)
 
         self.settings_page.editor.set_config(self._cfg)
-        self.molecules_page.set_context(self._cfg, self._project_dir, self._theme)
+        self.molecules_page.set_context(self._cfg, self._project_dir, self._theme, force_reload=True)
         self.run_page.set_context(self._cfg, self._cfg_path, self._project_dir)
         self.results_page.set_context(self._cfg, self._project_dir)
-        self.dashboard_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
+        self.workflow_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
+        self.doctor_page.set_project_context(self._cfg, self._project_dir)
+        self._refresh_nav_badges()
 
     def _on_cfg_modified(self, new_cfg: dict) -> None:
         self._cfg = copy.deepcopy(new_cfg)
@@ -268,17 +346,19 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         if sender is not self.settings_page:
             self.settings_page.editor.set_config(self._cfg)
         if sender is not self.molecules_page:
-            self.molecules_page.set_context(self._cfg, self._project_dir, self._theme)
+            self.molecules_page.set_context(self._cfg, self._project_dir, self._theme, force_reload=False)
         self.run_page.set_context(self._cfg, self._cfg_path, self._project_dir)
         self.results_page.set_context(self._cfg, self._project_dir)
-        self.dashboard_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
+        self.workflow_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
+        self.doctor_page.set_project_context(self._cfg, self._project_dir)
+        self._refresh_nav_badges()
 
     def save_config(self) -> None:
         self._cfg_path.parent.mkdir(parents=True, exist_ok=True)
         C.save(self._cfg, self._cfg_path)
         self._dirty = False
         self._dirty_pill.setVisible(False)
-        self.dashboard_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
+        self.workflow_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
         self._status_bar.showMessage(f"Saved {self._cfg_path}", 4000)
 
     def open_project(self, path: Path) -> None:
@@ -343,8 +423,17 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._doctor_thread.start()
 
     def _on_doctor_info(self, info: dict) -> None:
-        self.dashboard_page.update_machine_info(info)
+        self.workflow_page.update_machine_info(info)
         self.doctor_page.update_info(info)
+
+    def wait_for_tasks(self, timeout_ms: int = 10_000) -> None:
+        """Wait cleanly for all background worker threads across pages."""
+        self.molecules_page.wait_for_tasks(timeout_ms)
+        self.results_page.wait_for_tasks(timeout_ms)
+        self.doctor_page.wait_for_tasks(timeout_ms)
+        if self._doctor_thread and self._doctor_thread.isRunning():
+            self._doctor_thread.wait(min(timeout_ms, 5000))
+        QtCore.QCoreApplication.processEvents()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         if self._runner.is_running():
@@ -373,8 +462,11 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self.results_page.qvf_viewer.stop_animation()
         if self.doctor_page.is_installing():
             self.doctor_page.stop_install()
+        self.molecules_page.wait_for_tasks(2500)
+        self.results_page.wait_for_tasks(2500)
+        self.doctor_page.wait_for_tasks(2500)
         if self._doctor_thread and self._doctor_thread.isRunning():
-            self._doctor_thread.wait(2000)
+            self._doctor_thread.wait(2500)
         event.accept()
 
 

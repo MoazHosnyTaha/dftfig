@@ -68,10 +68,17 @@ def test_main_window_pages_and_theme_toggle(tmp_path):
     win = DftfigMainWindow(project_dir=proj, theme_name="dark")
     try:
         assert win.theme_name == "dark"
-        assert win._stack.count() == 7
-        for i in range(7):
+        assert win.minimumSize().height() <= 720
+        assert win._stack.count() == 6
+        for i in range(6):
             win.switch_page(i)
             assert win._stack.currentIndex() == i
+
+        win.open_guide()
+        assert win._stack.currentIndex() == 5
+        assert win.tools_page._tabs.currentWidget() is win.guide_page
+        win.open_diagnostics()
+        assert win.tools_page._tabs.currentWidget() is win.doctor_page
 
         win.toggle_theme()
         assert win.theme_name == "light"
@@ -81,6 +88,8 @@ def test_main_window_pages_and_theme_toggle(tmp_path):
         win.save_config()
         assert (proj / "config.yaml").is_file()
     finally:
+        win._dirty = False
+        win.wait_for_tasks()
         win.close()
 
 
@@ -185,6 +194,7 @@ def test_results_page_gallery_table_and_report(tmp_path):
 
     # Verify manifest (missing/unlisted details OK, must not raise)
     page._run_verify()
+    page.wait_for_tasks()
     assert "manifest.json" in page._verify_box.text() or "Verified" in page._verify_box.text()
 
 
@@ -284,25 +294,93 @@ def test_cli_no_args_is_gui_first_with_headless_fallback(monkeypatch, tmp_path):
     assert len(calls) == 1 and calls[0][0] == "cli"
 
 
-def test_install_and_uninstall_desktop_entry(tmp_path):
+def test_install_and_uninstall_desktop_entry(tmp_path, monkeypatch):
+    import stat
+    import subprocess
+
+    from dftfig import gui
     from dftfig.gui import install_desktop_entry
 
     apps = tmp_path / "applications"
     icons = tmp_path / "icons"
-    assert install_desktop_entry(app_dir=apps, icon_dir=icons) == 0
+    desk = tmp_path / "Desktop"
+
+    gio_calls: list[list[str]] = []
+    real_run = subprocess.run
+
+    def _spy_run(cmd, *args, **kwargs):
+        if cmd and Path(str(cmd[0])).name == "gio":
+            gio_calls.append([str(c) for c in cmd])
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd and Path(str(cmd[0])).name in ("update-desktop-database", "gtk-update-icon-cache"):
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", _spy_run)
+    monkeypatch.setattr(gui.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "gio" else None)
+
+    assert install_desktop_entry(
+        app_dir=apps, icon_dir=icons, desktop_dir=desk, desktop_shortcut=True
+    ) == 0
 
     desktop = apps / "dftfig.desktop"
+    desk_shortcut = desk / "dftfig.desktop"
     icon = icons / "dftfig.svg"
     assert desktop.is_file()
+    assert desk_shortcut.is_file()
     assert icon.is_file()
+    assert "<svg" in icon.read_text(encoding="utf-8")
+
+    # Executable permissions + GNOME trust mark
+    assert stat.S_IMODE(desktop.stat().st_mode) & 0o111
+    assert stat.S_IMODE(desk_shortcut.stat().st_mode) & 0o111
+    assert gio_calls == [["/usr/bin/gio", "set", str(desk_shortcut), "metadata::trusted", "true"]]
+
     txt = desktop.read_text(encoding="utf-8")
     assert "Terminal=false" in txt
-    assert "-m dftfig.gui" in txt
+    assert "StartupWMClass=dftfig" in txt
     assert f"Icon={icon}" in txt
+    # Environment-safe absolute Exec= points either to sibling `dft` or `sys.executable -m dftfig.gui`
+    exec_line = next(ln for ln in txt.splitlines() if ln.startswith("Exec="))
+    assert ('" gui' in exec_line) or ('-m dftfig.gui' in exec_line)
+    assert Path(exec_line.split('"')[1]).is_absolute()
 
-    assert install_desktop_entry(app_dir=apps, icon_dir=icons, uninstall=True) == 0
+    # CLI flags `--help`, `--desktop`, `--uninstall` route cleanly
+    assert cli.main(["install-desktop", "--help"]) == 0
+    routed: list[tuple[bool, bool]] = []
+    monkeypatch.setattr(
+        gui,
+        "install_desktop_entry",
+        lambda *, desktop_shortcut=False, uninstall=False, **_kw: routed.append((desktop_shortcut, uninstall)) or 0,
+    )
+    assert cli.main(["install-desktop", "--desktop"]) == 0
+    assert cli.main(["install-desktop", "--uninstall"]) == 0
+    assert routed == [(True, False), (False, True)]
+
+    # Uninstall removes app-menu entry, icon, and Desktop shortcut
+    assert install_desktop_entry(
+        app_dir=apps, icon_dir=icons, desktop_dir=desk, desktop_shortcut=True, uninstall=True
+    ) == 0
     assert not desktop.exists()
+    assert not desk_shortcut.exists()
     assert not icon.exists()
+
+    # DoctorPage one-click Install Desktop Icon runs asynchronously off UI thread
+    _qapp()
+    from dftfig.gui.views import DoctorPage
+
+    doc = DoctorPage()
+    routed.clear()
+    doc.install_desktop_icon()
+    doc.wait_for_tasks()
+    assert routed == [(True, False)]
+    assert "PASS" in doc._desktop_status_lbl.text()
+
+    # GUI env bootstrap prepends active env bin directory to PATH
+    env_bin = str(Path(os.path.abspath(sys.executable)).parent)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    gui._bootstrap_gui_environment()
+    assert env_bin in os.environ["PATH"].split(os.pathsep)
 
 
 def test_results_page_qvf_export_and_doctor_qvf_check(tmp_path, monkeypatch):
@@ -350,6 +428,7 @@ def test_results_page_qvf_export_and_doctor_qvf_check(tmp_path, monkeypatch):
 
     monkeypatch.setattr(qvf_export, "run", _fake_qvf_run)
     page._btn_qvf.click()
+    page.wait_for_tasks()
     txt = page._verify_box.text()
     assert "PASS" in txt
     assert "ANIL_water.qvf" in txt
@@ -390,8 +469,9 @@ def test_guide_page_sections_theme_and_settings_jump(tmp_path):
     proj.mkdir()
     win = DftfigMainWindow(project_dir=proj, theme_name="dark")
     try:
-        win.switch_page(6)
-        assert win._stack.currentWidget() is win.guide_page
+        win.open_guide()
+        assert win._stack.currentWidget() is win.tools_page
+        assert win.tools_page._tabs.currentWidget() is win.guide_page
         assert win.guide_page._tabs.count() == 5
 
         assert win.guide_page.select_tab("functional") is True
@@ -407,6 +487,7 @@ def test_guide_page_sections_theme_and_settings_jump(tmp_path):
         assert win.settings_page.editor._group_list.currentRow() == 4
     finally:
         win._dirty = False
+        win.wait_for_tasks()
         win.close()
 
 
@@ -645,6 +726,7 @@ def test_qvf_3d_viewer_loads_archive_surfaces_vibrations_and_auto_opens(tmp_path
 
     monkeypatch.setattr(qvf_export, "run", _fake_export)
     rc = page._run_qvf_export()
+    page.wait_for_tasks()
     assert rc == 0
     assert page._tabs.currentWidget() is page.qvf_viewer
     assert "H2O_water" in page.qvf_viewer._info_box.text()
@@ -908,3 +990,295 @@ def test_gui_nullable_float_protonation_ph_matches_yaml_config_sha():
     card._null_chk.setChecked(False)
     assert editor.config()["molecules"]["protonation_ph"] is None
     assert provenance.config_sha(editor.config()) == base_sha
+
+
+def test_workflow_presets_apply_valid_configs_and_preserve_project_paths():
+    _qapp()
+    from dftfig import config as C
+    from dftfig import orca_io
+    from dftfig.gui.presets import (
+        PRESERVED_KEYS,
+        WORKFLOW_PRESETS,
+        active_preset_id,
+        apply_workflow_preset,
+    )
+    from dftfig.gui.views import WorkflowPage
+
+    base = P.defaults()
+    base["molecules"]["structure_source"] = "smiles"
+    base["molecules"]["definitions"] = {"Ibuprofen": "CC(C)Cc1ccc(C(C)C(=O)O)cc1"}
+    base["molecules"]["only"] = "Ibuprofen"
+    base["molecules"]["charges"] = {"Custom": -1}
+    base["molecules"]["multiplicities"] = {"Rad": 2}
+    base["execution"]["work_dir"] = "custom_runs"
+    base["execution"]["orca_path"] = "/opt/orca/orca"
+    base["execution"]["nprocs"] = 4
+    base["execution"]["maxcore_mb"] = 1500
+    base["render"]["pymol_path"] = "/opt/pymol/bin/pymol"
+
+    assert len(WORKFLOW_PRESETS) == 7
+    for preset in WORKFLOW_PRESETS:
+        out = apply_workflow_preset(base, preset.id)
+        C.validate(out)
+        assert active_preset_id(out) == preset.id
+        for key in PRESERVED_KEYS:
+            assert C.get(out, key) == C.get(base, key), f"{preset.id} clobbered {key}"
+
+    # Guardrail #4: Preset 4 (charge_prep) wires property.population=RESP alongside export.charges
+    chg_cfg = apply_workflow_preset(base, "charge_prep")
+    assert chg_cfg["property"]["enabled"] is True
+    assert chg_cfg["property"]["population"] == "RESP"
+    assert chg_cfg["export"]["charges"] is True
+    assert chg_cfg["export"]["charge_scheme"] == "RESP"
+    assert chg_cfg["export"]["symmetry_average"] is True
+    assert chg_cfg["export"]["formats"] == ["mol2", "pqr", "sdf"]
+    assert "RESP" in orca_io.KEYWORD_POPULATIONS
+
+    # WorkflowPage preset click + one-click Undo restores previous config
+    page = WorkflowPage()
+    page._cfg = base
+    emitted: list[dict] = []
+    page.configChanged.connect(emitted.append)
+
+    page.apply_preset("physiological_ph")
+    assert emitted[-1]["molecules"]["protonation_ph"] == 7.4
+    assert page._undo_banner.isVisibleTo(page) is True
+
+    page._undo_btn.click()
+    assert emitted[-1]["molecules"]["protonation_ph"] is None
+    assert page._undo_banner.isVisibleTo(page) is False
+
+
+def test_param_editor_basic_advanced_toggle_diff_badge_and_reset():
+    _qapp()
+    from dftfig import provenance
+    from dftfig.gui.param_editor import ParamEditorWidget
+
+    cfg = P.defaults()
+    base_sha = provenance.config_sha(cfg)
+    editor = ParamEditorWidget(cfg)
+
+    # Default mode is Basic: advanced params hidden, basic params visible
+    assert editor._btn_basic.isChecked() is True
+    assert editor._cards["theory.stability_check"].isHidden() is True
+    assert editor._cards["theory.functional"].isHidden() is False
+
+    # Guardrail #2: searching in Basic mode still finds & shows matching Advanced parameters
+    editor._search.setText("theory.stability_check")
+    assert editor._cards["theory.stability_check"].isHidden() is False
+    editor._search.clear()
+    assert editor._cards["theory.stability_check"].isHidden() is True
+
+    # Switching to All reveals advanced parameters
+    editor.set_advanced_visible(True)
+    assert editor._cards["theory.stability_check"].isHidden() is False
+
+    # Editing a parameter sets Modified state, updates Modified(1) counter, and Reset restores default
+    card = editor._cards["theory.functional"]
+    card.set_value("r2SCAN-3c")
+    editor._on_param_edited("theory.functional", "r2SCAN-3c")
+    assert card.is_modified is True
+    assert editor.modified_count() == 1
+    assert "Modified (1)" in editor._btn_modified.text()
+
+    editor._btn_modified.setChecked(True)
+    assert card.isHidden() is False
+    assert editor._cards["theory.grid"].isHidden() is True
+
+    card._reset_btn.click()
+    assert card.is_modified is False
+    assert editor.modified_count() == 0
+    assert provenance.config_sha(editor.config()) == base_sha
+
+
+def test_molecules_page_live_protonation_ph_preview(tmp_path):
+    _qapp()
+    import time
+
+    from dftfig.gui.views import MoleculesPage
+    from dftfig.gui.workers import WorkerTracker
+
+    proj = tmp_path / "ph_proj"
+    proj.mkdir()
+    cfg = P.defaults()
+    cfg["molecules"]["structure_source"] = "smiles"
+    cfg["molecules"]["definitions"] = {
+        "Ibuprofen": "CC(C)Cc1ccc(C(C)C(=O)O)cc1",
+        "Lidocaine": "CCN(CC)CC(=O)Nc1c(C)cccc1C",
+    }
+    cfg["figures"]["pka_source"] = "builtin"
+
+    page = MoleculesPage()
+    page.set_context(cfg, proj, "dark")
+    assert page._cards["Ibuprofen"].spec.charge == 0
+    assert page._cards["Lidocaine"].spec.charge == 0
+
+    # Enable protonation at pH 7.4 -> async worker runs off UI thread (Guardrail #1)
+    page._ph_chk.setChecked(True)
+    page.wait_for_tasks()
+    assert page._cards["Ibuprofen"].spec.charge == -1
+    assert page._cards["Ibuprofen"].spec.protonation_changed is True
+    assert page._cards["Lidocaine"].spec.charge == 1
+    assert page._cards["Lidocaine"].spec.protonation_changed is True
+    assert "2 shifted" in page._ph_summary.text()
+
+    # Changing spinbox starts debounce timer; editingFinished commits immediately
+    page._ph_spin.setValue(2.0)
+    assert page._ph_timer.isActive() is True
+    page._ph_spin.editingFinished.emit()
+    page.wait_for_tasks()
+    assert page._cards["Ibuprofen"].spec.charge == 0
+    assert page._cards["Lidocaine"].spec.charge == 1
+
+    # Guardrail #1/#3: WorkerTracker drops superseded stale responses cleanly
+    tracker = WorkerTracker(page)
+    delivered: list[str] = []
+    tracker.launch(lambda: (time.sleep(0.08), "stale")[1], lambda _ok, val, _e: delivered.append(str(val)), key="k")
+    tracker.launch(lambda: "fresh", lambda _ok, val, _e: delivered.append(str(val)), key="k")
+    tracker.wait_all()
+    assert delivered == ["fresh"]
+    assert tracker.has_running() is False
+
+
+def test_run_page_preflight_strain_gating_and_searchable_log(tmp_path):
+    _qapp()
+    from dftfig.gui.views import RunPage
+    from dftfig.gui.workers import PipelineRunner
+
+    cfg = P.defaults()
+    cfg["molecules"]["structure_source"] = "smiles"
+    cfg["molecules"]["definitions"] = {"ETOH": "CCO"}
+    cfg["strain"]["enabled"] = False
+
+    runner = PipelineRunner()
+    page = RunPage(runner)
+    page.set_context(cfg, tmp_path / "config.yaml", tmp_path)
+    assert page._stage_badges["strain"].text() == "Disabled"
+
+    cfg["strain"]["enabled"] = True
+    cfg["molecules"]["structure_source"] = "auto"
+    page.set_context(cfg, tmp_path / "config.yaml", tmp_path)
+    assert page._stage_badges["strain"].text() == "Pending"
+    assert "ORCA Jobs:" in page._preflight_lbl.text()
+
+    # Resume checkbox emits configChanged cleanly
+    emitted: list[dict] = []
+    page.configChanged.connect(emitted.append)
+    page._resume_chk.setChecked(False)
+    assert emitted[-1]["execution"]["resume"] is False
+
+    # Searchable live log filters non-destructively
+    for line in ("=== [opt] started ===", "OK ETOH converged", "WARN slow SCF", "=== done ==="):
+        page._append_log(line)
+    assert len(page._raw_log_lines) == 4
+    page._log_filter.setText("warn")
+    assert page._console.toPlainText().strip() == "WARN slow SCF"
+    page._log_filter.clear()
+    assert "OK ETOH converged" in page._console.toPlainText()
+    assert "WARN slow SCF" in page._console.toPlainText()
+
+
+def test_results_workspace_medchem_tables_and_async_charge_export(tmp_path):
+    _qapp()
+    from dftfig import provenance
+    from dftfig.gui.views import DoctorPage, ResultsPage
+
+    proj = tmp_path / "res_proj"
+    work = proj / "runs"
+    (work / "ETOH" / "water").mkdir(parents=True)
+
+    # Minimal valid completed ORCA SP output for ethanol (9 atoms: C2H6O)
+    sp_text = (
+        "CARTESIAN COORDINATES (ANGSTROEM)\n"
+        "---------------------------------\n"
+        "  C     0.000000    0.000000    0.000000\n"
+        "  C     1.520000    0.000000    0.000000\n"
+        "  O     2.050000    1.300000    0.000000\n"
+        "  H    -0.380000    1.020000    0.000000\n"
+        "  H    -0.380000   -0.510000    0.880000\n"
+        "  H    -0.380000   -0.510000   -0.880000\n"
+        "  H     1.900000   -0.510000    0.880000\n"
+        "  H     1.900000   -0.510000   -0.880000\n"
+        "  H     3.010000    1.280000    0.000000\n"
+        "\n"
+        "------------------\n"
+        "HIRSHFELD ANALYSIS\n"
+        "------------------\n"
+        "Total integrated alpha density = 13.0\n"
+        "Total integrated beta density  = 13.0\n"
+        "  ATOM     CHARGE      SPIN\n"
+        "   0 C   -0.080123   0.000000\n"
+        "   1 C    0.045456   0.000000\n"
+        "   2 O   -0.290789   0.000000\n"
+        "   3 H    0.032000   0.000000\n"
+        "   4 H    0.033000   0.000000\n"
+        "   5 H    0.031000   0.000000\n"
+        "   6 H    0.029000   0.000000\n"
+        "   7 H    0.030000   0.000000\n"
+        "   8 H    0.170456   0.000000\n"
+        "\n"
+        "****ORCA TERMINATED NORMALLY****\n"
+    )
+    (work / "ETOH" / "water" / "ETOH_water_sp.out").write_text(sp_text, encoding="utf-8")
+
+    # Populate all 4 MedChem CSV datasets
+    (work / "descriptors.csv").write_text(
+        "molecule,solvent,esp_vs_max_kcal,max_omega_plus_eV,warnings\n"
+        "ETOH,water,32.4,0.42,\n"
+        "ACRL,water,24.1,1.85,check\n",
+        encoding="utf-8",
+    )
+    (work / "pose_strain.csv").write_text(
+        "molecule,medium,delta_e_strain_kcal,heavy_atom_rmsd_A,pose_strain_class\n"
+        "ETOH,water,1.25,0.22,low\n"
+        "ACRL,water,6.40,1.18,high\n",
+        encoding="utf-8",
+    )
+    (work / "atom_descriptors.csv").write_text(
+        "molecule,atom_index,element,omega_plus_eV,sigma_hole_max_kcal\n"
+        "ETOH,1,C,0.12,\n"
+        "BrPh,7,Br,0.25,22.4\n",
+        encoding="utf-8",
+    )
+    (work / "nmr_environments.csv").write_text(
+        "molecule,solvent,element,shift_ppm\nETOH,water,H,3.62\nETOH,water,C,58.1\n",
+        encoding="utf-8",
+    )
+
+    cfg = P.defaults()
+    cfg["molecules"]["structure_source"] = "smiles"
+    cfg["molecules"]["definitions"] = {"ETOH": "CCO"}
+    cfg["solvation"]["solvents"] = ["water"]
+    cfg["execution"]["work_dir"] = str(work)
+    provenance.write(cfg)
+
+    page = ResultsPage(theme_name="dark")
+    page.set_context(cfg, proj)
+
+    assert page.tables.descriptors_table.rowCount() == 2
+    assert page.tables.strain_table.rowCount() == 2
+    assert page.tables.atoms_table.rowCount() == 2
+    assert page.tables.nmr_table.rowCount() == 2
+
+    # Switch to Pose Strain & Light theme cleanly
+    page.tables.select_dataset("strain")
+    page.set_theme("light")
+    page.tables.filter_active("high")
+    assert page.tables.strain_table.rowCount() == 1
+
+    # One-click async partial-charge export (.mol2 / .pqr / .sdf)
+    page._btn_export_charges.click()
+    page.wait_for_tasks()
+    assert "PASS" in page._charge_status.text()
+    assert (work / "charges" / "ETOH_water.mol2").is_file()
+    assert (work / "charges" / "ETOH_water.pqr").is_file()
+    assert (work / "charges" / "ETOH_water.sdf").is_file()
+    assert (work / "charges" / "charges_summary.csv").is_file()
+
+    # DoctorPage active-project manifest verification card runs async & verifies manifest
+    doc = DoctorPage(theme_name="light")
+    doc.set_project_context(cfg, proj)
+    doc.verify_project_manifest()
+    doc.wait_for_tasks()
+    assert doc._manifest_badge.text() in ("VERIFIED", "NOTICE")
+    assert provenance.config_sha(cfg) in doc._manifest_detail.text()

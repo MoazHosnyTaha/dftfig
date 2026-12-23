@@ -135,6 +135,75 @@ class DoctorWorker(QtCore.QThread):
         self.finishedInfo.emit(info)
 
 
+class FunctionWorker(QtCore.QThread):
+    """Run an arbitrary Python callable off the GUI thread and emit ``(ok, result, error)``."""
+
+    finishedResult = QtCore.Signal(bool, object, str)
+
+    def __init__(self, fn, parent=None) -> None:
+        super().__init__(parent)
+        self._fn = fn
+
+    def run(self) -> None:
+        try:
+            res = self._fn()
+        except Exception as exc:
+            self.finishedResult.emit(False, None, str(exc))
+            return
+        self.finishedResult.emit(True, res, "")
+
+
+class WorkerTracker:
+    """Safe lifecycle manager for active ``FunctionWorker`` threads on a widget/window.
+
+    Keeps strong references until each thread emits ``finished``, supports stale-result
+    dropping via monotonic generation tokens, and cleanly awaits completion in
+    ``closeEvent()`` / offscreen unit tests so Qt never destroys a running ``QThread``.
+    """
+
+    def __init__(self, parent: QtCore.QObject | None = None) -> None:
+        self._parent = parent
+        self._active: list[FunctionWorker] = []
+        self._seq: dict[str, int] = {}
+
+    def has_running(self) -> bool:
+        return any(w.isRunning() for w in self._active)
+
+    def launch(self, fn, on_done, *, key: str | None = None) -> FunctionWorker:
+        token = None
+        if key is not None:
+            token = self._seq.get(key, 0) + 1
+            self._seq[key] = token
+
+        worker = FunctionWorker(fn, parent=self._parent)
+        self._active.append(worker)
+
+        def _deliver(ok_flag: bool, payload: object, err: str) -> None:
+            if key is not None and self._seq.get(key) != token:
+                return  # stale superseded response — drop cleanly
+            on_done(ok_flag, payload, err)
+
+        def _cleanup() -> None:
+            if worker in self._active:
+                self._active.remove(worker)
+            worker.deleteLater()
+
+        worker.finishedResult.connect(_deliver)
+        worker.finished.connect(_cleanup)
+        worker.start()
+        return worker
+
+    def wait_all(self, timeout_ms: int = 10_000) -> None:
+        """Wait for all active threads and pump Qt events so queued signals are delivered."""
+        deadline = QtCore.QDeadlineTimer(timeout_ms)
+        while self._active and not deadline.hasExpired():
+            for w in list(self._active):
+                if w.isRunning():
+                    w.wait(50)
+            QtCore.QCoreApplication.processEvents()
+        QtCore.QCoreApplication.processEvents()
+
+
 class _QueuedProcessRunner(QtCore.QObject):
     """Shared sequential QProcess runner with live ANSI-stripped log streaming."""
 
