@@ -62,17 +62,17 @@ class MetricCard(QtWidgets.QFrame):
     def __init__(self, title: str, value: str = "-", subtitle: str = "", parent=None) -> None:
         super().__init__(parent)
         self.setProperty("card", True)
-        self.setMinimumWidth(145)
+        self.setMinimumWidth(135)
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(4)
+        lay.setContentsMargins(12, 10, 12, 10)
+        lay.setSpacing(3)
 
         self._title = QtWidgets.QLabel(title)
         self._title.setProperty("role", "muted")
         self._title.setStyleSheet("font-size: 11px; font-weight: 600;")
 
         self._value = QtWidgets.QLabel(value)
-        self._value.setStyleSheet("font-size: 21px; font-weight: 700;")
+        self._value.setStyleSheet("font-size: 19px; font-weight: 700;")
 
         self._sub = QtWidgets.QLabel(subtitle)
         self._sub.setProperty("role", "muted")
@@ -95,6 +95,67 @@ class MetricCard(QtWidgets.QFrame):
         self._value.style().polish(self._value)
 
 
+class WorkflowPresetCard(QtWidgets.QFrame):
+    """Curated medicinal-chemistry workflow preset card with method badges and Apply button."""
+
+    applied = QtCore.Signal(str)
+
+    def __init__(self, preset, parent=None) -> None:
+        super().__init__(parent)
+        self.preset = preset
+        self._active = False
+        self.setProperty("preset", True)
+        self.setMinimumWidth(280)
+
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(7)
+
+        hdr = QtWidgets.QHBoxLayout()
+        hdr.setSpacing(8)
+        title = QtWidgets.QLabel(preset.title)
+        title.setStyleSheet("font-size: 13.5px; font-weight: 700;")
+        title.setWordWrap(True)
+        hdr.addWidget(title, 1)
+
+        self._btn = QtWidgets.QPushButton("Apply")
+        self._btn.setProperty("kind", "primary")
+        self._btn.setProperty("compact", True)
+        self._btn.clicked.connect(lambda: self.applied.emit(self.preset.id))
+        hdr.addWidget(self._btn, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(hdr)
+
+        sub = QtWidgets.QLabel(preset.subtitle)
+        sub.setProperty("role", "muted")
+        sub.setStyleSheet("font-size: 12px;")
+        sub.setWordWrap(True)
+        lay.addWidget(sub)
+
+        badges_row = QtWidgets.QHBoxLayout()
+        badges_row.setSpacing(5)
+        for idx, text in enumerate(preset.badges):
+            pill = QtWidgets.QLabel(text)
+            pill.setProperty("badge", preset.tone if idx == 0 else "muted")
+            badges_row.addWidget(pill)
+        badges_row.addStretch(1)
+        lay.addLayout(badges_row)
+        lay.addStretch(1)
+
+    def set_active(self, active: bool) -> None:
+        self._active = bool(active)
+        self.setProperty("active", self._active)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        if self._active:
+            self._btn.setText("Active")
+            self._btn.setProperty("kind", "ghost")
+        else:
+            self._btn.setText("Apply")
+            self._btn.setProperty("kind", "primary")
+        self._btn.style().unpolish(self._btn)
+        self._btn.style().polish(self._btn)
+
+
 class MoleculeCard(QtWidgets.QFrame):
     """Card showing one loaded compound's 2D structure, formula, charge, and inclusion toggle."""
 
@@ -105,17 +166,23 @@ class MoleculeCard(QtWidgets.QFrame):
         self.spec = spec
         self._theme_name = theme_name
         self.setProperty("card", True)
-        self.setMinimumWidth(250)
+        self.setMinimumWidth(235)
 
         notes_tip = "\n".join(getattr(spec, "notes", []) or [])
+        if getattr(spec, "protonation_changed", False):
+            eng = getattr(spec, "protonation_engine", "") or "auto"
+            ph = getattr(spec, "protonation_ph", None)
+            extra = (f"Protonated at pH {ph:g} via {eng}: "
+                     f"q {spec.input_charge:+d} -> {spec.charge:+d}") if ph is not None else ""
+            notes_tip = (notes_tip + "\n" + extra).strip() if notes_tip else extra
         if notes_tip:
             self.setToolTip(notes_tip)
 
         lay = QtWidgets.QVBoxLayout(self)
-        lay.setContentsMargins(12, 10, 12, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(11, 10, 11, 11)
+        lay.setSpacing(7)
 
-        # Header: checkbox + molecule name + 3D pill
+        # Header: checkbox + molecule name + 3D Pose pill
         top = QtWidgets.QHBoxLayout()
         top.setSpacing(6)
         self.checkbox = QtWidgets.QCheckBox(spec.name)
@@ -124,7 +191,7 @@ class MoleculeCard(QtWidgets.QFrame):
         self.checkbox.toggled.connect(lambda on: self.toggled.emit(self.spec.name, bool(on)))
         top.addWidget(self.checkbox, 1)
 
-        geom_pill = QtWidgets.QLabel("3D" if spec.has_3d else "Conformer")
+        geom_pill = QtWidgets.QLabel("3D Pose" if spec.has_3d else "Conformer")
         geom_pill.setProperty("badge", "ok" if spec.has_3d else "muted")
         top.addWidget(geom_pill)
         lay.addLayout(top)
@@ -135,19 +202,20 @@ class MoleculeCard(QtWidgets.QFrame):
         svg_lay = QtWidgets.QVBoxLayout(svg_frame)
         svg_lay.setContentsMargins(4, 4, 4, 4)
         self._svg = QtSvgWidgets.QSvgWidget()
-        self._svg.setFixedSize(230, 130)
+        self._svg.setFixedSize(216, 122)
         svg_lay.addWidget(self._svg, 0, QtCore.Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(svg_frame)
 
         # Metadata pills
         meta = QtWidgets.QHBoxLayout()
-        meta.setSpacing(6)
+        meta.setSpacing(5)
         formula = QtWidgets.QLabel(spec.formula)
         formula.setProperty("role", "muted")
         meta.addWidget(formula)
 
-        q_tone = "accent" if spec.charge == 0 else ("warn" if spec.charge != 0 else "muted")
-        q_pill = QtWidgets.QLabel(f"q = {spec.charge:+d}")
+        q_tone = "accent" if spec.charge == 0 else "warn"
+        q_str = f"{spec.charge:+d}" if spec.charge != 0 else "0"
+        q_pill = QtWidgets.QLabel(f"q = {q_str}")
         q_pill.setProperty("badge", q_tone)
         meta.addWidget(q_pill)
 
@@ -161,20 +229,31 @@ class MoleculeCard(QtWidgets.QFrame):
         meta.addStretch(1)
         lay.addLayout(meta)
 
+        if getattr(spec, "protonation_changed", False) and spec.protonation_ph is not None:
+            q0 = spec.input_charge if spec.input_charge is not None else 0
+            q0_s = f"{q0:+d}" if q0 != 0 else "0"
+            q1_s = f"{spec.charge:+d}" if spec.charge != 0 else "0"
+            ph_row = QtWidgets.QHBoxLayout()
+            ph_pill = QtWidgets.QLabel(f"pH {spec.protonation_ph:g}: {q0_s} → {q1_s}")
+            ph_pill.setProperty("badge", "violet")
+            ph_row.addWidget(ph_pill)
+            ph_row.addStretch(1)
+            lay.addLayout(ph_row)
+
         if spec.smiles:
             smi_lbl = QtWidgets.QLabel(spec.smiles)
             smi_lbl.setProperty("role", "mono")
             smi_lbl.setToolTip(spec.smiles)
-            smi_lbl.setMaximumWidth(280)
+            smi_lbl.setMaximumWidth(260)
             fm = smi_lbl.fontMetrics()
-            smi_lbl.setText(fm.elidedText(spec.smiles, QtCore.Qt.TextElideMode.ElideRight, 235))
+            smi_lbl.setText(fm.elidedText(spec.smiles, QtCore.Qt.TextElideMode.ElideRight, 220))
             lay.addWidget(smi_lbl)
 
         self.set_theme(theme_name)
 
     def set_theme(self, theme_name: str) -> None:
         self._theme_name = theme_name
-        svg_bytes = render_mol_svg(self.spec.mol, width=230, height=130,
+        svg_bytes = render_mol_svg(self.spec.mol, width=216, height=122,
                                    dark=(theme_name == "dark"))
         if svg_bytes:
             self._svg.load(QtCore.QByteArray(svg_bytes))
@@ -198,10 +277,10 @@ class DropZoneFrame(QtWidgets.QFrame):
         super().__init__(parent)
         self.setObjectName("DropZone")
         self.setAcceptDrops(True)
-        self.setMinimumHeight(78)
+        self.setMinimumHeight(66)
 
         lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(18, 12, 18, 12)
+        lay.setContentsMargins(16, 10, 16, 10)
         lay.setSpacing(14)
 
         txt = QtWidgets.QVBoxLayout()
