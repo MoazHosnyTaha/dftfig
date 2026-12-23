@@ -104,6 +104,14 @@ def test_local_electrophilicity_and_summary_columns_in_descriptors(tmp_path):
     assert desc.loc[0, "most_nucleophilic_atom"] == "O4"
     assert desc.loc[0, "max_omega_minus_eV"] == pytest.approx(omega * 0.40, rel=1e-5)
 
+    # Re-running collect() (as `dft figures` does) must preserve the covalent summary columns
+    D.collect(cfg)
+    desc_after = pd.read_csv(work / "descriptors.csv")
+    assert desc_after.loc[0, "most_electrophilic_atom"] == "C1"
+    assert desc_after.loc[0, "max_omega_plus_eV"] == pytest.approx(omega * 0.45, rel=1e-5)
+    assert desc_after.loc[0, "most_nucleophilic_atom"] == "O4"
+    assert desc_after.loc[0, "max_omega_minus_eV"] == pytest.approx(omega * 0.40, rel=1e-5)
+
     # atom_descriptors.csv populated even with property.sterics=False!
     adf = D.atom_table(cfg, tables)
     assert len(adf) == n

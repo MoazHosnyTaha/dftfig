@@ -667,7 +667,12 @@ def provenance_text(data: dict) -> str:
 
 # --------------------------------------------------------------------------- the blocks
 def _f(x, n=2):
-    return "" if pd.isna(x) else f"{x:.{n}f}"
+    if pd.isna(x):
+        return ""
+    v = float(x)
+    if abs(v) < 0.5 * (10 ** (-n)):
+        v = 0.0
+    return f"{v:.{n}f}"
 
 
 def build_blocks(cfg: dict) -> tuple[list, Cites]:

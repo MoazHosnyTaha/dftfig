@@ -319,3 +319,18 @@ def test_the_commit_is_stamped_when_known_and_absent_when_not(tmp_path):
 
     stamp = " ".join(t.get_text() for t in _build(_context(tmp_path)).texts)   # no commit key
     assert "0.0.0   |" in stamp and "(" not in stamp.split("config")[0].split("dftfig")[-1]
+
+
+def test_gas_phase_title_reads_in_the_gas_phase(tmp_path):
+    desc = _descriptors([{"molecule": "ANIL", "medium": "gas"}])
+    ctx = _context(
+        tmp_path,
+        names=("ANIL",),
+        descriptors=desc,
+        solvation__solvents=["gas"],
+        figures__reference_solvent="gas",
+    )
+    fig = _build(ctx)
+    all_text = " ".join(" ".join(t.get_text().split()) for t in fig.texts)
+    assert "in the gas phase ($\\epsilon$ = 1)" in all_text
+    assert "in gas (" not in all_text

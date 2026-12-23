@@ -314,6 +314,23 @@ def collect(cfg: dict) -> pd.DataFrame:
                         on=["molecule", "medium"],
                         how="left",
                     )
+        # Preserve covalent Fukui summary columns if fukui_<mol>_<medium>.csv already exists.
+        fukui_rows: list[dict] = []
+        for _, r in df[["molecule", "medium"]].drop_duplicates().iterrows():
+            mname, med = str(r["molecule"]), str(r["medium"])
+            fk_csv = work / mname / f"fukui_{mname}_{med}.csv"
+            if not fk_csv.is_file():
+                continue
+            try:
+                ft = pd.read_csv(fk_csv)
+            except Exception:
+                continue
+            srow = _fukui_summary_row(mname, med, ft)
+            if srow is not None:
+                fukui_rows.append(srow)
+        if fukui_rows:
+            df = df.merge(pd.DataFrame(fukui_rows), on=["molecule", "medium"], how="left")
+
         out = work / "descriptors.csv"
         df.to_csv(out, index=False, float_format="%.6f")
         ok(f"descriptors for {len(df)} molecule/medium combinations -> {out}")
@@ -353,6 +370,38 @@ def _fold_heavy_values(mol, values: list[float]) -> list[float] | None:
                         acc[nb.GetIdx()] += v
     nan = float("nan")
     return [acc[i] if i in acc else nan for i in range(len(values))]
+
+
+def _fukui_summary_row(name: str, medium: str, t: pd.DataFrame) -> dict | None:
+    """Top heavy-atom electrophilic and nucleophilic sites from a condensed Fukui table."""
+    if t is None or t.empty or "element" not in t.columns or "atom_index_1based" not in t.columns:
+        return None
+    heavy_t = t[t["element"].astype(str).str.upper() != "H"]
+    pool = heavy_t if not heavy_t.empty else t
+    if pool.empty:
+        return None
+    has_wp = "omega_plus_eV" in pool.columns and pool["omega_plus_eV"].notna().any()
+    if has_wp:
+        e_row = pool.loc[pool["omega_plus_eV"].idxmax()]
+    elif "f_plus" in pool.columns and pool["f_plus"].notna().any():
+        e_row = pool.loc[pool["f_plus"].idxmax()]
+    else:
+        return None
+    has_wm = "omega_minus_eV" in pool.columns and pool["omega_minus_eV"].notna().any()
+    if has_wm:
+        n_row = pool.loc[pool["omega_minus_eV"].idxmax()]
+    elif "f_minus" in pool.columns and pool["f_minus"].notna().any():
+        n_row = pool.loc[pool["f_minus"].idxmax()]
+    else:
+        return None
+    return {
+        "molecule": name,
+        "medium": medium,
+        "most_electrophilic_atom": f"{e_row['element']}{int(e_row['atom_index_1based'])}",
+        "max_omega_plus_eV": float(e_row["omega_plus_eV"]) if has_wp else float("nan"),
+        "most_nucleophilic_atom": f"{n_row['element']}{int(n_row['atom_index_1based'])}",
+        "max_omega_minus_eV": float(n_row["omega_minus_eV"]) if has_wm else float("nan"),
+    }
 
 
 def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
@@ -430,21 +479,9 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
         tables[name] = t
 
         # Record top heavy-atom electrophilic / nucleophilic site for descriptors.csv.
-        heavy_t = t[t["element"].astype(str).str.upper() != "H"]
-        pool = heavy_t if not heavy_t.empty else t
-        if not pool.empty:
-            has_wp = pool["omega_plus_eV"].notna().any()
-            e_row = pool.loc[pool["omega_plus_eV"].idxmax()] if has_wp else pool.loc[pool["f_plus"].idxmax()]
-            has_wm = pool["omega_minus_eV"].notna().any()
-            n_row = pool.loc[pool["omega_minus_eV"].idxmax()] if has_wm else pool.loc[pool["f_minus"].idxmax()]
-            summary_rows.append({
-                "molecule": name,
-                "medium": ref,
-                "most_electrophilic_atom": f"{e_row['element']}{int(e_row['atom_index_1based'])}",
-                "max_omega_plus_eV": float(e_row["omega_plus_eV"]) if has_wp else float("nan"),
-                "most_nucleophilic_atom": f"{n_row['element']}{int(n_row['atom_index_1based'])}",
-                "max_omega_minus_eV": float(n_row["omega_minus_eV"]) if has_wm else float("nan"),
-            })
+        srow = _fukui_summary_row(name, ref, t)
+        if srow is not None:
+            summary_rows.append(srow)
 
         top_e = t.nlargest(3, "f_minus")["atom_index_1based"].tolist()
         top_n = t.nlargest(3, "f_plus")["atom_index_1based"].tolist()
