@@ -58,17 +58,19 @@ def test_local_electrophilicity_and_summary_columns_in_descriptors(tmp_path):
 
     d = work / "Acrolein" / "water"
     d.mkdir(parents=True, exist_ok=True)
-    # Construct neutral, cation, anion charges so atom 0 (C_beta) has highest f+ = 0.45,
-    # atom 3 (O) has highest f- = 0.40, and atom 1 (C_alpha) has slight negative f+ artifact (-0.02).
+    # Construct neutral, cation, anion charges so atom 3 (carbonyl O) has slightly higher
+    # RAW f+ (0.46) than atom 0 (C_beta, raw f+ = 0.40), while folding the two bonded H's
+    # (+0.08 each) onto atom 0 gives folded f+(0) = 0.56 > 0.46 — proving summary columns
+    # prefer folded heavy-atom values and match covalent_reactivity.png identically!
     q_n = [0.0] * n
     q_ani = [0.0] * n
     q_cat = [0.0] * n
-    q_ani[0] = -0.45     # f+(0) = +0.45 -> top electrophilic warhead carbon
+    q_ani[0] = -0.40     # raw f+(0) = +0.40; folded with H4/H5 (+0.08 each) -> +0.56 (folded winner!)
     q_ani[1] = +0.02     # f+(1) = -0.02 -> small negative artifact
-    q_ani[2] = -0.25     # f+(2) = +0.25
-    q_ani[3] = -0.20     # f+(3) = +0.20
-    q_ani[4] = -0.06     # H on C0 -> folded f+(0) becomes 0.51
-    q_ani[5] = -0.06     # H on C0 -> folded f+(0) becomes 0.57
+    q_ani[2] = -0.10     # f+(2) = +0.10
+    q_ani[3] = -0.46     # raw f+(3) = +0.46 (raw winner, but no bonded H -> folded stays +0.46)
+    q_ani[4] = -0.08     # H on C0 -> folded f+(0) becomes 0.48
+    q_ani[5] = -0.08     # H on C0 -> folded f+(0) becomes 0.56
     q_cat[3] = +0.40     # f-(3) = +0.40 -> top nucleophilic atom (carbonyl O)
     q_cat[0] = +0.10     # f-(0) = +0.10
 
@@ -89,28 +91,40 @@ def test_local_electrophilicity_and_summary_columns_in_descriptors(tmp_path):
     assert "dual_descriptor_folded" in fk.columns
 
     # Raw signed values preserved (including negative artifact on atom 1)
-    assert fk.loc[0, "omega_plus_eV"] == pytest.approx(omega * 0.45, rel=1e-5)
+    assert fk.loc[0, "omega_plus_eV"] == pytest.approx(omega * 0.40, rel=1e-5)
     assert fk.loc[1, "omega_plus_eV"] == pytest.approx(omega * (-0.02), rel=1e-5)
     # Folded heavy-atom column sums bonded H contributions onto C0 and sets H rows to NaN
-    assert fk.loc[0, "omega_plus_folded_eV"] == pytest.approx(omega * 0.57, rel=1e-5)
+    assert fk.loc[0, "omega_plus_folded_eV"] == pytest.approx(omega * 0.56, rel=1e-5)
     h_rows = fk[fk["element"] == "H"]
     assert h_rows["omega_plus_folded_eV"].isna().all()
     assert h_rows["dual_descriptor_folded"].isna().all()
 
-    # descriptors.csv updated with covalent summary columns
+    # Cross-check folded winner directly against covalent_reactivity.folded_covalent_weights
+    w_plus_fig, _, heavy_fig, _, _ = CR.folded_covalent_weights(mol, fk, omega)
+    top_fig_i = int(w_plus_fig.argmax())
+    fig_winner = f"{heavy_fig[top_fig_i].GetSymbol()}{heavy_fig[top_fig_i].GetIdx() + 1}"
+    assert fig_winner == "C1"
+
+    # descriptors.csv prefers folded heavy-atom columns -> matches covalent_reactivity.png!
     desc = pd.read_csv(work / "descriptors.csv")
-    assert desc.loc[0, "most_electrophilic_atom"] == "C1"
-    assert desc.loc[0, "max_omega_plus_eV"] == pytest.approx(omega * 0.45, rel=1e-5)
+    assert desc.loc[0, "most_electrophilic_atom"] == fig_winner
+    assert desc.loc[0, "max_omega_plus_eV"] == pytest.approx(float(w_plus_fig[top_fig_i]), rel=1e-5)
     assert desc.loc[0, "most_nucleophilic_atom"] == "O4"
     assert desc.loc[0, "max_omega_minus_eV"] == pytest.approx(omega * 0.40, rel=1e-5)
 
-    # Re-running collect() (as `dft figures` does) must preserve the covalent summary columns
+    # Re-running collect() (as `dft figures` does) must preserve the exact folded summary columns
     D.collect(cfg)
     desc_after = pd.read_csv(work / "descriptors.csv")
     assert desc_after.loc[0, "most_electrophilic_atom"] == "C1"
-    assert desc_after.loc[0, "max_omega_plus_eV"] == pytest.approx(omega * 0.45, rel=1e-5)
+    assert desc_after.loc[0, "max_omega_plus_eV"] == pytest.approx(omega * 0.56, rel=1e-5)
     assert desc_after.loc[0, "most_nucleophilic_atom"] == "O4"
     assert desc_after.loc[0, "max_omega_minus_eV"] == pytest.approx(omega * 0.40, rel=1e-5)
+
+    # Fallback when folded columns are absent: _fukui_summary_row uses raw omega_plus_eV
+    raw_only = fk.drop(columns=["omega_plus_folded_eV", "omega_minus_folded_eV"])
+    srow_raw = D._fukui_summary_row("Acrolein", "water", raw_only)
+    assert srow_raw["most_electrophilic_atom"] == "O4"
+    assert srow_raw["max_omega_plus_eV"] == pytest.approx(omega * 0.46, rel=1e-5)
 
     # atom_descriptors.csv populated even with property.sterics=False!
     adf = D.atom_table(cfg, tables)
@@ -176,12 +190,25 @@ def test_covalent_reactivity_figure_panels_edge_cases_and_cleanup(tmp_path):
     pd.DataFrame(ch4_rows).to_csv(work / "Methane" / "fukui_Methane_water.csv", index=False)
 
     ctx = figureapi.build_context(cfg, specs, desc_df, pd.DataFrame())
+    captured_texts: list[str] = []
+    orig_save = ctx.save
+
+    def _capture_save(fig, name, **kw):
+        captured_texts.extend(t.get_text() for t in fig.texts)
+        return orig_save(fig, name, **kw)
+
+    ctx.save = _capture_save  # type: ignore[method-assign]
     plt.close("all")
     out = CR.build(ctx)
     assert len(out) == 1
     assert out[0].name == "covalent_reactivity.png"
     assert out[0].stat().st_size > 10_000
     assert plt.get_fignums() == []  # guaranteed cleanup in finally
+    expected_stamp = (
+        f"dftfig {ctx.provenance['dftfig_version']}"
+        + (f" ({ctx.provenance['dftfig_commit']})" if ctx.provenance.get("dftfig_commit") else "")
+    )
+    assert any(expected_stamp in txt and ctx.provenance["config_sha"] in txt for txt in captured_texts)
 
     # When NO molecule has Fukui data, build() returns [] cleanly without crashing.
     (work / "Acrolein" / "fukui_Acrolein_water.csv").unlink()

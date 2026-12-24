@@ -341,12 +341,17 @@ def build(ctx: FigureContext) -> list:
             notes.append("Negative condensed ω+ display values clamped to 0 (signed values preserved in CSV).")
         if any_open_shell:
             notes.append("Open-shell species use UKS vertical spin-state condensed Fukui indices.")
-        footer = (
-            " ".join(notes) + "\n"
-            f"{ctx.level_of_theory()}   |   dftfig {ctx.provenance['dftfig_version']}"
+        commit = ctx.provenance.get("dftfig_commit")
+        ver_stamp = (
+            f"dftfig {ctx.provenance['dftfig_version']}"
+            + (f" ({commit})" if commit else "")
+        )
+        note_line = textwrap.fill(" ".join(notes), int(width * 17))
+        prov_line = (
+            f"{ctx.level_of_theory()}   |   {ver_stamp}"
             f"   |   config {ctx.provenance['config_sha']}"
         )
-        fig.text(0.02, 0.012, textwrap.fill(footer, int(width * 17)), fontsize=6.3,
+        fig.text(0.02, 0.012, f"{note_line}\n{prov_line}", fontsize=6.3,
                  color="#666666", ha="left", va="bottom")
 
         return ctx.save(fig, NAME)
