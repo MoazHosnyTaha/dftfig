@@ -373,34 +373,51 @@ def _fold_heavy_values(mol, values: list[float]) -> list[float] | None:
 
 
 def _fukui_summary_row(name: str, medium: str, t: pd.DataFrame) -> dict | None:
-    """Top heavy-atom electrophilic and nucleophilic sites from a condensed Fukui table."""
+    """Top heavy-atom electrophilic and nucleophilic sites from a condensed Fukui table.
+
+    Prefers the hydrogen-folded heavy-atom columns (``omega_plus_folded_eV``,
+    ``omega_minus_folded_eV``) when present and non-empty so ``descriptors.csv`` matches
+    ``covalent_reactivity.png`` identically, falling back to raw ``omega_plus_eV`` /
+    ``omega_minus_eV`` (or ``f_plus`` / ``f_minus``) otherwise.
+    """
     if t is None or t.empty or "element" not in t.columns or "atom_index_1based" not in t.columns:
         return None
     heavy_t = t[t["element"].astype(str).str.upper() != "H"]
     pool = heavy_t if not heavy_t.empty else t
     if pool.empty:
         return None
-    has_wp = "omega_plus_eV" in pool.columns and pool["omega_plus_eV"].notna().any()
-    if has_wp:
-        e_row = pool.loc[pool["omega_plus_eV"].idxmax()]
+
+    wp_col = (
+        "omega_plus_folded_eV"
+        if "omega_plus_folded_eV" in pool.columns and pool["omega_plus_folded_eV"].notna().any()
+        else ("omega_plus_eV" if "omega_plus_eV" in pool.columns and pool["omega_plus_eV"].notna().any() else None)
+    )
+    if wp_col is not None:
+        e_row = pool.loc[pool[wp_col].idxmax()]
     elif "f_plus" in pool.columns and pool["f_plus"].notna().any():
         e_row = pool.loc[pool["f_plus"].idxmax()]
     else:
         return None
-    has_wm = "omega_minus_eV" in pool.columns and pool["omega_minus_eV"].notna().any()
-    if has_wm:
-        n_row = pool.loc[pool["omega_minus_eV"].idxmax()]
+
+    wm_col = (
+        "omega_minus_folded_eV"
+        if "omega_minus_folded_eV" in pool.columns and pool["omega_minus_folded_eV"].notna().any()
+        else ("omega_minus_eV" if "omega_minus_eV" in pool.columns and pool["omega_minus_eV"].notna().any() else None)
+    )
+    if wm_col is not None:
+        n_row = pool.loc[pool[wm_col].idxmax()]
     elif "f_minus" in pool.columns and pool["f_minus"].notna().any():
         n_row = pool.loc[pool["f_minus"].idxmax()]
     else:
         return None
+
     return {
         "molecule": name,
         "medium": medium,
         "most_electrophilic_atom": f"{e_row['element']}{int(e_row['atom_index_1based'])}",
-        "max_omega_plus_eV": float(e_row["omega_plus_eV"]) if has_wp else float("nan"),
+        "max_omega_plus_eV": float(e_row[wp_col]) if wp_col is not None else float("nan"),
         "most_nucleophilic_atom": f"{n_row['element']}{int(n_row['atom_index_1based'])}",
-        "max_omega_minus_eV": float(n_row["omega_minus_eV"]) if has_wm else float("nan"),
+        "max_omega_minus_eV": float(n_row[wm_col]) if wm_col is not None else float("nan"),
     }
 
 
