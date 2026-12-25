@@ -94,6 +94,8 @@ def read_xyz(path: Path) -> tuple[list[str], list[tuple[float, float, float]]]:
         f = ln.split()
         syms.append(f[0])
         xyz.append((float(f[1]), float(f[2]), float(f[3])))
+    if len(syms) != n:
+        raise ValueError(f"{Path(path).name}: declared {n} atoms but found {len(syms)}")
     return syms, xyz
 
 
@@ -150,6 +152,8 @@ def build_all(cfg: dict, specs: dict) -> dict:
             warn(f"{name}: conformer has {mol.GetNumAtoms()} atoms vs {spec.mol.GetNumAtoms()} "
                  "in the source - using the conformer, atom indices follow it")
         spec.mol = mol
+        # An ETKDG-generated conformer is not a user-supplied 3D pose (B7).
+        spec.has_3d = False
         write_xyz(mol, outdir / f"{name}_start.xyz",
                   comment=f"{name} charge {spec.charge:+d} mult {spec.multiplicity} "
                           f"ETKDGv3/{cfg['conformers']['forcefield']}")

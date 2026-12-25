@@ -301,17 +301,23 @@ def analyze_cubes(
         var_pos = float(np.sum(areas[pos] * (vals_kcal[pos] - mean_pos) ** 2) / area_pos)
     else:
         mean_pos = nan
-        var_pos = 0.0
+        var_pos = nan
 
     if area_neg > 0.0:
         mean_neg = float(np.sum(areas[neg] * vals_kcal[neg]) / area_neg)
         var_neg = float(np.sum(areas[neg] * (vals_kcal[neg] - mean_neg) ** 2) / area_neg)
     else:
         mean_neg = nan
-        var_neg = 0.0
+        var_neg = nan
 
-    var_tot = var_pos + var_neg
-    nu = float((var_pos * var_neg) / (var_tot * var_tot)) if var_tot > 1e-12 else 0.0
+    vp_eff = 0.0 if np.isnan(var_pos) else var_pos
+    vn_eff = 0.0 if np.isnan(var_neg) else var_neg
+    var_tot = vp_eff + vn_eff
+    nu = (
+        float((var_pos * var_neg) / (var_tot * var_tot))
+        if (not np.isnan(var_pos) and not np.isnan(var_neg) and var_tot > 1e-12)
+        else 0.0
+    )
 
     global_desc: dict[str, float] = {
         "esp_vs_max_kcal": float(vals_kcal.max()),

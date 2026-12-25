@@ -99,6 +99,14 @@ def _export_icon_assets(icon_dest: Path, png_dest: Path | None) -> str:
     return str(icon_dest)
 
 
+def safe_default_project_dir(candidate: Path | None = None) -> Path:
+    """Resolve a writable default project directory, refusing filesystem root (e.g. GNOME `/`)."""
+    p = (candidate if candidate is not None else Path.cwd()).expanduser().resolve()
+    if p == Path(p.anchor):
+        return Path.home() / "dftfig_projects"
+    return p
+
+
 def _remember_discovered_tools() -> None:
     """Save currently reachable ORCA/PyMOL paths to ~/.config/dftfig/paths.yaml."""
     from .. import discover
@@ -172,6 +180,7 @@ def install_desktop_entry(app_dir: Path | None = None,
         "GenericName=DFT & Publication Figure Studio\n"
         "Comment=Automated ORCA DFT calculations and publication-ready molecular figures\n"
         f"Exec={exec_cmd}\n"
+        f"Path={Path.home()}\n"
         f"Icon={icon_entry}\n"
         "Terminal=false\n"
         "Categories=Science;Chemistry;Education;\n"
@@ -278,6 +287,10 @@ def launch(config_path: str | Path | None = None,
         proj_p = cfg_p.parent
     elif proj_p and not cfg_p and (proj_p / "config.yaml").exists():
         cfg_p = proj_p / "config.yaml"
+    elif not cfg_p and not proj_p:
+        proj_p = safe_default_project_dir()
+        if (proj_p / "config.yaml").exists():
+            cfg_p = proj_p / "config.yaml"
 
     win = DftfigMainWindow(config_path=cfg_p, project_dir=proj_p, theme_name=theme)
     if not app_icon.isNull():
@@ -299,4 +312,4 @@ def main(argv: list[str] | None = None) -> int:
     return launch(config_path=ns.config, project_dir=ns.project, theme=chosen_theme)
 
 
-__all__ = ["can_launch_gui", "install_desktop_entry", "launch", "main"]
+__all__ = ["can_launch_gui", "install_desktop_entry", "launch", "main", "safe_default_project_dir"]

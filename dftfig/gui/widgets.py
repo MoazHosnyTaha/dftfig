@@ -329,7 +329,14 @@ class FigureLightboxDialog(QtWidgets.QDialog):
         self._pix = QtGui.QPixmap()
 
         self.setWindowTitle("Figure Viewer")
-        self.resize(1060, 760)
+        w, h = 1060, 760
+        screen = self.screen() or QtGui.QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            if avail.width() > 0 and avail.height() > 0:
+                w = min(w, int(avail.width() * 0.90))
+                h = min(h, int(avail.height() * 0.90))
+        self.resize(max(480, w), max(360, h))
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)

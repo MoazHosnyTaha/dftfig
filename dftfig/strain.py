@@ -177,9 +177,16 @@ def _ensemble_min_energy(
     if sub.empty:
         return None
     if "n_imaginary" in sub.columns:
-        minima = sub[sub["n_imaginary"].fillna(0) == 0]
-        if not minima.empty:
-            sub = minima
+        # L6: require explicit non-null n_imaginary == 0 for confirmed minima (never fillna(0)).
+        confirmed = sub[sub["n_imaginary"].notna() & (sub["n_imaginary"] == 0)]
+        if not confirmed.empty:
+            sub = confirmed
+        elif not sub["n_imaginary"].notna().any():
+            warn(f"{name}/{solvent}: ensemble conformers lack frequency data (n_imaginary is NaN); "
+                 "using unconfirmed conformer energies for ensemble strain comparison")
+        else:
+            warn(f"{name}/{solvent}: no confirmed frequency minimum (n_imaginary == 0) in ensemble; "
+                 "falling back to lowest-energy conformer")
     cnames = [str(c) for c in sub["conformer"].dropna().tolist()]
     if not cnames:
         return None
@@ -239,7 +246,7 @@ def merge_into_descriptors(work: Path, strain_df: pd.DataFrame) -> None:
     merged.to_csv(desc_path, index=False, float_format="%.6f")
 
 
-def stage(cfg: dict, specs: dict) -> pd.DataFrame:
+def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None) -> pd.DataFrame:
     """Run bioactive / docked pose conformational strain analysis for all 3D inputs."""
     if not cfg.get("strain", {}).get("enabled", False):
         warn("strain.enabled is false - skipping bioactive pose conformational strain")
@@ -266,7 +273,12 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame:
     hopt_jobs: list[tuple[Path, str]] = []
     sp_jobs_direct: list[tuple[Path, str]] = []
 
+    use_sdf_geom = bool(cfg.get("molecules", {}).get("use_sdf_geometry", True))
     for name, spec in specs.items():
+        if not use_sdf_geom and spec.source != "xyz":
+            warn(f"{name}: molecules.use_sdf_geometry is false - skipping pose conformational "
+                 "strain (set molecules.use_sdf_geometry: true to evaluate bioactive pose strain)")
+            continue
         xyz_text, pose_mol = _supplied_pose_xyz(spec)
         if xyz_text is None:
             warn(f"{name}: no supplied 3D pose (SMILES-only or connectivity changed) - "
@@ -388,6 +400,9 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame:
         geom_src = ref_out if (ref_out.exists() and parsers.terminated_normally(ref_out)) else opt_out
         syms_opt, xyz_opt = parsers.geometry(geom_src) if geom_src.exists() else ([], [])
         rmsd = heavy_atom_rmsd(pose_mol, syms_opt, xyz_opt)
+        if pd.isna(rmsd) and pose_mol is None and _spec.source == "xyz":
+            warn(f"{name}/{solvent}: heavy-atom RMSD unavailable (supplied .xyz atom count or "
+                 "element order does not match the companion SMILES)")
 
         strain_kcal = nan
         strain_class = ""
@@ -399,9 +414,11 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame:
                      "the supplied pose sits lower in energy than the unconstrained opt minimum; "
                      "enable ensemble.enabled: true to search lower-energy solution conformers")
 
+        # L7: compute pose_strain_vs_ensemble_kcal whenever both e_pose and e_ens are valid,
+        # independent of whether the monomer reference succeeded.
         e_ens = _ensemble_min_energy(work, name, solvent, use_opt_energy=not prop_enabled)
         strain_ens = ((e_pose - e_ens) * HARTREE_TO_KCAL
-                      if (status == "ok" and e_pose is not None and e_ens is not None)
+                      if (e_pose is not None and e_ens is not None)
                       else nan)
 
         row = {
@@ -426,6 +443,8 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame:
                f"heavy-atom RMSD {rmsd_s}{extra}")
         else:
             bad(f"{name}/{solvent}: pose strain unavailable ({status})")
+            if failures is not None:
+                failures.append(f"{name}/{solvent}: pose strain failed ({status})")
 
     df = pd.DataFrame(rows)
     out = work / "pose_strain.csv"

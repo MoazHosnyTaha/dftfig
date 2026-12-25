@@ -270,6 +270,21 @@ def _plots_block(cfg: dict, spec) -> str:
     return "\n".join(lines)
 
 
+def _geom_sha256(xyz_path: Path) -> str | None:
+    """Short SHA-256 of normalized XYZ lines so geometry/pH/conformer changes invalidate resume."""
+    import hashlib
+    if not xyz_path.exists():
+        return None
+    try:
+        lines = [line.strip() for line in xyz_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                 if line.strip()]
+    except OSError:
+        return None
+    if not lines:
+        return None
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:16]
+
+
 def write_input(cfg: dict, spec, solvent: str, stage: str,
                 geom_xyz: str | None = None, extra_keywords=(),
                 basename: str | None = None, spin_alt: bool = False,
@@ -319,6 +334,9 @@ def write_input(cfg: dict, spec, solvent: str, stage: str,
         src = Path(cfg["execution"]["work_dir"]) / name / f"{name}_start.xyz"
         if src.exists():
             (work / geom_xyz).write_text(src.read_text())
+    gsha = _geom_sha256(work / geom_xyz)
+    if gsha:
+        body.append(f"# dftfig_geom_sha256: {gsha}")
     body.append(f"* xyzfile {charge} {mult} {geom_xyz}")
     body.append("")
     body += _post_blocks(cfg, stage)

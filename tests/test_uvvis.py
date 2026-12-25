@@ -72,9 +72,9 @@ def test_the_tddft_job_runs_at_the_property_level_with_the_requested_roots(make_
     assert inp.name == "m_water_uv.inp"
 
 
-def test_the_uvvis_settings_do_not_change_the_main_config_hash(make_cfg):
+def test_the_uvvis_settings_hash_when_non_default(make_cfg):
     from dftfig import provenance
-    assert provenance.config_sha(make_cfg()) == provenance.config_sha(
+    assert provenance.config_sha(make_cfg()) != provenance.config_sha(
         make_cfg(**{"uvvis.enabled": True, "uvvis.nroots": 40}))
 
 

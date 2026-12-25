@@ -54,8 +54,7 @@ def gather_machine_info(check_orca_version: bool = True) -> dict:
     from .. import discover, pka_pkasso, sterics
 
     importlib.invalidate_caches()
-    pka_pkasso._STARTS.clear()
-    pka_pkasso._PROBED.clear()
+    pka_pkasso.clear_caches()
 
     rep = discover.report()
     orca_ver = discover.orca_version(rep["orca"]) if (check_orca_version and rep["orca"]) else ""
@@ -247,6 +246,20 @@ class _QueuedProcessRunner(QtCore.QObject):
         if self._proc and self._proc.state() != QtCore.QProcess.ProcessState.NotRunning:
             self.logLine.emit("--- Force-killing unresponsive subprocess ---")
             self._proc.kill()
+
+    def wait_stopped(self, timeout_ms: int = 5000) -> bool:
+        """Stop any running QProcess and block briefly until it exits so no ORCA child is orphaned."""
+        if not self.is_running():
+            return True
+        if not self._stopping:
+            self.stop()
+        proc = self._proc
+        if proc is None:
+            return True
+        if not proc.waitForFinished(max(100, int(timeout_ms))):
+            proc.kill()
+            proc.waitForFinished(1000)
+        return not self.is_running()
 
     def _start_queue(self, items: list[tuple[str, list[str], str | None]]) -> None:
         if self.is_running() or not items:

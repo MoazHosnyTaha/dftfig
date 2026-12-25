@@ -109,6 +109,10 @@ class MoleculesPage(QtWidgets.QWidget):
         self._ph_timer.setSingleShot(True)
         self._ph_timer.setInterval(350)
         self._ph_timer.timeout.connect(self._commit_ph_change)
+        self._ext_ph_timer = QtCore.QTimer(self)
+        self._ext_ph_timer.setSingleShot(True)
+        self._ext_ph_timer.setInterval(350)
+        self._ext_ph_timer.timeout.connect(self.reload_molecules)
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(6, 4, 12, 12)
@@ -275,17 +279,32 @@ class MoleculesPage(QtWidgets.QWidget):
         self._proj_lbl.setText(f"Project folder: {project_dir}")
         self._sync_ph_controls()
         sig = self._mol_signature(self._cfg, project_dir)
-        if force_reload or sig != self._last_mol_sig:
+        prev = self._last_mol_sig
+        if force_reload or sig != prev:
             self._last_mol_sig = sig
-            self.reload_molecules()
+            # M13: If only protonation_ph / pka_source / pka_model changed (e.g. from the
+            # Parameters page spinbox), debounce reloads so pKasso is not spawned per tick.
+            if (not force_reload and prev is not None
+                    and len(sig) == len(prev)
+                    and sig[:-3] == prev[:-3] and sig[-3:] != prev[-3:]):
+                self._ext_ph_timer.start(350)
+            else:
+                self._ext_ph_timer.stop()
+                self.reload_molecules()
 
     def set_theme(self, theme_name: str) -> None:
         self._theme = theme_name
         for card in self._cards.values():
             card.set_theme(theme_name)
 
+    def has_running_tasks(self) -> bool:
+        return self._workers.has_running()
+
     def wait_for_tasks(self, timeout_ms: int = 10_000) -> None:
         """Wait for any asynchronous pH protonation preview worker to finish."""
+        if self._ext_ph_timer.isActive():
+            self._ext_ph_timer.stop()
+            self.reload_molecules()
         self._workers.wait_all(timeout_ms)
 
     def _sync_ph_controls(self) -> None:
@@ -765,6 +784,11 @@ class WorkflowPage(QtWidgets.QWidget):
         self._sync_active_preset()
         self.configChanged.emit(copy.deepcopy(out))
 
+    def clear_undo(self) -> None:
+        """Invalidate the single-slot Undo Preset snapshot after manual edits (M14)."""
+        self._prev_cfg = None
+        self._undo_banner.setVisible(False)
+
     def _undo_preset(self) -> None:
         if self._prev_cfg is None:
             return
@@ -923,6 +947,7 @@ class RunPage(QtWidgets.QWidget):
         self._running_demo_dest: Path | None = None
         self._raw_log_lines: list[str] = []
         self._updating_resume: bool = False
+        self._save_handler = None
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(6, 4, 12, 12)
@@ -1185,7 +1210,13 @@ class RunPage(QtWidgets.QWidget):
             self._safeguards_row.addWidget(lbl)
         self._safeguards_row.addStretch(1)
 
+    def set_save_handler(self, handler) -> None:
+        """Wire RunPage pre-run saving through MainWindow.save_config (B4, M14)."""
+        self._save_handler = handler
+
     def _ensure_saved(self) -> bool:
+        if self._save_handler is not None:
+            return bool(self._save_handler())
         self._cfg_path.parent.mkdir(parents=True, exist_ok=True)
         C.save(self._cfg, self._cfg_path)
         return True
@@ -1198,7 +1229,8 @@ class RunPage(QtWidgets.QWidget):
         self._start_stages(stages)
 
     def _start_stages(self, stages: list[str]) -> None:
-        self._ensure_saved()
+        if not self._ensure_saved():
+            return
         self._running_demo_dest = None
         self._total_queued = len(stages)
         self._completed_count = 0
@@ -1295,6 +1327,7 @@ class ResultsPage(QtWidgets.QWidget):
         self._theme: str = "light" if theme_name == "light" else "dark"
         self._fig_paths: list[Path] = []
         self._workers = WorkerTracker(self)
+        self._qvf_running: bool = False
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(6, 4, 12, 12)
@@ -1605,13 +1638,16 @@ class ResultsPage(QtWidgets.QWidget):
                 return
             man = res["manifest"]
             n_bad = len(res["missing"]) + len(res["changed"])
+            n_failed = len(res.get("failed_outputs") or [])
             summary = (
                 f"Verified {res['ok']} file(s) against manifest.json "
                 f"(ORCA {man.get('orca_version') or 'unknown'}, config_sha {man.get('config_sha')}).\n"
                 f"Missing: {len(res['missing'])} | Changed: {len(res['changed'])} | "
+                f"Failed outputs: {n_failed} | "
                 f"Unlisted: {len(res['unlisted'])} | Config edited since run: {res.get('config_changed', False)}"
             )
-            prefix = "PASS — " if (n_bad == 0 and not res["unlisted"] and not res.get("config_changed")) else "NOTICE — "
+            passed = (n_bad == 0 and n_failed == 0 and not res["unlisted"] and not res.get("config_changed"))
+            prefix = "PASS — " if passed else "NOTICE — "
             self._verify_box.setText(prefix + summary)
 
         self._workers.launch(lambda: provenance.verify(eff), _done, key="results_verify")
@@ -1688,7 +1724,12 @@ class ResultsPage(QtWidgets.QWidget):
             key="charge_export",
         )
 
+    def has_running_tasks(self) -> bool:
+        return self._workers.has_running()
+
     def _run_qvf_export(self, outdir: Path | str | None = None) -> int:
+        if self._qvf_running:
+            return 0
         work = self._work_dir()
         dest = Path(outdir) if outdir else (work / "qvf")
         try:
@@ -1704,11 +1745,15 @@ class ResultsPage(QtWidgets.QWidget):
             return 1
 
         eff = self._effective_cfg()
+        self._qvf_running = True
         self._btn_qvf.setEnabled(False)
+        self._btn_3d_viewer.setEnabled(False)
         self._verify_box.setText(f"Exporting QVF archives into {dest}...")
 
         def _done(ok_flag: bool, rc: object, err: str) -> None:
+            self._qvf_running = False
             self._btn_qvf.setEnabled(True)
+            self._btn_3d_viewer.setEnabled(True)
             if not ok_flag:
                 self._verify_box.setText(f"QVF export failed: {err}")
                 return
@@ -1733,6 +1778,8 @@ class ResultsPage(QtWidgets.QWidget):
         return 0
 
     def _open_3d_viewer(self) -> None:
+        if self._qvf_running:
+            return
         qvf_dir = self._work_dir() / "qvf"
         existing = sorted(qvf_dir.glob("*.qvf")) if qvf_dir.is_dir() else []
         if existing:
@@ -2015,11 +2062,15 @@ class DoctorPage(QtWidgets.QWidget):
             key="install_desktop",
         )
 
+    def has_running_tasks(self) -> bool:
+        return self._workers.has_running()
+
     def is_installing(self) -> bool:
         return self._installer.is_running()
 
     def stop_install(self) -> None:
         self._installer.stop()
+        self._installer.wait_stopped(2000)
 
     def _missing_items(self, info: dict) -> tuple[list[tuple[str, str]], list[tuple[str, list[str]]], int]:
         """Return ``(missing_pip_pairs, install_tasks, n_missing_items)``."""

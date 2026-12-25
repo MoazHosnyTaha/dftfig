@@ -155,11 +155,14 @@ def test_sub_run_has_the_same_chemistry_and_nothing_extra(make_cfg, tmp_path):
     assert cfg["fukui"]["enabled"] is not None and cfg["ensemble"]["enabled"] is True   # parent untouched
 
 
-def test_the_ensemble_settings_do_not_change_the_main_config_hash(make_cfg):
+def test_the_ensemble_settings_hash_when_non_default_and_ignore_goat_nprocs(make_cfg):
     from dftfig import provenance
     a = make_cfg()
     b = make_cfg(**{"ensemble.enabled": True, "ensemble.max_dft": 9})
-    assert provenance.config_sha(a) == provenance.config_sha(b)
+    assert provenance.config_sha(a) != provenance.config_sha(b)
+    # Hardware-only goat_nprocs stays hash-neutral
+    c = make_cfg(**{"ensemble.goat_nprocs": 4})
+    assert provenance.config_sha(a) == provenance.config_sha(c)
 
 
 def test_a_disabled_stage_does_nothing(make_cfg):

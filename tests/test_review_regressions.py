@@ -121,8 +121,8 @@ def test_pka_smarts_fixes_and_permanent_charge():
     # N-acetylmorpholine (amide) and N-phenylmorpholine (arylamine) are not aliphatic morpholine bases
     assert pka.predict(Chem.MolFromSmiles("CC(=O)N1CCOCC1"))["pKa_basic"] == []
     assert pka.predict(Chem.MolFromSmiles("c1ccccc1N2CCOCC2"))["pKa_basic"] != [8.4]
-    # Phosphonic acid reports only first ionization
-    assert pka.predict(Chem.MolFromSmiles("CP(=O)(O)O"))["pKa_acidic"] == [2.0]
+    # M7 (v1.2.1): Phosphonic acid models sequential polyprotic ionizations (~2.0 and ~6.5)
+    assert pka.predict(Chem.MolFromSmiles("CP(=O)(O)O"))["pKa_acidic"] == [6.5, 2.0]
     # Permanent cations beyond degree-4 quaternary ammonium
     assert pka.permanent_charge(Chem.MolFromSmiles("C[n+]1ccccc1")) == 1
     assert pka.permanent_charge(Chem.MolFromSmiles("C[S+](C)C")) == 1

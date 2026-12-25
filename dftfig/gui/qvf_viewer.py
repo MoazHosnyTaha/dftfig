@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import zipfile
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1028,15 +1029,20 @@ class QvfViewerWidget(QtWidgets.QWidget):
     """Full 3D QVF Viewer tab with archive selector, surface/vibration controls, and metadata."""
 
     exportRequested = QtCore.Signal()
+    _MESH_CACHE_MAX: int = 24
 
     def __init__(self, theme_name: str = "dark", parent=None) -> None:
         super().__init__(parent)
         self._theme = "light" if theme_name == "light" else "dark"
         self._data: QvfData | None = None
-        self._mesh_cache: dict[tuple[str, float, float, int], list[SurfaceMesh]] = {}
+        self._mesh_cache: OrderedDict[tuple[str, float, float, int], list[SurfaceMesh]] = OrderedDict()
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._on_anim_tick)
+        self._surf_debounce = QtCore.QTimer(self)
+        self._surf_debounce.setSingleShot(True)
+        self._surf_debounce.setInterval(100)
+        self._surf_debounce.timeout.connect(self._rebuild_surface)
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
@@ -1125,6 +1131,7 @@ class QvfViewerWidget(QtWidgets.QWidget):
         self._iso_slider.setRange(1, 120)
         self._iso_slider.setValue(30)
         self._iso_slider.valueChanged.connect(self._on_surface_sliders)
+        self._iso_slider.sliderReleased.connect(self._on_surface_slider_released)
         iso_row.addWidget(self._iso_lbl)
         iso_row.addWidget(self._iso_slider, 1)
         sl.addLayout(iso_row)
@@ -1135,6 +1142,7 @@ class QvfViewerWidget(QtWidgets.QWidget):
         self._op_slider.setRange(15, 95)
         self._op_slider.setValue(55)
         self._op_slider.valueChanged.connect(self._on_surface_sliders)
+        self._op_slider.sliderReleased.connect(self._on_surface_slider_released)
         op_row.addWidget(self._op_lbl)
         op_row.addWidget(self._op_slider, 1)
         sl.addLayout(op_row)
@@ -1149,6 +1157,7 @@ class QvfViewerWidget(QtWidgets.QWidget):
             "(0% = raw grid facets, 75% = smooth recommended default, 100% = ultra-smooth upsampled mesh)."
         )
         self._smooth_slider.valueChanged.connect(self._on_surface_sliders)
+        self._smooth_slider.sliderReleased.connect(self._on_surface_slider_released)
         sm_row.addWidget(self._smooth_lbl)
         sm_row.addWidget(self._smooth_slider, 1)
         sl.addLayout(sm_row)
@@ -1372,6 +1381,7 @@ class QvfViewerWidget(QtWidgets.QWidget):
         self._iso_lbl.setText(f"Isovalue: {target / 1000.0:.3f}")
 
     def _on_surface_type_changed(self) -> None:
+        self._surf_debounce.stop()
         self._sync_default_isovalue()
         self._rebuild_surface()
 
@@ -1382,12 +1392,18 @@ class QvfViewerWidget(QtWidgets.QWidget):
         self._iso_lbl.setText(f"Isovalue: {iso:.3f}")
         self._op_lbl.setText(f"Opacity: {op}%")
         self._smooth_lbl.setText(f"Smoothness: {sm}%")
+        self._surf_debounce.start()
+
+    def _on_surface_slider_released(self) -> None:
+        if self._surf_debounce.isActive():
+            self._surf_debounce.stop()
         self._rebuild_surface()
 
     def _build_meshes_for(self, spec: str, iso: float, opacity: float, smoothness: int) -> list[SurfaceMesh]:
         assert self._data is not None
         cache_key = (spec, round(iso, 4), round(opacity, 2), int(smoothness))
         if cache_key in self._mesh_cache:
+            self._mesh_cache.move_to_end(cache_key)
             return self._mesh_cache[cache_key]
 
         meshes: list[SurfaceMesh] = []
@@ -1425,6 +1441,9 @@ class QvfViewerWidget(QtWidgets.QWidget):
                     meshes.append(m)
 
         self._mesh_cache[cache_key] = meshes
+        self._mesh_cache.move_to_end(cache_key)
+        while len(self._mesh_cache) > self._MESH_CACHE_MAX:
+            self._mesh_cache.popitem(last=False)
         return meshes
 
     def _rebuild_surface(self) -> None:

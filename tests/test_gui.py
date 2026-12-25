@@ -1052,6 +1052,8 @@ def test_workflow_presets_apply_valid_configs_and_preserve_project_paths():
         C.validate(out)
         assert active_preset_id(out) == preset.id
         for key in PRESERVED_KEYS:
+            if key in preset.overrides:
+                continue
             assert C.get(out, key) == C.get(base, key), f"{preset.id} clobbered {key}"
 
     # Guardrail #4: Preset 4 (charge_prep) wires property.population=RESP alongside export.charges
@@ -1312,3 +1314,313 @@ def test_results_workspace_medchem_tables_and_async_charge_export(tmp_path):
     doc.wait_for_tasks()
     assert doc._manifest_badge.text() in ("VERIFIED", "NOTICE")
     assert provenance.config_sha(cfg) in doc._manifest_detail.text()
+
+
+# ============================================================ v1.2.1 GUI audit regressions
+def test_v121_corrupt_config_preserved_and_deep_merge_handles_none(tmp_path, monkeypatch):
+    """B4: Unloadable config.yaml is never silently overwritten on Save/Run; deep_merge treats None section as {}."""
+    from dftfig import config as C
+
+    merged = C.deep_merge(P.defaults(), {"nmr": None, "theory": {"functional": "PBE0"}})
+    assert isinstance(merged["nmr"], dict) and merged["nmr"]["enabled"] is False
+    assert merged["theory"]["functional"] == "PBE0"
+
+    _qapp()
+    from PySide6 import QtWidgets
+    from dftfig.gui.main_window import DftfigMainWindow
+    proj = tmp_path / "broken_proj"
+    proj.mkdir()
+    bad_cfg = proj / "config.yaml"
+    original_text = "theory:\n  functional: [unterminated\n"
+    bad_cfg.write_text(original_text, encoding="utf-8")
+
+    crit_calls: list[str] = []
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox, "critical",
+        lambda *args, **kwargs: (crit_calls.append(str(args[1])), QtWidgets.QMessageBox.StandardButton.Ok)[1],
+    )
+
+    win = DftfigMainWindow(config_path=bad_cfg, project_dir=proj, theme_name="dark")
+    try:
+        win.wait_for_tasks()
+        assert win._config_load_error is not None
+        assert win._cfg_error_banner.isVisibleTo(win) is True
+        # Both Save and Run._ensure_saved MUST refuse and preserve the original file intact!
+        assert win.save_config() is False
+        assert win.run_page._ensure_saved() is False
+        assert bad_cfg.read_text(encoding="utf-8") == original_text
+        assert len(crit_calls) >= 2
+    finally:
+        win._dirty = False
+        win.close()
+
+
+def test_v121_presets_preserve_charge_spin_and_ph_keys():
+    """B5: PRESERVED_KEYS retains charge_mode, charge, multiplicity_mode, multiplicity, and protonation_ph."""
+    from dftfig.gui.presets import PRESERVED_KEYS, apply_workflow_preset
+
+    for key in (
+        "molecules.charge_mode",
+        "molecules.charge",
+        "molecules.multiplicity_mode",
+        "molecules.multiplicity",
+        "molecules.protonation_ph",
+    ):
+        assert key in PRESERVED_KEYS
+
+    cfg = P.defaults()
+    cfg["molecules"]["charge_mode"] = "fixed"
+    cfg["molecules"]["charge"] = -1
+    cfg["molecules"]["multiplicity_mode"] = "fixed"
+    cfg["molecules"]["multiplicity"] = 3
+    cfg["molecules"]["protonation_ph"] = 6.8
+
+    # Presets that do not explicitly override protonation_ph preserve all five keys
+    out = apply_workflow_preset(cfg, "pose_strain")
+    assert out["molecules"]["charge_mode"] == "fixed"
+    assert out["molecules"]["charge"] == -1
+    assert out["molecules"]["multiplicity_mode"] == "fixed"
+    assert out["molecules"]["multiplicity"] == 3
+    assert out["molecules"]["protonation_ph"] == 6.8
+
+    # Preset that intentionally overrides protonation_ph still sets 7.4 while preserving charge/spin
+    out_ph = apply_workflow_preset(cfg, "physiological_ph")
+    assert out_ph["molecules"]["protonation_ph"] == 7.4
+    assert out_ph["molecules"]["charge_mode"] == "fixed"
+    assert out_ph["molecules"]["charge"] == -1
+    assert out_ph["molecules"]["multiplicity_mode"] == "fixed"
+    assert out_ph["molecules"]["multiplicity"] == 3
+
+
+def test_v121_close_event_refuses_when_worker_running_and_waits_runner(tmp_path, monkeypatch):
+    """B1 + B12 + Guard 2: closeEvent calls wait_stopped() on PipelineRunner and ignores close if QThread is alive."""
+    _qapp()
+    from PySide6 import QtGui, QtWidgets
+    from dftfig.gui.main_window import DftfigMainWindow
+
+    proj = tmp_path / "close_proj"
+    proj.mkdir()
+    win = DftfigMainWindow(project_dir=proj, theme_name="dark")
+    try:
+        win.wait_for_tasks()
+        win._dirty = False
+
+        # Simulate active PipelineRunner -> Yes -> stop() + wait_stopped() called
+        stopped_calls: list[str] = []
+        monkeypatch.setattr(win._runner, "is_running", lambda: True)
+        monkeypatch.setattr(win._runner, "stop", lambda: stopped_calls.append("stop"))
+        monkeypatch.setattr(win._runner, "wait_stopped", lambda timeout_ms=5000: (stopped_calls.append("wait"), True)[1])
+        monkeypatch.setattr(
+            QtWidgets.QMessageBox, "question",
+            lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Yes,
+        )
+
+        # Also simulate a background QThread still alive after grace timeout -> warning + event.ignore()
+        warn_calls: list[str] = []
+        monkeypatch.setattr(win, "has_running_tasks", lambda: True)
+        monkeypatch.setattr(
+            QtWidgets.QMessageBox, "warning",
+            lambda *args, **kwargs: (warn_calls.append(str(args[1])), QtWidgets.QMessageBox.StandardButton.Ok)[1],
+        )
+
+        ev = QtGui.QCloseEvent()
+        win.closeEvent(ev)
+        assert stopped_calls == ["stop", "wait"]
+        assert len(warn_calls) == 1
+        assert ev.isAccepted() is False
+
+        # Once worker finishes, closeEvent accepts cleanly
+        monkeypatch.setattr(win, "has_running_tasks", lambda: False)
+        monkeypatch.setattr(win._runner, "is_running", lambda: False)
+        ev2 = QtGui.QCloseEvent()
+        win.closeEvent(ev2)
+        assert ev2.isAccepted() is True
+    finally:
+        win._dirty = False
+
+
+def test_v121_gui_medium_fixes_debounce_undo_qvf_launcher_and_merged_csv(tmp_path, monkeypatch):
+    """M13, M14, M15, M16, M17: pH debounce, dirty/undo sync, QVF lock, non-root launcher, merged NMR CSV export."""
+    _qapp()
+    import copy
+    import csv
+    import os
+    from PySide6 import QtWidgets
+    from dftfig.gui import install_desktop_entry, safe_default_project_dir
+    from dftfig.gui.main_window import DftfigMainWindow
+    from dftfig.gui.results_tables import MedChemTablesWidget
+
+    proj = tmp_path / "m_proj"
+    proj.mkdir()
+
+    # M16: filesystem root `/` redirects to safe writable home path & desktop entry includes Path=
+    if os.name == "posix":
+        safe_dir = safe_default_project_dir(Path("/"))
+        assert safe_dir != Path("/")
+        assert safe_dir.is_relative_to(Path.home())
+    apps_dir = tmp_path / "apps"
+    icons_dir = tmp_path / "icons"
+    assert install_desktop_entry(app_dir=apps_dir, icon_dir=icons_dir) == 0
+    desktop_txt = (apps_dir / "dftfig.desktop").read_text(encoding="utf-8")
+    assert f"Path={Path.home()}" in desktop_txt
+
+    # M17: MedChemTablesWidget.write_active_csv writes ALL merged NMR rows (implicit + microsolv + convergence)
+    work = proj / "runs"
+    work.mkdir()
+    (work / "nmr_environments.csv").write_text(
+        "molecule,medium,element,shift_ppm\nEtOH,dmso,H,3.44\n", encoding="utf-8"
+    )
+    (work / "nmr_environments_microsolv.csv").write_text(
+        "molecule,medium,element,shift_ppm\nEtOH,dmso,H,4.35\n", encoding="utf-8"
+    )
+    (work / "cluster_opt_microsolv.csv").write_text(
+        "molecule,solvent,converged,state\nEtOH,dmso,True,converged\n", encoding="utf-8"
+    )
+    tbl = MedChemTablesWidget(theme_name="dark")
+    tbl.load_directory(work, project_dir=proj)
+    tbl.select_dataset("nmr")
+    exported = tmp_path / "merged_nmr.csv"
+    n_rows = tbl.write_active_csv(exported)
+    assert n_rows == 3
+    with exported.open(encoding="utf-8") as fh:
+        rows = list(csv.reader(fh))
+    assert len(rows) == 4  # header + 3 merged rows across all 3 CSVs
+    assert rows[0][0] == "dataset"
+
+    # M13, M14, M15 inside MainWindow
+    win = DftfigMainWindow(project_dir=proj, theme_name="dark")
+    try:
+        win.wait_for_tasks()
+
+        # M13: pH-only edit from Parameters page debounces via _ext_ph_timer instead of firing immediately
+        reload_calls: list[int] = []
+        monkeypatch.setattr(win.molecules_page, "reload_molecules", lambda: reload_calls.append(1))
+        cfg2 = copy.deepcopy(win._cfg)
+        cfg2["molecules"]["protonation_ph"] = 7.4
+        win.molecules_page.set_context(cfg2, proj, "dark", force_reload=False)
+        assert win.molecules_page._ext_ph_timer.isActive() is True
+        assert reload_calls == []
+        win.molecules_page._ext_ph_timer.stop()
+
+        # M14: Applying preset shows Undo banner; manual edit from another page clears Undo banner;
+        #      RunPage._ensure_saved() clears _dirty pill!
+        win.workflow_page.apply_preset("pose_strain")
+        assert win.workflow_page._undo_banner.isVisibleTo(win.workflow_page) is True
+        assert win._dirty is True
+        # Simulate manual edit arriving from settings page
+        win.settings_page.configChanged.emit(copy.deepcopy(win._cfg))
+        assert win.workflow_page._undo_banner.isVisibleTo(win.workflow_page) is False
+        assert win.run_page._ensure_saved() is True
+        assert win._dirty is False
+        assert win._dirty_pill.isVisibleTo(win) is False
+
+        # M15: _run_qvf_export disables both _btn_qvf and _btn_3d_viewer and guards concurrent launches
+        launched: list[int] = []
+        monkeypatch.setattr(
+            win.results_page._workers, "launch",
+            lambda fn, on_done, key=None: launched.append(1),
+        )
+        from dftfig import qvf_export
+        monkeypatch.setattr(qvf_export, "_writer", lambda: object())
+        win.results_page._run_qvf_export(work / "qvf")
+        assert win.results_page._qvf_running is True
+        assert win.results_page._btn_qvf.isEnabled() is False
+        assert win.results_page._btn_3d_viewer.isEnabled() is False
+        # Second rapid click is ignored while running
+        win.results_page._open_3d_viewer()
+        assert len(launched) == 1
+        win.results_page._qvf_running = False
+    finally:
+        win._dirty = False
+        monkeypatch.setattr(
+            QtWidgets.QMessageBox, "question",
+            lambda *args, **kwargs: QtWidgets.QMessageBox.StandardButton.Discard,
+        )
+        win.close()
+
+
+def test_v121_gui_low_fixes_min_size_lightbox_clamp_and_qvf_debounce_lru(tmp_path, monkeypatch):
+    """L11 & L12: 960x600 min size, Lightbox <=90% screen clamp, QVF slider debounce & 24-entry LRU cache."""
+    _qapp()
+    from PIL import Image
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from dftfig.gui.main_window import DftfigMainWindow
+    from dftfig.gui.qvf_viewer import QvfViewerWidget, SurfaceMesh
+    from dftfig.gui.widgets import FigureLightboxDialog
+
+    # L11: DftfigMainWindow minimum size fits 1280x720 cleanly
+    proj = tmp_path / "l11_proj"
+    proj.mkdir()
+    win = DftfigMainWindow(project_dir=proj, theme_name="dark")
+    try:
+        win.wait_for_tasks()
+        assert win.minimumWidth() <= 960
+        assert win.minimumHeight() <= 600
+    finally:
+        win._dirty = False
+        win.close()
+
+    # L11: FigureLightboxDialog clamps to <=90% of availableGeometry
+    img_p = tmp_path / "fig.png"
+    Image.new("RGB", (200, 150), "white").save(img_p)
+
+    class _SmallScreen:
+        def availableGeometry(self):
+            return QtCore.QRect(0, 0, 800, 600)
+
+    monkeypatch.setattr(FigureLightboxDialog, "screen", lambda self: _SmallScreen())
+    monkeypatch.setattr(QtGui.QGuiApplication, "primaryScreen", staticmethod(lambda: _SmallScreen()))
+    dlg = FigureLightboxDialog([img_p])
+    assert dlg.width() <= int(800 * 0.90)
+    assert dlg.height() <= int(600 * 0.90)
+    dlg.close()
+
+    # L12: QvfViewerWidget slider debounces via _surf_debounce, rebuilds immediately on sliderReleased,
+    #      and caps _mesh_cache at _MESH_CACHE_MAX (24) entries via LRU eviction.
+    viewer = QvfViewerWidget(theme_name="dark")
+    rebuilds: list[int] = []
+    monkeypatch.setattr(viewer, "_rebuild_surface", lambda: rebuilds.append(1))
+    viewer._iso_slider.setValue(45)
+    assert viewer._surf_debounce.isActive() is True
+    assert rebuilds == []
+    viewer._iso_slider.sliderReleased.emit()
+    assert viewer._surf_debounce.isActive() is False
+    assert len(rebuilds) == 1
+
+    # Verify LRU eviction cap (24 entries)
+    import numpy as np
+    from dftfig.gui.qvf_viewer import QvfData
+    viewer._data = QvfData(
+        path=tmp_path / "dummy.qvf",
+        calculation="dummy",
+        program="dftfig",
+        version="1.2.1",
+        provenance={},
+        dipole_debye=None,
+        symbols=["H"],
+        atomic_numbers=[1],
+        positions_ang=np.zeros((1, 3)),
+        bonds=[],
+    )
+    dummy_mesh = SurfaceMesh(
+        label="dummy",
+        tris=np.zeros((0, 3, 3), dtype=np.float32),
+        normals=np.zeros((0, 3), dtype=np.float32),
+        colors=np.zeros((0, 3), dtype=np.uint8),
+        opacity=0.5,
+    )
+    for k in range(30):
+        key = ("none", round(0.001 * (k + 1), 4), 0.55, 75)
+        viewer._mesh_cache[key] = [dummy_mesh]
+        viewer._mesh_cache.move_to_end(key)
+        while len(viewer._mesh_cache) > viewer._MESH_CACHE_MAX:
+            viewer._mesh_cache.popitem(last=False)
+    assert len(viewer._mesh_cache) == 24
+    # Calling _build_meshes_for with a new key keeps cache <= 24
+    viewer._build_meshes_for("dens|missing", 0.050, 0.55, 75)
+    assert len(viewer._mesh_cache) <= 24
+    viewer.stop_animation()
+    viewer.close()
+    assert QtWidgets.QApplication.instance() is not None
+
+

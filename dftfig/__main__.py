@@ -13,7 +13,9 @@ Stages, in order: build, opt, sp, fukui, uvvis, cubes, descriptors, ensemble, st
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -413,7 +415,15 @@ def stage_figures(cfg, specs, df):
     banner("figures", ", ".join(which))
     registry = figureapi.available(cfg)
 
-    parent_mols = {n: (s.parent_mol if s.parent_mol is not None else s.mol) for n, s in specs.items()}
+    parent_mols = {}
+    for n, s in specs.items():
+        if s.parent_mol is not None:
+            parent_mols[n] = s.parent_mol
+        elif not properties.outside_drug_domain(s.mol, spec=s):
+            from . import pka as _pka
+            parent_mols[n] = _pka._neutral(s.mol)
+        else:
+            parent_mols[n] = s.mol
     rd = {n: mlpmod.rdkit_properties(m) for n, m in parent_mols.items()}
     prop_df = properties.load_properties(cfg, rd, mols=parent_mols, specs=specs)
     out = Path(cfg["execution"]["work_dir"]) / "figures"
@@ -517,17 +527,23 @@ def stage_status(cfg, specs=None):
                 f = d / f"{name}_{solvent}_{stg}.out"
                 if stg == "opt":
                     if f.exists() and parsers.terminated_normally(f):
-                        cells.append("[ok]done[/ok]")
-                        imag = parsers.imaginary_modes(
-                            f, float(cfg["theory"]["imaginary_cutoff"]))
-                        freqs = parsers.frequencies(f)
-                        cells.append("[bad]imaginary[/bad]" if imag else
-                                     ("[ok]minimum[/ok]" if freqs else "[muted]-[/muted]"))
+                        if parsers.convergence_failed(f):
+                            cells += ["[bad]unconverged[/bad]", "[muted]-[/muted]"]
+                        else:
+                            cells.append("[ok]done[/ok]")
+                            imag = parsers.imaginary_modes(
+                                f, float(cfg["theory"]["imaginary_cutoff"]))
+                            freqs = parsers.frequencies(f)
+                            cells.append("[bad]imaginary[/bad]" if imag else
+                                         ("[ok]minimum[/ok]" if freqs else "[muted]-[/muted]"))
                     else:
                         cells += ["[bad]no[/bad]", "[muted]-[/muted]"]
                 else:
-                    cells.append("[ok]done[/ok]" if f.exists() and parsers.terminated_normally(f)
-                                 else "[bad]no[/bad]")
+                    if f.exists() and parsers.terminated_normally(f):
+                        cells.append("[bad]unconverged[/bad]" if parsers.convergence_failed(f)
+                                     else "[ok]done[/ok]")
+                    else:
+                        cells.append("[bad]no[/bad]")
             cells.append("[ok]yes[/ok]" if (d / "eldens.cube").exists() else "[bad]no[/bad]")
             cells.append("[ok]yes[/ok]" if (d / "esp.cube").exists() else "[bad]no[/bad]")
             t.add_row(*cells)
@@ -591,38 +607,84 @@ def main(argv=None):
         bad(str(e))
         return 2
     df = None
+    failures: list[str] = []
+    dry_run = bool(cfg.get("execution", {}).get("dry_run", False))
     todo = STAGES if args.stage == "all" else [args.stage]
-    for s in todo:
-        if s == "build":
-            stage_build(cfg, specs)
-        elif s == "opt":
-            stage_opt(cfg, specs)
-        elif s == "sp":
-            stage_sp(cfg, specs)
-        elif s == "fukui":
-            stage_fukui(cfg, specs)
-        elif s == "uvvis":
-            stage_uvvis(cfg, specs)
-        elif s == "cubes":
-            stage_cubes(cfg)
-        elif s == "descriptors":
-            df = stage_descriptors(cfg, specs)
-        elif s == "nmr":
-            from . import nmr
-            nmr.stage(cfg, specs)
-        elif s == "ensemble":
-            from . import ensemble
-            ensemble.stage(cfg, specs)
-        elif s == "strain":
-            from . import strain
-            strain.stage(cfg, specs)
-            df = None
-        elif s == "figures":
-            if df is None:
-                df = descmod.collect(cfg)
-            made = stage_figures(cfg, specs, df)
-            for p in made:
-                ok(str(p))
+
+    # B1: Handle SIGTERM cleanly (kill active ORCA process trees and exit 130).
+    sigterm_hit = [False]
+    prev_sigterm = None
+    installed_sigterm = False
+    if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+        def _on_sigterm(_signum, _frame):
+            sigterm_hit[0] = True
+            runner.stop_all()
+            raise KeyboardInterrupt("terminated by SIGTERM")
+        prev_sigterm = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGTERM, _on_sigterm)
+        installed_sigterm = True
+
+    def _record_failures(stage_name: str, results: list | None) -> None:
+        if dry_run or not results:
+            return
+        for r in results:
+            if not r.get("ok"):
+                lbl = r.get("label") or r.get("input") or stage_name
+                failures.append(f"{lbl}: {r.get('error') or 'failed'}")
+
+    try:
+        for s in todo:
+            if s == "build":
+                stage_build(cfg, specs)
+            elif s == "opt":
+                res = stage_opt(cfg, specs)
+                if not dry_run and res:
+                    from . import parsers as _parsers
+                    for r in res:
+                        if r.get("ok"):
+                            continue
+                        # Guard 1: check final post-saddle-escape state before failing.
+                        out_p = Path(r.get("output") or "")
+                        if (out_p.is_file()
+                                and _parsers.terminated_normally(out_p)
+                                and not _parsers.convergence_failed(out_p)):
+                            continue
+                        lbl = r.get("label") or r.get("input") or "opt"
+                        failures.append(f"{lbl}: {r.get('error') or 'failed'}")
+            elif s == "sp":
+                _record_failures("sp", stage_sp(cfg, specs))
+            elif s == "fukui":
+                _record_failures("fukui", stage_fukui(cfg, specs))
+            elif s == "uvvis":
+                _record_failures("uvvis", stage_uvvis(cfg, specs))
+            elif s == "cubes":
+                stage_cubes(cfg)
+            elif s == "descriptors":
+                df = stage_descriptors(cfg, specs)
+            elif s == "nmr":
+                from . import nmr
+                nmr.stage(cfg, specs, failures=failures)
+            elif s == "ensemble":
+                from . import ensemble
+                ensemble.stage(cfg, specs, failures=failures)
+            elif s == "strain":
+                from . import strain
+                strain.stage(cfg, specs, failures=failures)
+                df = None
+            elif s == "figures":
+                if df is None:
+                    df = descmod.collect(cfg)
+                made = stage_figures(cfg, specs, df)
+                for p in made:
+                    ok(str(p))
+    except KeyboardInterrupt:
+        runner.stop_all()
+        if sigterm_hit[0]:
+            return 130
+        raise
+    finally:
+        if installed_sigterm:
+            signal.signal(signal.SIGTERM, prev_sigterm)
 
     # The manifest is rewritten after whichever stages ran, not only after `all`.
     # Re-rendering a figure or re-running one single point changes what is on disk, and
@@ -635,10 +697,20 @@ def main(argv=None):
         # A run whose numbers are already on disk must not be reported as failed because
         # the provenance record could not be written.
         warn(f"could not write the provenance manifest: {e}")
+    if failures:
+        bad(f"{len(failures)} calculation(s) failed or did not converge")
+        return 1
     return 0
 
 
 if __name__ == "__main__":
+    def _top_sigterm(_signum, _frame):
+        from . import runner as _r
+        _r.stop_all()
+        sys.exit(130)
+
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, _top_sigterm)
     try:
         sys.exit(main())
     except KeyboardInterrupt:

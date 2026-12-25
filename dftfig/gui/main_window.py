@@ -46,9 +46,17 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
             saved_theme if saved_theme in ("dark", "light") else "dark"
         )
 
-        self._project_dir = (project_dir or (config_path.parent if config_path else Path.cwd())).resolve()
-        self._cfg_path = (config_path or (self._project_dir / "config.yaml")).resolve()
+        if project_dir is not None:
+            self._project_dir = Path(project_dir).resolve()
+        elif config_path is not None:
+            self._project_dir = Path(config_path).resolve().parent
+        else:
+            from . import safe_default_project_dir
+            self._project_dir = safe_default_project_dir()
+        self._cfg_path = (Path(config_path).resolve() if config_path else (self._project_dir / "config.yaml")).resolve()
         self._dirty = False
+        self._config_load_error: str | None = None
+        self._cfg_mtime: int | None = None
         self._cfg = self._load_or_default_cfg(self._cfg_path)
         self._runner = PipelineRunner(self)
         self._doctor_thread: DoctorWorker | None = None
@@ -59,20 +67,27 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         icon_file = Path(__file__).with_name("icon.svg")
         if icon_file.is_file():
             self.setWindowIcon(QtGui.QIcon(str(icon_file)))
-        self.setMinimumSize(1024, 660)
+        self.setMinimumSize(960, 600)
         self.resize(1380, 860)
 
         self._build_ui()
         self.apply_theme(self._theme)
         self._sync_all_pages()
+        self._update_config_error_banner()
         self._start_doctor_check()
 
     def _load_or_default_cfg(self, path: Path) -> dict:
+        self._config_load_error = None
+        self._cfg_mtime = None
         if path.is_file():
             try:
+                self._cfg_mtime = path.stat().st_mtime_ns
+            except OSError:
+                self._cfg_mtime = None
+            try:
                 return C.load(str(path))
-            except Exception:
-                pass
+            except Exception as exc:
+                self._config_load_error = str(exc)
         cfg = P.defaults()
         cfg["molecules"]["structure_source"] = "auto"
         return cfg
@@ -138,6 +153,26 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         tb.addWidget(self._theme_btn)
 
         root_lay.addWidget(topbar)
+
+        # Persistent non-blocking error banner when an existing config.yaml cannot be loaded (B4)
+        self._cfg_error_banner = QtWidgets.QFrame()
+        self._cfg_error_banner.setProperty("subcard", True)
+        ebl = QtWidgets.QHBoxLayout(self._cfg_error_banner)
+        ebl.setContentsMargins(14, 7, 14, 7)
+        ebl.setSpacing(8)
+        self._cfg_error_lbl = QtWidgets.QLabel()
+        self._cfg_error_lbl.setWordWrap(True)
+        self._cfg_error_lbl.setProperty("badge", "bad")
+        reload_cfg_btn = QtWidgets.QPushButton("Reload config.yaml")
+        reload_cfg_btn.clicked.connect(lambda: self.open_project(self._cfg_path))
+        reset_cfg_btn = QtWidgets.QPushButton("Overwrite with Defaults...")
+        reset_cfg_btn.setProperty("kind", "danger")
+        reset_cfg_btn.clicked.connect(self._reset_broken_config)
+        ebl.addWidget(self._cfg_error_lbl, 1)
+        ebl.addWidget(reload_cfg_btn)
+        ebl.addWidget(reset_cfg_btn)
+        self._cfg_error_banner.setVisible(False)
+        root_lay.addWidget(self._cfg_error_banner)
 
         # Body: left workflow-first icon rail + stacked pages
         body = QtWidgets.QWidget()
@@ -231,6 +266,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self.run_page.runFinished.connect(self._on_run_finished)
         self.run_page.demoCompleted.connect(self._on_demo_completed)
         self.run_page.configChanged.connect(self._on_cfg_modified)
+        self.run_page.set_save_handler(self.save_config)
 
         self.results_page.figuresChanged.connect(self._on_figures_changed)
 
@@ -343,6 +379,8 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._dirty = True
         self._dirty_pill.setVisible(True)
         sender = self.sender()
+        if sender is not self.workflow_page:
+            self.workflow_page.clear_undo()
         if sender is not self.settings_page:
             self.settings_page.editor.set_config(self._cfg)
         if sender is not self.molecules_page:
@@ -353,13 +391,67 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self.doctor_page.set_project_context(self._cfg, self._project_dir)
         self._refresh_nav_badges()
 
-    def save_config(self) -> None:
+    def _update_config_error_banner(self) -> None:
+        if self._config_load_error:
+            self._cfg_error_lbl.setText(
+                f"Could not load {self._cfg_path.name}: {self._config_load_error} — "
+                "Save and Run are blocked to prevent overwriting your existing file."
+            )
+            self._cfg_error_banner.setVisible(True)
+        else:
+            self._cfg_error_banner.setVisible(False)
+
+    def _reset_broken_config(self) -> None:
+        if not self._config_load_error:
+            return
+        ans = QtWidgets.QMessageBox.warning(
+            self,
+            "Overwrite Broken config.yaml?",
+            f"Overwrite the existing unloadable file {self._cfg_path} with default settings?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
+        )
+        if ans == QtWidgets.QMessageBox.StandardButton.Yes:
+            self.save_config(force=True)
+
+    def save_config(self, *, force: bool = False) -> bool:
+        if self._config_load_error and not force:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Cannot Save — Existing config.yaml Failed to Load",
+                f"{self._cfg_path} could not be parsed or validated:\n\n"
+                f"{self._config_load_error}\n\n"
+                "Fix the file on disk and click 'Reload config.yaml', open another project, "
+                "or click 'Overwrite with Defaults...' to replace it explicitly.",
+            )
+            return False
+        if not force and self._cfg_mtime is not None and self._cfg_path.is_file():
+            try:
+                cur_mtime = self._cfg_path.stat().st_mtime_ns
+            except OSError:
+                cur_mtime = self._cfg_mtime
+            if cur_mtime != self._cfg_mtime:
+                ans = QtWidgets.QMessageBox.question(
+                    self,
+                    "External Modification Detected",
+                    f"{self._cfg_path.name} was modified on disk after it was loaded.\n"
+                    "Overwrite the external changes?",
+                    QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
+                )
+                if ans != QtWidgets.QMessageBox.StandardButton.Yes:
+                    return False
         self._cfg_path.parent.mkdir(parents=True, exist_ok=True)
         C.save(self._cfg, self._cfg_path)
+        try:
+            self._cfg_mtime = self._cfg_path.stat().st_mtime_ns
+        except OSError:
+            self._cfg_mtime = None
+        self._config_load_error = None
+        self._update_config_error_banner()
         self._dirty = False
         self._dirty_pill.setVisible(False)
         self.workflow_page.refresh(self._cfg, self._cfg_path, self._project_dir, self._dirty)
         self._status_bar.showMessage(f"Saved {self._cfg_path}", 4000)
+        return True
 
     def open_project(self, path: Path) -> None:
         path = Path(path).resolve()
@@ -372,6 +464,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self._dirty = False
         self._cfg = self._load_or_default_cfg(self._cfg_path)
         self._sync_all_pages()
+        self._update_config_error_banner()
         self._status_bar.showMessage(f"Opened project: {self._project_dir}", 4000)
 
     def _open_project_dialog(self) -> None:
@@ -426,6 +519,15 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self.workflow_page.update_machine_info(info)
         self.doctor_page.update_info(info)
 
+    def has_running_tasks(self) -> bool:
+        """True if any background QThread worker is currently running."""
+        return (
+            self.molecules_page.has_running_tasks()
+            or self.results_page.has_running_tasks()
+            or self.doctor_page.has_running_tasks()
+            or bool(self._doctor_thread and self._doctor_thread.isRunning())
+        )
+
     def wait_for_tasks(self, timeout_ms: int = 10_000) -> None:
         """Wait cleanly for all background worker threads across pages."""
         self.molecules_page.wait_for_tasks(timeout_ms)
@@ -446,6 +548,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
                 event.ignore()
                 return
             self._runner.stop()
+            self._runner.wait_stopped(5000)
         if self._dirty:
             ans = QtWidgets.QMessageBox.question(
                 self, "Unsaved Configuration",
@@ -455,7 +558,9 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
                 | QtWidgets.QMessageBox.StandardButton.Cancel,
             )
             if ans == QtWidgets.QMessageBox.StandardButton.Save:
-                self.save_config()
+                if not self.save_config():
+                    event.ignore()
+                    return
             elif ans == QtWidgets.QMessageBox.StandardButton.Cancel:
                 event.ignore()
                 return
@@ -467,6 +572,14 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         self.doctor_page.wait_for_tasks(2500)
         if self._doctor_thread and self._doctor_thread.isRunning():
             self._doctor_thread.wait(2500)
+        if self.has_running_tasks():
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Background Task Still Running",
+                "A background task is still running. Please wait a moment for it to finish before closing.",
+            )
+            event.ignore()
+            return
         event.accept()
 
 

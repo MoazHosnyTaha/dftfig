@@ -85,9 +85,10 @@ def test_local_electrophilicity_and_summary_columns_in_descriptors(tmp_path):
     tables = D.fukui(cfg)
     fk = tables["Acrolein"]
     assert "omega_plus_eV" in fk.columns
-    assert "omega_minus_eV" in fk.columns
+    assert "omega_minus_eV" not in fk.columns
     assert "omega_plus_folded_eV" in fk.columns
-    assert "omega_minus_folded_eV" in fk.columns
+    assert "f_minus_folded" in fk.columns
+    assert "omega_minus_folded_eV" not in fk.columns
     assert "dual_descriptor_folded" in fk.columns
 
     # Raw signed values preserved (including negative artifact on atom 1)
@@ -110,7 +111,8 @@ def test_local_electrophilicity_and_summary_columns_in_descriptors(tmp_path):
     assert desc.loc[0, "most_electrophilic_atom"] == fig_winner
     assert desc.loc[0, "max_omega_plus_eV"] == pytest.approx(float(w_plus_fig[top_fig_i]), rel=1e-5)
     assert desc.loc[0, "most_nucleophilic_atom"] == "O4"
-    assert desc.loc[0, "max_omega_minus_eV"] == pytest.approx(omega * 0.40, rel=1e-5)
+    assert desc.loc[0, "max_f_minus"] == pytest.approx(0.40, rel=1e-5)
+    assert "max_omega_minus_eV" not in desc.columns
 
     # Re-running collect() (as `dft figures` does) must preserve the exact folded summary columns
     D.collect(cfg)
@@ -118,13 +120,15 @@ def test_local_electrophilicity_and_summary_columns_in_descriptors(tmp_path):
     assert desc_after.loc[0, "most_electrophilic_atom"] == "C1"
     assert desc_after.loc[0, "max_omega_plus_eV"] == pytest.approx(omega * 0.56, rel=1e-5)
     assert desc_after.loc[0, "most_nucleophilic_atom"] == "O4"
-    assert desc_after.loc[0, "max_omega_minus_eV"] == pytest.approx(omega * 0.40, rel=1e-5)
+    assert desc_after.loc[0, "max_f_minus"] == pytest.approx(0.40, rel=1e-5)
 
-    # Fallback when folded columns are absent: _fukui_summary_row uses raw omega_plus_eV
-    raw_only = fk.drop(columns=["omega_plus_folded_eV", "omega_minus_folded_eV"])
+    # Fallback when folded columns are absent: _fukui_summary_row uses raw omega_plus_eV and f_minus
+    raw_only = fk.drop(columns=["omega_plus_folded_eV", "f_minus_folded"])
     srow_raw = D._fukui_summary_row("Acrolein", "water", raw_only)
     assert srow_raw["most_electrophilic_atom"] == "O4"
     assert srow_raw["max_omega_plus_eV"] == pytest.approx(omega * 0.46, rel=1e-5)
+    assert srow_raw["most_nucleophilic_atom"] == "O4"
+    assert srow_raw["max_f_minus"] == pytest.approx(0.40, rel=1e-5)
 
     # atom_descriptors.csv populated even with property.sterics=False!
     adf = D.atom_table(cfg, tables)
@@ -175,7 +179,7 @@ def test_covalent_reactivity_figure_panels_edge_cases_and_cleanup(tmp_path):
             "atom_index_0based": i, "atom_index_1based": i + 1, "element": a.GetSymbol(),
             "f_plus": fp, "f_minus": fm, "f_zero": (fp + fm) / 2.0,
             "dual_descriptor": fp - fm,
-            "omega_plus_eV": 3.2 * fp, "omega_minus_eV": 3.2 * fm,
+            "omega_plus_eV": 3.2 * fp,
         })
     pd.DataFrame(acr_rows).to_csv(work / "Acrolein" / "fukui_Acrolein_water.csv", index=False)
 
@@ -184,7 +188,7 @@ def test_covalent_reactivity_figure_panels_edge_cases_and_cleanup(tmp_path):
     ch4_rows = [
         {"atom_index_0based": i, "atom_index_1based": i + 1, "element": a.GetSymbol(),
          "f_plus": 0.2, "f_minus": 0.1, "f_zero": 0.15, "dual_descriptor": 0.1,
-         "omega_plus_eV": 0.22, "omega_minus_eV": 0.11}
+         "omega_plus_eV": 0.22}
         for i, a in enumerate(ch4.GetAtoms())
     ]
     pd.DataFrame(ch4_rows).to_csv(work / "Methane" / "fukui_Methane_water.csv", index=False)
