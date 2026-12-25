@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/).
 
+## [1.2.2] - 2026-12-25 - hotfix for transition-metal and open-shell figure generation
+
+### Fixed
+
+- **Figure property resolution for non-drug species (`dftfig/__main__.py`):** Fixed `stage_figures()` passing an invalid `spec=` keyword argument to `properties.outside_drug_domain()` (now passes `multiplicity=s.multiplicity`), which raised `TypeError` on transition-metal complexes and open-shell radicals whose `spec.parent_mol` is `None`.
+
 ## [1.2.1] - 2026-12-25 - audit fixes: resume invalidation, subprocess cleanup, provenance & GUI lifecycle
 
 ### Fixed

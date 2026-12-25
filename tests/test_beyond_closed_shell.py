@@ -764,6 +764,39 @@ def test_outside_drug_domain_respects_open_shell_overrides_and_skips_cns_mpo(tmp
     assert any(b[0] == "table" and "CNS MPO" in b[1] for b in blocks)
 
 
+def test_stage_figures_handles_metal_and_radical_specs_without_parent_mol(tmp_path):
+    """v1.2.2 regression: stage_figures must pass multiplicity= (not spec=) when parent_mol is None."""
+    import pandas as pd
+
+    from dftfig import __main__ as dftmain
+
+    cfg = _cfg(
+        execution__work_dir=str(tmp_path),
+        molecules__definitions={
+            "ZnCl2": "Cl[Zn]Cl",
+            "O2": "O=O",
+            "TEMPO": "CC1(C)CCCC(C)(C)N1[O]",
+        },
+        molecules__multiplicities={"O2": 3},
+        figures__which=[],
+    )
+    specs = M.load_molecules(cfg)
+    assert specs["ZnCl2"].parent_mol is None
+    assert specs["O2"].parent_mol is None and specs["O2"].multiplicity == 3
+    assert specs["TEMPO"].parent_mol is None and specs["TEMPO"].multiplicity == 2
+
+    df = pd.DataFrame([
+        {"molecule": n, "medium": "water"} for n in ("ZnCl2", "O2", "TEMPO")
+    ])
+    made = dftmain.stage_figures(cfg, specs, df)
+    assert made == []
+    resolved = pd.read_csv(tmp_path / "figures" / "properties_resolved.csv").set_index("molecule")
+    assert resolved.loc["ZnCl2", "pKa_source"] == "not predicted (transition-metal complex)"
+    assert resolved.loc["O2", "pKa_source"] == "not predicted (open-shell structure)"
+    assert resolved.loc["TEMPO", "pKa_source"] == "not predicted (open-shell structure)"
+    assert resolved["cns_mpo"].isna().all()
+
+
 def test_custom_relativistic_and_pp_bases_in_elements_orca_io_and_descriptors(tmp_path):
     from dftfig import descriptors as D
 
