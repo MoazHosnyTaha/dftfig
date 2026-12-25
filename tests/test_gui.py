@@ -1319,15 +1319,15 @@ def test_results_workspace_medchem_tables_and_async_charge_export(tmp_path):
 # ============================================================ v1.2.1 GUI audit regressions
 def test_v121_corrupt_config_preserved_and_deep_merge_handles_none(tmp_path, monkeypatch):
     """B4: Unloadable config.yaml is never silently overwritten on Save/Run; deep_merge treats None section as {}."""
-    from PySide6 import QtWidgets
     from dftfig import config as C
-    from dftfig.gui.main_window import DftfigMainWindow
 
     merged = C.deep_merge(P.defaults(), {"nmr": None, "theory": {"functional": "PBE0"}})
     assert isinstance(merged["nmr"], dict) and merged["nmr"]["enabled"] is False
     assert merged["theory"]["functional"] == "PBE0"
 
     _qapp()
+    from PySide6 import QtWidgets
+    from dftfig.gui.main_window import DftfigMainWindow
     proj = tmp_path / "broken_proj"
     proj.mkdir()
     bad_cfg = proj / "config.yaml"
@@ -1394,10 +1394,10 @@ def test_v121_presets_preserve_charge_spin_and_ph_keys():
 
 def test_v121_close_event_refuses_when_worker_running_and_waits_runner(tmp_path, monkeypatch):
     """B1 + B12 + Guard 2: closeEvent calls wait_stopped() on PipelineRunner and ignores close if QThread is alive."""
+    _qapp()
     from PySide6 import QtGui, QtWidgets
     from dftfig.gui.main_window import DftfigMainWindow
 
-    _qapp()
     proj = tmp_path / "close_proj"
     proj.mkdir()
     win = DftfigMainWindow(project_dir=proj, theme_name="dark")
@@ -1441,6 +1441,7 @@ def test_v121_close_event_refuses_when_worker_running_and_waits_runner(tmp_path,
 
 def test_v121_gui_medium_fixes_debounce_undo_qvf_launcher_and_merged_csv(tmp_path, monkeypatch):
     """M13, M14, M15, M16, M17: pH debounce, dirty/undo sync, QVF lock, non-root launcher, merged NMR CSV export."""
+    _qapp()
     import copy
     import csv
     import os
@@ -1449,7 +1450,6 @@ def test_v121_gui_medium_fixes_debounce_undo_qvf_launcher_and_merged_csv(tmp_pat
     from dftfig.gui.main_window import DftfigMainWindow
     from dftfig.gui.results_tables import MedChemTablesWidget
 
-    _qapp()
     proj = tmp_path / "m_proj"
     proj.mkdir()
 
