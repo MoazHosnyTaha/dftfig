@@ -1,7 +1,7 @@
 """dftfig - automated DFT and figure pipeline for ORCA."""
 import os
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 
 # Pick a file-writing matplotlib backend before anything imports matplotlib.
 #

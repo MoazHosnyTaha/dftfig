@@ -419,7 +419,7 @@ def stage_figures(cfg, specs, df):
     for n, s in specs.items():
         if s.parent_mol is not None:
             parent_mols[n] = s.parent_mol
-        elif not properties.outside_drug_domain(s.mol, spec=s):
+        elif not properties.outside_drug_domain(s.mol, multiplicity=s.multiplicity):
             from . import pka as _pka
             parent_mols[n] = _pka._neutral(s.mol)
         else:
