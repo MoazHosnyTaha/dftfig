@@ -289,7 +289,18 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs,
         if not xyz.exists():
             warn(f"{name}/{solvent}: SOLVATOR wrote no {xyz.name} - see its output")
             continue
-        syms, _ = read_xyz(xyz)
+        try:
+            syms, _ = read_xyz(xyz)
+        except (OSError, IndexError, ValueError) as exc:
+            warn(f"{name}/{solvent}: could not parse {xyz.name} ({exc}) - setting aside for recomputation")
+            if not dry_run:
+                solv_out = xyz.parent / f"{name}_{solvent}_solvator.out"
+                if solv_out.exists():
+                    solv_out.replace(xyz.parent / f"{name}_{solvent}_solvator.stale.out")
+                xyz.replace(xyz.with_name(f"{name}_{solvent}_solvator.solvator.stale.xyz"))
+            if failures is not None:
+                failures.append(f"{name}/{solvent}: truncated SOLVATOR geometry ({xyz.name})")
+            continue
         solute_syms = [a.GetSymbol() for a in specs[name].mol.GetAtoms()]
         if not solute_matches(solute_syms, syms):
             warn(f"{name}/{solvent}: cluster does not start with the solute's atoms - skipped")

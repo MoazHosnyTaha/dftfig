@@ -67,7 +67,7 @@ class DftfigMainWindow(QtWidgets.QMainWindow):
         icon_file = Path(__file__).with_name("icon.svg")
         if icon_file.is_file():
             self.setWindowIcon(QtGui.QIcon(str(icon_file)))
-        self.setMinimumSize(1024, 660)
+        self.setMinimumSize(960, 600)
         self.resize(1380, 860)
 
         self._build_ui()

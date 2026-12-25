@@ -94,6 +94,8 @@ def read_xyz(path: Path) -> tuple[list[str], list[tuple[float, float, float]]]:
         f = ln.split()
         syms.append(f[0])
         xyz.append((float(f[1]), float(f[2]), float(f[3])))
+    if len(syms) != n:
+        raise ValueError(f"{Path(path).name}: declared {n} atoms but found {len(syms)}")
     return syms, xyz
 
 

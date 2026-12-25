@@ -28,6 +28,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -77,7 +78,15 @@ _VERSION_PROBE = ("import importlib.metadata as m, json\n"
                   "    try: return m.version(d)\n"
                   "    except m.PackageNotFoundError: return ''\n"
                   "print(json.dumps([v('pkasso'), v('unipkainfer')]))\n")
+_CACHE_LOCK = threading.Lock()
 _PROBED: dict[str, Versions] = {}
+
+
+def clear_caches() -> None:
+    """Thread-safely reset probed executable/version caches (L13)."""
+    with _CACHE_LOCK:
+        _STARTS.clear()
+        _PROBED.clear()
 
 
 def versions(exe: str | None = None) -> Versions:
@@ -91,8 +100,10 @@ def versions(exe: str | None = None) -> Versions:
     exe = exe or executable()
     if exe is None:
         return Versions("", "")
-    if exe in _PROBED:
-        return _PROBED[exe]
+    with _CACHE_LOCK:
+        cached = _PROBED.get(exe)
+    if cached is not None:
+        return cached
     found = Versions(_version("pkasso"), _version("unipkainfer"))
     py = Path(exe).resolve().parent / "python"
     if not py.exists():
@@ -106,7 +117,8 @@ def versions(exe: str | None = None) -> Versions:
                 found = Versions(a, b)
         except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
             pass
-    _PROBED[exe] = found
+    with _CACHE_LOCK:
+        _PROBED[exe] = found
     return found
 
 
@@ -151,14 +163,18 @@ _STARTS: dict[str, str] = {}
 def _start_problem(exe: str) -> str:
     """"" if ``pkasso --help`` runs, else a short reason. Checked once per process: a command
     on PATH can still be unusable (a venv whose interpreter was moved, a broken symlink)."""
-    if exe not in _STARTS:
-        try:
-            out = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=180)
-            _STARTS[exe] = "" if out.returncode == 0 else (
-                (out.stderr or out.stdout).strip().splitlines() or ["exit " + str(out.returncode)])[-1]
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            _STARTS[exe] = str(exc)
-    return _STARTS[exe]
+    with _CACHE_LOCK:
+        if exe in _STARTS:
+            return _STARTS[exe]
+    try:
+        out = subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=180)
+        msg = "" if out.returncode == 0 else (
+            (out.stderr or out.stdout).strip().splitlines() or ["exit " + str(out.returncode)])[-1]
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        msg = str(exc)
+    with _CACHE_LOCK:
+        _STARTS[exe] = msg
+    return msg
 
 
 def status(model: str = "unipka") -> tuple[bool, str]:

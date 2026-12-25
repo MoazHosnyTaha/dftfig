@@ -177,9 +177,16 @@ def _ensemble_min_energy(
     if sub.empty:
         return None
     if "n_imaginary" in sub.columns:
-        minima = sub[sub["n_imaginary"].fillna(0) == 0]
-        if not minima.empty:
-            sub = minima
+        # L6: require explicit non-null n_imaginary == 0 for confirmed minima (never fillna(0)).
+        confirmed = sub[sub["n_imaginary"].notna() & (sub["n_imaginary"] == 0)]
+        if not confirmed.empty:
+            sub = confirmed
+        elif not sub["n_imaginary"].notna().any():
+            warn(f"{name}/{solvent}: ensemble conformers lack frequency data (n_imaginary is NaN); "
+                 "using unconfirmed conformer energies for ensemble strain comparison")
+        else:
+            warn(f"{name}/{solvent}: no confirmed frequency minimum (n_imaginary == 0) in ensemble; "
+                 "falling back to lowest-energy conformer")
     cnames = [str(c) for c in sub["conformer"].dropna().tolist()]
     if not cnames:
         return None
@@ -407,9 +414,11 @@ def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None) -> pd.Da
                      "the supplied pose sits lower in energy than the unconstrained opt minimum; "
                      "enable ensemble.enabled: true to search lower-energy solution conformers")
 
+        # L7: compute pose_strain_vs_ensemble_kcal whenever both e_pose and e_ens are valid,
+        # independent of whether the monomer reference succeeded.
         e_ens = _ensemble_min_energy(work, name, solvent, use_opt_energy=not prop_enabled)
         strain_ens = ((e_pose - e_ens) * HARTREE_TO_KCAL
-                      if (status == "ok" and e_pose is not None and e_ens is not None)
+                      if (e_pose is not None and e_ens is not None)
                       else nan)
 
         row = {

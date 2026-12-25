@@ -60,6 +60,61 @@ def canonical_nuclei(raw) -> str:
 
 
 # ------------------------------------------------------------------------------- environments
+def _prepare_3d_for_stereotests(mol):
+    """Return a copy of ``mol`` with 3D coordinates suitable for stereochemical equivalence checks."""
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    base = Chem.Mol(mol)
+    if base.GetNumConformers() > 0 and base.GetConformer().Is3D():
+        return base
+    params = AllChem.ETKDGv3()
+    params.randomSeed = 42
+    if AllChem.EmbedMolecule(base, params) < 0:
+        if AllChem.EmbedMolecule(base, randomSeed=42, useRandomCoords=True) < 0:
+            return None
+    return base
+
+
+def _is_diastereotopic_group(base_3d, atoms: list[int]) -> bool:
+    """True when topologically equivalent nuclei are diastereotopic (Mislow-Raban isotope test).
+
+    Replacing each nucleus in turn with a heavier isotope and comparing each tagged structure's
+    enantiomeric class ``{SMILES, mirror_SMILES}`` distinguishes homotopic and enantiotopic
+    nuclei (identical class, identical NMR shift in achiral media) from diastereotopic nuclei
+    (distinct diastereomers, genuinely inequivalent NMR shifts).
+    """
+    if base_3d is None or len(atoms) < 2:
+        return False
+    from rdkit import Chem
+
+    classes: set[frozenset[str]] = set()
+    for idx in atoms:
+        z = base_3d.GetAtomWithIdx(idx).GetAtomicNum()
+        iso = 2 if z == 1 else (13 if z == 6 else z * 2 + 1)
+
+        m_orig = Chem.Mol(base_3d)
+        m_orig.GetAtomWithIdx(idx).SetIsotope(iso)
+        Chem.AssignStereochemistryFrom3D(m_orig)
+        Chem.AssignStereochemistry(m_orig, cleanIt=True, force=True)
+        s_orig = Chem.MolToSmiles(m_orig, isomericSmiles=True)
+
+        m_mir = Chem.Mol(base_3d)
+        conf = m_mir.GetConformer()
+        for k in range(m_mir.GetNumAtoms()):
+            p = conf.GetAtomPosition(k)
+            conf.SetAtomPosition(k, (p.x, p.y, -p.z))
+        m_mir.GetAtomWithIdx(idx).SetIsotope(iso)
+        Chem.AssignStereochemistryFrom3D(m_mir)
+        Chem.AssignStereochemistry(m_mir, cleanIt=True, force=True)
+        s_mir = Chem.MolToSmiles(m_mir, isomericSmiles=True)
+
+        classes.add(frozenset((s_orig, s_mir)))
+        if len(classes) > 1:
+            return True
+    return False
+
+
 def environments(mol, element: str = "H") -> list:
     """Groups of atoms of ``element`` that are equivalent by connectivity, in order of first atom."""
     from rdkit import Chem
@@ -68,30 +123,78 @@ def environments(mol, element: str = "H") -> list:
     for a in mol.GetAtoms():
         if a.GetSymbol() == element:
             groups.setdefault(ranks[a.GetIdx()], []).append(a.GetIdx())
+    ordered = sorted(groups.values(), key=lambda g: g[0])
+    needs_stereo = any(len(g) >= 2 for g in ordered)
+    base_3d = _prepare_3d_for_stereotests(mol) if needs_stereo else None
     out = []
-    for atoms in sorted(groups.values(), key=lambda g: g[0]):
+    for atoms in ordered:
         exch = element == "H" and any(
             nb.GetSymbol() in ("N", "O", "S") for i in atoms for nb in mol.GetAtomWithIdx(i).GetNeighbors())
-        out.append({"atoms": atoms, "n": len(atoms), "exchangeable": bool(exch)})
+        diast = _is_diastereotopic_group(base_3d, atoms) if len(atoms) >= 2 else False
+        out.append({"atoms": atoms, "n": len(atoms), "exchangeable": bool(exch),
+                    "diastereotopic": bool(diast)})
     return out
 
 
 def average_shieldings(per_conformer: list, weights) -> dict:
     """Weighted mean sigma per atom index over conformers; ``per_conformer`` is a list of
-    {index: sigma} dicts and ``weights`` the matching Boltzmann weights (renormalized here)."""
-    w = np.asarray(weights, float)
+    {index: sigma} dicts and ``weights`` the matching Boltzmann weights (renormalized here).
+
+    Validates that all conformers report the same nucleus index set (L4): truncated or
+    mismatched conformers are warned and excluded instead of silently shrinking integrals.
+    """
+    from .theme import warn
+
+    if not per_conformer:
+        return {}
+    raw_w = [float(x) for x in weights]
+    key_sets = [frozenset(d.keys()) for d in per_conformer]
+    # Prefer the largest complete nucleus set (with highest total weight on ties).
+    max_len = max(len(ks) for ks in key_sets)
+    candidates = [ks for ks in set(key_sets) if len(ks) == max_len]
+    target_keys = max(
+        candidates,
+        key=lambda ks: sum(wi for wi, k in zip(raw_w, key_sets) if k == ks),
+    )
+
+    valid_d, valid_w = [], []
+    n_skipped = 0
+    for d, wi, ks in zip(per_conformer, raw_w, key_sets):
+        if ks != target_keys:
+            n_skipped += 1
+            continue
+        valid_d.append(d)
+        valid_w.append(wi)
+    if n_skipped:
+        warn(f"NMR ensemble averaging: skipped {n_skipped} conformer(s) with truncated or "
+             f"mismatched nucleus index sets (expected {len(target_keys)} nuclei) instead of "
+             "silently intersecting atoms")
+    w = np.asarray(valid_w, float)
     w = w / w.sum()
-    keys = set(per_conformer[0])
-    for d in per_conformer[1:]:
-        keys &= set(d)
-    return {k: float(sum(wi * d[k] for wi, d in zip(w, per_conformer))) for k in sorted(keys)}
+    return {k: float(sum(wi * d[k] for wi, d in zip(w, valid_d))) for k in sorted(target_keys)}
 
 
-def reference_shielding(rows: list, element: str) -> float:
-    """Mean isotropic shielding of ``element`` in the reference compound."""
+def reference_shielding(rows: list, element: str, *, mol=None) -> float:
+    """Mean isotropic shielding of ``element`` in the reference compound.
+
+    Warns (L5) when the reference molecule contains more than one topologically inequivalent
+    environment for ``element`` (or when reference shieldings span >2 ppm).
+    """
+    from .theme import warn
+
     v = [r["sigma"] for r in rows if r["element"] == element]
     if not v:
         raise ValueError(f"the reference calculation has no {element} shieldings")
+    if mol is not None:
+        envs = environments(mol, element)
+        if len(envs) > 1:
+            warn(f"NMR reference compound has {len(envs)} topologically inequivalent {element} "
+                 f"environments - averaging all {len(v)} {element} nuclei may distort shifts; "
+                 "prefer a single-environment reference such as TMS (C[Si](C)(C)C)")
+    elif len(v) > 1 and (max(v) - min(v)) > 2.0:
+        warn(f"NMR reference {element} shieldings span {max(v) - min(v):.2f} ppm across "
+             f"{len(v)} nuclei - verify that nmr.reference_smiles has a single equivalent "
+             f"{element} environment")
     return float(np.mean(v))
 
 
@@ -104,12 +207,15 @@ def shift_tables(mol, sigma: dict, ref: dict, name: str, medium: str, source: st
             if not have:
                 continue
             eid = f"{el}{k}"
+            diast = bool(env.get("diastereotopic", False))
             for i in have:
                 atoms.append({"molecule": name, "medium": medium, "atom_index_0based": i,
                               "element": el, "environment": eid, "exchangeable": env["exchangeable"],
+                              "diastereotopic": diast,
                               "sigma_ppm": sigma[i], "shift_ppm": ref[el] - sigma[i], "source": source})
             envs.append({"molecule": name, "medium": medium, "environment": eid, "element": el,
                          "n_atoms": len(have), "exchangeable": env["exchangeable"],
+                         "diastereotopic": diast,
                          "shift_ppm": float(np.mean([ref[el] - sigma[i] for i in have])),
                          "atoms_0based": " ".join(str(i) for i in have), "source": source})
     return pd.DataFrame(atoms), pd.DataFrame(envs)
@@ -263,9 +369,18 @@ def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None):
                     if g_solv.empty:
                         continue
                     rows, w = [], []
+                    ref_el_map: dict[int, str] | None = None
                     for r in g_solv.itertuples():
                         if (r.conformer, solvent) in got:
-                            rows.append({x["index"]: x["sigma"] for x in got[(r.conformer, solvent)]})
+                            c_rows = got[(r.conformer, solvent)]
+                            el_map = {x["index"]: x["element"] for x in c_rows}
+                            if ref_el_map is None:
+                                ref_el_map = el_map
+                            elif el_map != ref_el_map:
+                                warn(f"{parent}/{solvent}: conformer {r.conformer} nucleus/element "
+                                     "map differs from other conformers - skipped in NMR average")
+                                continue
+                            rows.append({x["index"]: x["sigma"] for x in c_rows})
                             w.append(r.weight)
                     if rows and len(rows) < len(g_solv):
                         warn(f"{parent}/{solvent}: {len(rows)} of {len(g_solv)} conformers finished; "
@@ -273,6 +388,11 @@ def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None):
                     if rows:
                         ens[(parent, solvent)] = (rows, w)
 
+    from rdkit import Chem
+    ref_raw = Chem.MolFromSmiles(str(cfg["nmr"]["reference_smiles"]))
+    ref_mol = Chem.AddHs(ref_raw) if ref_raw is not None else None
+
+    # Validate element maps in conformer shieldings before averaging (L4).
     atoms, envs = [], []
     for name, spec in specs.items():
         for solvent in cfg["solvation"]["solvents"]:
@@ -281,7 +401,7 @@ def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None):
             ref = {}
             for el in elements:
                 try:
-                    ref[el] = reference_shielding(refs[solvent], el)
+                    ref[el] = reference_shielding(refs[solvent], el, mol=ref_mol)
                 except ValueError as exc:
                     warn(f"{name}/{solvent}: {exc} - skipping {el}")
             if not ref:

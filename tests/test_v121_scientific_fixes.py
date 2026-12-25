@@ -325,3 +325,351 @@ def test_report_nmr_wording_medium_columns_and_opt_level_strain(tmp_path: Path):
     assert nmr_h and "Medium" in nmr_h[0][1]
     assert nmr_c and "Medium" in nmr_c[0][1]
     assert uv_t and "Medium" in uv_t[0][1]
+
+
+# ============================================================ M7, M3 (diastereotopic), L1-L10, L13
+def test_m7_polyprotic_smarts_ionization():
+    """M7: Polyprotic phosphates/phosphonates and polycarboxylic/1,2-diamine acids ionize properly at pH 7.4."""
+    from dftfig import pka
+
+    cases = [
+        ("phosphoserine", "NC(COP(=O)(O)O)C(=O)O", -2),
+        ("methylphosphate", "COP(=O)(O)O", -2),
+        ("phosphoric_acid", "OP(=O)(O)O", -2),
+        ("edta", "OC(=O)CN(CC(=O)O)CCN(CC(=O)O)CC(=O)O", -3),
+        ("citric_acid", "OC(=O)CC(O)(C(=O)O)CC(=O)O", -3),
+    ]
+    for name, smi, expected_q in cases:
+        m = Chem.MolFromSmiles(smi)
+        res = pka.protonate_at_ph(m, 7.4)
+        assert res["charge"] == expected_q, f"{name}: got q={res['charge']}, expected {expected_q}"
+
+
+def test_m3_diastereotopic_detection_and_report_flagging(tmp_path: Path):
+    """M3: Mislow-Raban isotope test flags diastereotopic environments without false positives on enantiotopic/homotopic."""
+    from dftfig import nmr
+
+    # 2-butanol (R): CH2 next to chiral center is diastereotopic
+    but2 = Chem.AddHs(Chem.MolFromSmiles("CC[C@H](O)C"))
+    envs_but2 = nmr.environments(but2, "H")
+    assert any(e["n"] == 2 and e["diastereotopic"] is True for e in envs_but2)
+
+    # Ethanol: CH2 is enantiotopic (NOT diastereotopic)
+    etoh = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+    assert all(e["diastereotopic"] is False for e in nmr.environments(etoh, "H"))
+
+    # S-ibuprofen: isobutyl terminal methyl carbons are diastereotopic
+    ibu = Chem.AddHs(Chem.MolFromSmiles("CC(C)Cc1ccc([C@@H](C)C(=O)O)cc1"))
+    c_envs = nmr.environments(ibu, "C")
+    assert any(e["n"] == 2 and e["diastereotopic"] is True for e in c_envs)
+
+    # shift_tables writes diastereotopic column and report.py annotates it with asterisk + caption
+    sigma = {a.GetIdx(): 28.0 for a in but2.GetAtoms() if a.GetSymbol() == "H"}
+    _atoms_df, envs_df = nmr.shift_tables(but2, sigma, {"H": 31.8}, "But2", "cdcl3", "single")
+    assert "diastereotopic" in envs_df.columns
+    assert bool(envs_df["diastereotopic"].any())
+
+    work = tmp_path / "runs"
+    work.mkdir()
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(work)
+    cfg["nmr"]["enabled"] = True
+    pd.DataFrame([
+        {"molecule": "But2", "medium": "cdcl3", "E_sp_Eh": -200.0, "e_homo_eV": -6.0, "e_lumo_eV": 0.5,
+         "gap_eV": 6.5, "dipole_D": 1.6, "warnings": ""},
+    ]).to_csv(work / "descriptors.csv", index=False)
+    envs_df.to_csv(work / "nmr_environments.csv", index=False)
+    blocks, _ = report.build_blocks(cfg)
+    nmr_tbl = next(b for b in blocks if b[0] == "table" and "Computed 1H shifts" in " ".join(b[1]))
+    assert "diastereotopic*" in nmr_tbl[2][0][-1]
+    assert "chemically inequivalent" in nmr_tbl[3]
+
+
+def test_l1_single_sign_esp_variance_nan_and_report_dash(tmp_path: Path):
+    """L1: Empty positive or negative ESP surface has NaN variance, esp_nu = 0.0, and renders as '—' in report."""
+    import numpy as np
+    from dftfig import cubes, esp_surface
+
+    # Synthetic spherical density bracketing 0.001 a.u. with strictly positive ESP
+    n = 15
+    grid = np.linspace(-3.0, 3.0, n)
+    xx, yy, zz = np.meshgrid(grid, grid, grid, indexing="ij")
+    r2 = xx ** 2 + yy ** 2 + zz ** 2
+    dens_data = np.exp(-r2 / 0.8)
+    esp_pos_data = np.full_like(dens_data, +0.05) + 0.01 * xx  # strictly positive everywhere
+    esp_neg_data = np.full_like(dens_data, -0.05) + 0.01 * xx  # strictly negative everywhere
+    origin = np.array([-3.0, -3.0, -3.0])
+    axes = np.eye(3) * (6.0 / (n - 1))
+
+    d_path = tmp_path / "eldens.cube"
+    ep_path = tmp_path / "esp_pos.cube"
+    en_path = tmp_path / "esp_neg.cube"
+    cubes.write_cube(cubes.Cube("d", "d", origin, (n, n, n), axes, [6], [6.0], np.zeros((1, 3)), dens_data), d_path)
+    cubes.write_cube(cubes.Cube("e", "e", origin, (n, n, n), axes, [6], [6.0], np.zeros((1, 3)), esp_pos_data), ep_path)
+    cubes.write_cube(cubes.Cube("e", "e", origin, (n, n, n), axes, [6], [6.0], np.zeros((1, 3)), esp_neg_data), en_path)
+
+    g_pos, _ = esp_surface.analyze_cubes(d_path, ep_path, isovalue=0.001)
+    assert np.isnan(g_pos["esp_var_neg_kcal2"]) and np.isnan(g_pos["esp_mean_neg_kcal"])
+    assert g_pos["esp_var_pos_kcal2"] > 0.0 and g_pos["esp_nu"] == 0.0
+
+    g_neg, _ = esp_surface.analyze_cubes(d_path, en_path, isovalue=0.001)
+    assert np.isnan(g_neg["esp_var_pos_kcal2"]) and np.isnan(g_neg["esp_mean_pos_kcal"])
+    assert g_neg["esp_var_neg_kcal2"] > 0.0 and g_neg["esp_nu"] == 0.0
+
+    # Report renders NaN variance as em-dash "—"
+    work = tmp_path / "runs"
+    work.mkdir()
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(work)
+    pd.DataFrame([
+        {"molecule": "Cation", "medium": "water", "E_sp_Eh": -100.0, "e_homo_eV": -8.0, "e_lumo_eV": -2.0,
+         "gap_eV": 6.0, "dipole_D": 0.0, "warnings": "", **g_pos},
+    ]).to_csv(work / "descriptors.csv", index=False)
+    blocks, _ = report.build_blocks(cfg)
+    esp_tbl = next(b for b in blocks if b[0] == "table" and "Vs,max (kcal/mol)" in b[1])
+    neg_var_idx = esp_tbl[1].index("sigma_-^2")
+    assert esp_tbl[2][0][neg_var_idx] == "—"
+
+
+def test_l3_bridging_hydride_folding_conserves_sum():
+    """L3: Bridging H bonded to 2 heavy atoms splits its value equally so molecular sum is conserved."""
+    from dftfig import descriptors
+
+    # Diborane-like synthetic graph: B0 - H2 - B1 (H2 bridges B0 and B1) + terminal H3 on B0
+    rw = Chem.RWMol()
+    b0 = rw.AddAtom(Chem.Atom(5))
+    b1 = rw.AddAtom(Chem.Atom(5))
+    h_bridge = rw.AddAtom(Chem.Atom(1))
+    h_term = rw.AddAtom(Chem.Atom(1))
+    rw.AddBond(b0, h_bridge, Chem.BondType.SINGLE)
+    rw.AddBond(b1, h_bridge, Chem.BondType.SINGLE)
+    rw.AddBond(b0, h_term, Chem.BondType.SINGLE)
+    mol = rw.GetMol()
+
+    raw = [0.20, 0.30, 0.40, 0.10]  # sum = 1.00
+    folded = descriptors._fold_heavy_values(mol, raw)
+    assert folded is not None
+    # B0 gets 0.20 + 0.40/2 + 0.10 = 0.50; B1 gets 0.30 + 0.40/2 = 0.50 -> sum = 1.00!
+    assert folded[0] == pytest.approx(0.50)
+    assert folded[1] == pytest.approx(0.50)
+    assert pd.isna(folded[2]) and pd.isna(folded[3])
+    assert (folded[0] + folded[1]) == pytest.approx(sum(raw))
+
+
+def test_l4_and_l5_nmr_conformer_validation_and_reference_warning(capsys):
+    """L4 & L5: average_shieldings skips truncated conformers with warning; reference_shielding warns on inequivalent ref."""
+    from dftfig import nmr
+
+    # L4: conformer 1 is truncated (missing atom 2) -> skipped rather than intersecting atom 2 away!
+    avg = nmr.average_shieldings(
+        [{0: 30.0, 1: 25.0, 2: 20.0}, {0: 32.0, 1: 27.0}, {0: 28.0, 1: 23.0, 2: 22.0}],
+        [0.5, 0.3, 0.2],
+    )
+    assert set(avg.keys()) == {0, 1, 2}
+    # Renormalized over conformers 0 (0.5) and 2 (0.2) -> weights 5/7 and 2/7
+    assert avg[2] == pytest.approx((0.5 * 20.0 + 0.2 * 22.0) / 0.7)
+    assert "skipped 1 conformer(s)" in capsys.readouterr().out
+
+    # L5: multi-environment reference molecule (ethanol has 3 H environments) triggers warning
+    etoh = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+    rows = [{"index": i, "element": "H", "sigma": 28.0} for i in range(6)]
+    nmr.reference_shielding(rows, "H", mol=etoh)
+    assert "topologically inequivalent" in capsys.readouterr().out
+
+
+def test_l6_and_l7_strain_nan_imaginary_and_independent_ensemble_strain(tmp_path: Path, monkeypatch, capsys):
+    """L6 & L7: n_imaginary=NaN is not treated as confirmed minimum; ensemble strain computed even without monomer ref."""
+    sdf_dir = tmp_path / "mols"
+    sdf_dir.mkdir()
+    m = Chem.AddHs(Chem.MolFromSmiles("CCO"))
+    AllChem.EmbedMolecule(m, randomSeed=42)
+    m.SetProp("_Name", "EtOH")
+    Chem.MolToMolFile(m, str(sdf_dir / "EtOH.sdf"))
+
+    work = tmp_path / "runs"
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(work)
+    cfg["molecules"]["structure_source"] = "sdf"
+    cfg["molecules"]["sdf_dir"] = str(sdf_dir)
+    cfg["strain"]["enabled"] = True
+    cfg["strain"]["relax_hydrogens"] = False
+    cfg["solvation"]["solvents"] = ["water"]
+
+    # Ensemble has 1 conformer with NaN n_imaginary (run_freq: false) and valid E_sp_Eh
+    ens_runs = work / "ensemble" / "runs"
+    ens_runs.mkdir(parents=True)
+    pd.DataFrame([
+        {"parent": "EtOH", "conformer": "EtOH_c01", "medium": "water", "n_imaginary": float("nan")},
+    ]).to_csv(work / "ensemble_conformers.csv", index=False)
+    pd.DataFrame([
+        {"molecule": "EtOH_c01", "medium": "water", "E_sp_Eh": -155.0050},
+    ]).to_csv(ens_runs / "descriptors.csv", index=False)
+
+    # Pose SP completes with -155.0000 Eh, while monomer EtOH_water_sp.out is intentionally ABSENT!
+    fake_pose_sp = (
+        "FINAL SINGLE POINT ENERGY      -155.00000000\n"
+        "****ORCA TERMINATED NORMALLY****\n"
+    )
+
+    def _fake_run(_cfg, jobs):
+        out_res = []
+        for inp, label in jobs:
+            out = Path(inp).with_suffix(".out")
+            out.write_text(fake_pose_sp, encoding="utf-8")
+            out_res.append(runner.JobResult(ok=True, input=str(inp), output=str(out), label=label))
+        return out_res
+
+    monkeypatch.setattr(runner, "run_many", _fake_run)
+    specs = molecules.load_molecules(cfg)
+    df = strain.stage(cfg, specs)
+    assert len(df) == 1
+    # Monomer ref missing -> status != ok & pose_strain_kcal is NaN, YET pose_strain_vs_ensemble_kcal IS computed (L7)!
+    assert df.loc[0, "status"] == "reference energy missing"
+    assert pd.isna(df.loc[0, "pose_strain_kcal"])
+    assert df.loc[0, "pose_strain_vs_ensemble_kcal"] == pytest.approx(0.0050 * 627.509474, abs=1e-2)
+    # L6: explicit warning emitted for NaN n_imaginary
+    assert "lack frequency data" in capsys.readouterr().out
+
+
+def test_l8_esp_cube_cleans_vpot_grid_on_failure(tmp_path: Path):
+    """L8: Failing orca_vpot runs via tracked subprocess and removes vpot_grid.xyz in finally."""
+    import numpy as np
+    from dftfig import cubes
+
+    bin_dir = tmp_path / "orca_bin"
+    bin_dir.mkdir()
+    fake_orca = bin_dir / "orca"
+    fake_orca.write_text("#!/bin/sh\nexit 0\n")
+    fake_orca.chmod(0o755)
+    fake_vpot = bin_dir / "orca_vpot"
+    fake_vpot.write_text("#!/bin/sh\necho 'simulated failure' >&2\nexit 1\n")
+    fake_vpot.chmod(0o755)
+
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(tmp_path / "runs")
+    cfg["execution"]["orca_path"] = str(fake_orca)
+    cfg["execution"]["resume"] = False
+    d = Path(cfg["execution"]["work_dir"]) / "Mol" / "water"
+    d.mkdir(parents=True)
+    cubes.write_cube(
+        cubes.Cube("d", "d", np.zeros(3), (2, 2, 2), np.eye(3) * 0.5, [8], [8.0], np.zeros((1, 3)), np.ones((2, 2, 2))),
+        d / "eldens.cube",
+    )
+    (d / "Mol_water_sp.gbw").write_bytes(b"fake")
+
+    res = cubes.esp_cube(cfg, "Mol", "water")
+    assert res is None
+    assert not (d / "vpot_grid.xyz").exists(), "vpot_grid.xyz must be cleaned up on failure"
+    assert not (d / "vpot.out").exists()
+
+
+def test_l9_report_guards_corrupt_csv_png_and_filters_stale_figures(tmp_path: Path):
+    """L9: Report skips empty/corrupt CSVs & PNGs without crashing and ignores stale unconfigured figures."""
+    from PIL import Image
+
+    work = tmp_path / "runs"
+    fig_dir = work / "figures"
+    fig_dir.mkdir(parents=True)
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(work)
+    cfg["figures"]["which"] = ["frontier_orbitals", "nmr_spectrum"]
+
+    pd.DataFrame([
+        {"molecule": "MolA", "medium": "water", "E_sp_Eh": -100.0, "e_homo_eV": -6.0, "e_lumo_eV": -1.0,
+         "gap_eV": 5.0, "dipole_D": 2.0, "warnings": ""},
+    ]).to_csv(work / "descriptors.csv", index=False)
+    # 0-byte empty CSVs must NOT raise EmptyDataError
+    (work / "pose_strain.csv").write_text("", encoding="utf-8")
+    (work / "nmr_environments.csv").write_text("", encoding="utf-8")
+
+    # Valid configured figure + valid companion 13C figure + stale unconfigured figure + corrupt PNG
+    Image.new("RGB", (64, 48), "white").save(fig_dir / "frontier_orbitals.png")
+    Image.new("RGB", (64, 48), "white").save(fig_dir / "nmr_13c_spectrum.png")
+    Image.new("RGB", (64, 48), "white").save(fig_dir / "stale_unconfigured.png")
+    (fig_dir / "nmr_spectrum.png").write_bytes(b"")  # 0-byte corrupt PNG
+
+    blocks, _ = report.build_blocks(cfg)
+    imgs = [Path(b[1]).name for b in blocks if b[0] == "image"]
+    assert "frontier_orbitals.png" in imgs
+    assert "nmr_13c_spectrum.png" in imgs
+    assert "stale_unconfigured.png" not in imgs
+
+    # If python-docx is installed, to_docx must NOT crash on the 0-byte nmr_spectrum.png
+    try:
+        import docx  # noqa: F401
+        out_docx = report.to_docx(blocks, tmp_path / "report.docx")
+        assert out_docx.is_file()
+    except ImportError:
+        pass
+
+
+def test_l10_microsolv_handles_truncated_solvator_xyz(tmp_path: Path, monkeypatch):
+    """L10: Truncated *.solvator.xyz logs warning and sets aside stale files instead of crashing."""
+    cfg = params.defaults()
+    cfg["execution"]["work_dir"] = str(tmp_path / "runs")
+    cfg["molecules"]["structure_source"] = "smiles"
+    cfg["molecules"]["definitions"] = {"EtOH": "CCO"}
+    cfg["solvation"]["solvents"] = ["dmso"]
+    cfg["nmr"]["enabled"] = True
+    cfg["nmr"]["explicit_solvent"] = 1
+
+    work = Path(cfg["execution"]["work_dir"])
+    specs = molecules.load_molecules(cfg)
+    m = Chem.Mol(specs["EtOH"].mol)
+    AllChem.EmbedMolecule(m, randomSeed=42)
+    d = work / "EtOH" / "dmso"
+    d.mkdir(parents=True)
+    (d / "EtOH_dmso_opt.xyz").write_text(Chem.MolToXYZBlock(m), encoding="utf-8")
+
+    def _fake_run(_cfg, jobs):
+        out_res = []
+        for inp, label in jobs:
+            inp = Path(inp)
+            out = inp.with_suffix(".out")
+            out.write_text("****ORCA TERMINATED NORMALLY****\n", encoding="utf-8")
+            # Write truncated/corrupt solvator xyz (declares 50 atoms, has 0 lines)
+            (inp.parent / f"{inp.stem}.solvator.xyz").write_text("50\ntruncated\n", encoding="utf-8")
+            out_res.append(runner.JobResult(ok=True, input=str(inp), output=str(out), label=label))
+        return out_res
+
+    monkeypatch.setattr(runner, "run_many", _fake_run)
+    failures: list[str] = []
+    res = microsolv.run(cfg, specs, {"dmso": []}, lambda _s: {"H": 31.8}, failures=failures)
+    assert res is None
+    assert len(failures) == 1 and "truncated SOLVATOR" in failures[0]
+    sdir = d / "microsolv"
+    assert (sdir / "EtOH_dmso_solvator.stale.out").exists()
+    assert (sdir / "EtOH_dmso_solvator.solvator.stale.xyz").exists()
+
+
+def test_l13_pkasso_cache_lock_thread_safety():
+    """L13: Concurrent clear_caches() + cache reads/writes never raise KeyError."""
+    import threading
+    from dftfig import pka_pkasso
+
+    errors: list[Exception] = []
+
+    def _clearer():
+        for _ in range(200):
+            try:
+                pka_pkasso.clear_caches()
+            except Exception as exc:
+                errors.append(exc)
+
+    def _reader():
+        for i in range(200):
+            try:
+                with pka_pkasso._CACHE_LOCK:
+                    pka_pkasso._STARTS[f"exe_{i % 5}"] = ""
+                    _ = pka_pkasso._STARTS.get(f"exe_{i % 5}")
+            except Exception as exc:
+                errors.append(exc)
+
+    threads = [threading.Thread(target=_clearer), threading.Thread(target=_reader),
+               threading.Thread(target=_reader)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+

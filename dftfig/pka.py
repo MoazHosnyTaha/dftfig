@@ -48,8 +48,9 @@ SITES: tuple[Site, ...] = (
     Site("sulfonic acid", "[SX4](=O)(=O)[OX2H1]", "acid", -1.5, 3,
          "Fully ionized at every physiological pH."),
     Site("phosphonic/phosphate OH", "[PX4](=O)[OX2H1]", "acid", 2.0, 2,
-         "First ionization only; the second is around pKa 7 and is not modelled.",
-         claim="heteroatoms"),
+         "Polyprotic phosphate/phosphonate OH: sequential ionizations on the same phosphorus "
+         "are assigned class averages (~2.0, ~6.5, ~12.3).",
+         claim="anchor"),
     Site("acyl sulfonamide", "[CX3](=O)[NX3H1][SX4](=O)(=O)", "acid", 4.5, 2,
          "A carboxylic-acid bioisostere and about as acidic."),
     Site("alpha-amino acid carboxyl", "[NX3][CX4][CX3](=O)[OX2H1]", "acid", 2.2, 4,
@@ -147,7 +148,8 @@ KNOWN_WEAKNESSES = (
     "reported as ordinary phenols or alcohols and come out several units too high.",
     "Ring substituent effects are not modelled: a nitro or polyfluoro substituent can move "
     "a phenol or an aniline by 3 units and the class average will not follow it.",
-    "Only the first ionization of a polyprotic acid is modelled.",
+    "Sequential ionizations of polyprotic acids and diamines use class-average offsets "
+    "(e.g. phosphate pKa1/pKa2/pKa3 ~ 2.0/6.5/12.3; 1,2-diamine second N shifted by -3.6).",
     "Tautomers are taken as drawn; the model does not search for the most acidic tautomer. "
     "The guanidine and amidine rules are still written for one tautomer.",
     "The class values were set against compounds that are also in the test reference table "
@@ -288,6 +290,53 @@ def predict_sites(mol: Chem.Mol) -> list[dict]:
         elif sys_id not in best or s["pKa"] > best[sys_id]["pKa"]:
             best[sys_id] = s
     keep.extend(best.values())
+
+    # M7: Polyprotic phosphate/phosphonate OH sequential ionization (same P atom):
+    # 1st OH stays at 2.0, 2nd OH -> 6.5 (dianion at pH 7.4), 3rd OH (H3PO4) -> 12.3.
+    _PHOS_PKAS = (2.0, 6.5, 12.3)
+    phos_groups: dict[int, list[dict]] = {}
+    for s in keep:
+        if s["rule"] == "phosphonic/phosphate OH":
+            o_atom = neutral.GetAtomWithIdx(s["atom"])
+            p_nb = next((nb.GetIdx() for nb in o_atom.GetNeighbors() if nb.GetAtomicNum() == 15), None)
+            if p_nb is not None:
+                phos_groups.setdefault(p_nb, []).append(s)
+    for grp in phos_groups.values():
+        grp.sort(key=lambda d: d["atom"])
+        for rank, site_dict in enumerate(grp):
+            site_dict["pKa"] = _PHOS_PKAS[min(rank, len(_PHOS_PKAS) - 1)]
+            if rank >= 1:
+                site_dict["rule"] = f"phosphonic/phosphate OH (pKa{rank + 1})"
+
+    # M7: Electrostatic depression on vicinal acyclic 1,2-diamines (N-CH2-CH2-N, e.g. EDTA):
+    # protonating the first aliphatic amine lowers a 2-carbon-bridged partner by ~3.6 units
+    # (matching piperazine distal N at 5.6 and experimental EDTA pKa3 = 6.16).
+    _ALIPH_AMINE_RULES = {
+        "primary aliphatic amine",
+        "secondary aliphatic amine",
+        "tertiary aliphatic amine",
+        "beta-amino alcohol",
+        "amine alpha to a carbonyl",
+    }
+    aliph_bases = {s["atom"]: s for s in keep if s["kind"] == "base" and s["rule"] in _ALIPH_AMINE_RULES}
+    depressed: set[int] = set()
+    for n1 in sorted(aliph_bases):
+        if n1 in depressed:
+            continue
+        a1 = neutral.GetAtomWithIdx(n1)
+        for c1 in a1.GetNeighbors():
+            if c1.GetAtomicNum() != 6:
+                continue
+            for c2 in c1.GetNeighbors():
+                if c2.GetIdx() == n1 or c2.GetAtomicNum() != 6:
+                    continue
+                for a2 in c2.GetNeighbors():
+                    n2 = a2.GetIdx()
+                    if n2 > n1 and n2 in aliph_bases and n2 not in depressed:
+                        aliph_bases[n2]["pKa"] = round(float(aliph_bases[n2]["pKa"]) - 3.6, 1)
+                        aliph_bases[n2]["rule"] = f"{aliph_bases[n2]['rule']} (vicinal diamine distal N)"
+                        depressed.add(n2)
+
     keep.sort(key=lambda d: (d["kind"], -d["pKa"]))
     return keep
 

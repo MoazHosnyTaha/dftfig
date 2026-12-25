@@ -359,7 +359,7 @@ def collect(cfg: dict) -> pd.DataFrame:
 
 
 def _fold_heavy_values(mol, values: list[float]) -> list[float] | None:
-    """Sum bonded H values onto their heavy atom; return NaN on H rows, or None on mismatch."""
+    """Fold bonded H values onto their heavy neighbor(s), splitting bridging Hs equally (L3)."""
     if mol is None or mol.GetNumAtoms() != len(values):
         return None
     heavy_ids = {a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() > 1}
@@ -371,10 +371,13 @@ def _fold_heavy_values(mol, values: list[float]) -> list[float] | None:
             v = float(values[a.GetIdx()])
             if pd.isna(v):
                 continue
-            for nb in a.GetNeighbors():
-                if nb.GetIdx() in acc:
-                    if not pd.isna(acc[nb.GetIdx()]):
-                        acc[nb.GetIdx()] += v
+            heavy_nbrs = [nb.GetIdx() for nb in a.GetNeighbors() if nb.GetIdx() in acc]
+            if not heavy_nbrs:
+                continue
+            share = v / len(heavy_nbrs)
+            for nb_idx in heavy_nbrs:
+                if not pd.isna(acc[nb_idx]):
+                    acc[nb_idx] += share
     nan = float("nan")
     return [acc[i] if i in acc else nan for i in range(len(values))]
 
@@ -382,10 +385,10 @@ def _fold_heavy_values(mol, values: list[float]) -> list[float] | None:
 def _fukui_summary_row(name: str, medium: str, t: pd.DataFrame) -> dict | None:
     """Top heavy-atom electrophilic and nucleophilic sites from a condensed Fukui table.
 
-    Prefers the hydrogen-folded heavy-atom columns (``omega_plus_folded_eV``,
-    ``omega_minus_folded_eV``) when present and non-empty so ``descriptors.csv`` matches
-    ``covalent_reactivity.png`` identically, falling back to raw ``omega_plus_eV`` /
-    ``omega_minus_eV`` (or ``f_plus`` / ``f_minus``) otherwise.
+    Prefers hydrogen-folded heavy-atom columns (``omega_plus_folded_eV`` for local
+    electrophilicity and ``f_minus_folded`` for local nucleophilicity via the Fukui function
+    f-) when present and non-empty so ``descriptors.csv`` matches ``covalent_reactivity.png``
+    identically, falling back to raw ``omega_plus_eV`` / ``f_plus`` and ``f_minus`` otherwise.
     """
     if t is None or t.empty or "element" not in t.columns or "atom_index_1based" not in t.columns:
         return None
@@ -406,15 +409,13 @@ def _fukui_summary_row(name: str, medium: str, t: pd.DataFrame) -> dict | None:
     else:
         return None
 
-    wm_col = (
-        "omega_minus_folded_eV"
-        if "omega_minus_folded_eV" in pool.columns and pool["omega_minus_folded_eV"].notna().any()
-        else ("omega_minus_eV" if "omega_minus_eV" in pool.columns and pool["omega_minus_eV"].notna().any() else None)
+    fm_col = (
+        "f_minus_folded"
+        if "f_minus_folded" in pool.columns and pool["f_minus_folded"].notna().any()
+        else ("f_minus" if "f_minus" in pool.columns and pool["f_minus"].notna().any() else None)
     )
-    if wm_col is not None:
-        n_row = pool.loc[pool[wm_col].idxmax()]
-    elif "f_minus" in pool.columns and pool["f_minus"].notna().any():
-        n_row = pool.loc[pool["f_minus"].idxmax()]
+    if fm_col is not None:
+        n_row = pool.loc[pool[fm_col].idxmax()]
     else:
         return None
 
@@ -424,7 +425,7 @@ def _fukui_summary_row(name: str, medium: str, t: pd.DataFrame) -> dict | None:
         "most_electrophilic_atom": f"{e_row['element']}{int(e_row['atom_index_1based'])}",
         "max_omega_plus_eV": float(e_row[wp_col]) if wp_col is not None else float("nan"),
         "most_nucleophilic_atom": f"{n_row['element']}{int(n_row['atom_index_1based'])}",
-        "max_omega_minus_eV": float(n_row[wm_col]) if wm_col is not None else float("nan"),
+        "max_f_minus": float(n_row[fm_col]),
     }
 
 
@@ -481,7 +482,6 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
                 "f_plus": fp, "f_minus": fm, "f_zero": (fp + fm) / 2.0,
                 "dual_descriptor": df_, "multiphilic_descriptor": omega * df_,
                 "omega_plus_eV": omega * fp,
-                "omega_minus_eV": omega * fm,
             })
         t = pd.DataFrame(rows)
         mol = mols.get(name)
@@ -489,12 +489,12 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
                 and [a.GetSymbol().upper() for a in mol.GetAtoms()]
                 == [str(e).strip().upper() for e in t["element"].tolist()]):
             wp_f = _fold_heavy_values(mol, t["omega_plus_eV"].tolist())
-            wm_f = _fold_heavy_values(mol, t["omega_minus_eV"].tolist())
+            fm_f = _fold_heavy_values(mol, t["f_minus"].tolist())
             df_f = _fold_heavy_values(mol, t["dual_descriptor"].tolist())
             if wp_f is not None:
                 t["omega_plus_folded_eV"] = wp_f
-            if wm_f is not None:
-                t["omega_minus_folded_eV"] = wm_f
+            if fm_f is not None:
+                t["f_minus_folded"] = fm_f
             if df_f is not None:
                 t["dual_descriptor_folded"] = df_f
 
@@ -519,7 +519,7 @@ def fukui(cfg: dict) -> dict[str, pd.DataFrame]:
             dd = pd.DataFrame()
         if not dd.empty and "molecule" in dd.columns and "medium" in dd.columns:
             fcols = ["most_electrophilic_atom", "max_omega_plus_eV",
-                     "most_nucleophilic_atom", "max_omega_minus_eV"]
+                     "most_nucleophilic_atom", "max_f_minus", "max_omega_minus_eV"]
             dd = dd.drop(columns=[c for c in fcols if c in dd.columns])
             s_df = pd.DataFrame(summary_rows)
             dd = dd.merge(s_df, on=["molecule", "medium"], how="left")

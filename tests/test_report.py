@@ -286,6 +286,7 @@ def test_microsolvation_tables_and_spin_density_title_in_report(run):
         {"molecule": "FLUO", "solvent": "water", "n_atoms": 42, "xtb_preopt": True,
          "cycles": 100, "converged": False, "state": "not converged (step limit)"},
     ]).to_csv(work / "cluster_opt_microsolv.csv", index=False)
+    cfg["figures"]["which"] = list(cfg["figures"]["which"]) + ["spin_density"]
     Image.new("RGB", (80, 60), "white").save(work / "figures" / "spin_density.png")
 
     blocks, _, _ = _text(cfg)
@@ -421,6 +422,7 @@ def test_week3_report_cluster_restarts_13c_tables_and_protonation_provenance(run
          "converged": True, "state": "converged"},
     ]).to_csv(work / "cluster_opt_microsolv.csv", index=False)
 
+    cfg["figures"]["which"] = list(cfg["figures"]["which"]) + ["nmr_spectrum"]
     Image.new("RGB", (80, 60), "white").save(work / "figures" / "nmr_13c_spectrum.png")
 
     blocks, cite, text = _text(cfg)
@@ -478,6 +480,7 @@ def test_medchem_bridges_report_tables_methods_and_citations(run):
         "files": "CAFF_water.mol2;CAFF_water.pqr;CAFF_water.sdf",
     }]).to_csv(work / "charges" / "charges_summary.csv", index=False)
 
+    cfg["figures"]["which"] = list(cfg["figures"]["which"]) + ["covalent_reactivity"]
     Image.new("RGB", (80, 60), "white").save(work / "figures" / "covalent_reactivity.png")
 
     blocks, cite, text = _text(cfg)

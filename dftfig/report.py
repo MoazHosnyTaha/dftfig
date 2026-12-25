@@ -135,8 +135,38 @@ class Cites:
 
 
 # ----------------------------------------------------------------------------- the data
+_FIGURE_COMPANIONS: dict[str, tuple[str, ...]] = {
+    "nmr_spectrum": ("nmr_13c_spectrum", "nmr_microsolv_spectrum", "nmr_13c_microsolv_spectrum"),
+}
+
+
 def _read_csv(path: Path):
-    return pd.read_csv(path) if path.exists() else None
+    """Read a CSV safely, returning None with a warning on empty or corrupt files (L9)."""
+    from .theme import warn
+    if not path.exists():
+        return None
+    try:
+        if path.stat().st_size == 0:
+            warn(f"report: ignoring empty CSV {path.name}")
+            return None
+        return pd.read_csv(path)
+    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+        warn(f"report: could not read {path.name} ({exc}) - skipped")
+        return None
+
+
+def _allowed_figure_stems(cfg: dict) -> list[str]:
+    """Ordered list of figure PNG stems enabled by ``figures.which`` plus companion plots (L9)."""
+    which = list((cfg.get("figures") or {}).get("which") or [])
+    stems: list[str] = []
+    for name in which:
+        s = str(name).strip()
+        if s and s not in stems:
+            stems.append(s)
+        for comp in _FIGURE_COMPANIONS.get(s, ()):
+            if comp not in stems:
+                stems.append(comp)
+    return stems
 
 
 def gather(cfg: dict) -> dict:
@@ -154,9 +184,16 @@ def gather(cfg: dict) -> dict:
     fig_dir = work / "figures"
     figures = []
     if fig_dir.exists():
-        for p in sorted(fig_dir.glob("*.png")):
-            if not p.name.startswith("_"):
-                figures.append(p)
+        allowed = _allowed_figure_stems(cfg)
+        if allowed:
+            for stem in allowed:
+                p = fig_dir / f"{stem}.png"
+                if p.is_file() and not p.name.startswith("_"):
+                    figures.append(p)
+        else:
+            for p in sorted(fig_dir.glob("*.png")):
+                if not p.name.startswith("_"):
+                    figures.append(p)
     return {
         "work": work, "manifest": manifest, "verify": verify,
         "descriptors": _read_csv(work / "descriptors.csv"),
@@ -684,9 +721,9 @@ def provenance_text(data: dict) -> str:
 
 
 # --------------------------------------------------------------------------- the blocks
-def _f(x, n=2):
+def _f(x, n=2, na: str = ""):
     if pd.isna(x):
-        return ""
+        return na
     v = float(x)
     if abs(v) < 0.5 * (10 ** (-n)):
         v = 0.0
@@ -750,6 +787,8 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
             ("esp_vs_min_kcal", "Vs,min (kcal/mol)"),
             ("esp_area_total_A2", "Area (A^2)"),
             ("esp_pi_kcal", "Pi (kcal/mol)"),
+            ("esp_var_pos_kcal2", "sigma_+^2"),
+            ("esp_var_neg_kcal2", "sigma_-^2"),
             ("esp_var_tot_kcal2", "sigma_tot^2"),
             ("esp_nu", "nu"),
         ]
@@ -759,7 +798,7 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
             if pd.isna(r.get("esp_vs_max_kcal")):
                 continue
             esp_rows.append([str(r["molecule"])] + [
-                _f(r[k], 3 if k == "esp_nu" else (1 if k == "esp_area_total_A2" else 2))
+                _f(r[k], 3 if k == "esp_nu" else (1 if k == "esp_area_total_A2" else 2), na="—")
                 for k, _ in esp_cols
             ])
         if esp_rows:
@@ -809,56 +848,91 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
                        c_rows,
                        "Exported integer-conserved partial-charge files for MD parameterization and docking."))
 
+    def _nmr_env_tags(r, is_h: bool) -> str:
+        tags: list[str] = []
+        if is_h and _as_bool(getattr(r, "exchangeable", False)):
+            tags.append("exchangeable")
+        if _as_bool(getattr(r, "diastereotopic", False)):
+            tags.append("diastereotopic*")
+        return (", " + ", ".join(tags)) if tags else ""
+
     nme = data.get("nmr_env")
     if nme is not None and len(nme):
         multi_med = "medium" in nme.columns and nme["medium"].dropna().nunique() > 1
         nrows = []
+        has_diast_h = False
         for (mname, med_val), g in nme[nme["element"] == "H"].groupby(["molecule", "medium"], sort=False):
-            parts = [f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H" + (", exchangeable" if _as_bool(r.exchangeable) else "") + ")"
-                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            parts = []
+            for r in g.sort_values("shift_ppm", ascending=False).itertuples():
+                if _as_bool(getattr(r, "diastereotopic", False)):
+                    has_diast_h = True
+                parts.append(f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H{_nmr_env_tags(r, True)})")
             nrows.append([mname, str(med_val), "; ".join(parts)] if multi_med else [mname, "; ".join(parts)])
         if nrows:
             cols_h = (["Molecule", "Medium", "Computed 1H shifts, ppm (protons)"] if multi_med
                       else ["Molecule", "Computed 1H shifts, ppm (protons)"])
-            blocks.append(("table", cols_h, nrows,
-                           "GIAO shifts against the computed reference, one entry per proton "
-                           "environment. No coupling is modelled."))
+            cap_h = ("GIAO shifts against the computed reference, one entry per proton "
+                     "environment. No coupling is modelled.")
+            if has_diast_h:
+                cap_h += (" * Diastereotopic nuclei are averaged by topological connectivity; "
+                          "individual nuclei are chemically inequivalent.")
+            blocks.append(("table", cols_h, nrows, cap_h))
         c13_rows = []
+        has_diast_c = False
         for (mname, med_val), g in nme[nme["element"] == "C"].groupby(["molecule", "medium"], sort=False):
-            parts = [f"{r.shift_ppm:.1f} ({int(r.n_atoms)}C)"
-                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            parts = []
+            for r in g.sort_values("shift_ppm", ascending=False).itertuples():
+                if _as_bool(getattr(r, "diastereotopic", False)):
+                    has_diast_c = True
+                parts.append(f"{r.shift_ppm:.1f} ({int(r.n_atoms)}C{_nmr_env_tags(r, False)})")
             c13_rows.append([mname, str(med_val), "; ".join(parts)] if multi_med else [mname, "; ".join(parts)])
         if c13_rows:
             cols_c = (["Molecule", "Medium", "Computed 13C shifts, ppm (carbons)"] if multi_med
                       else ["Molecule", "Computed 13C shifts, ppm (carbons)"])
-            blocks.append(("table", cols_c, c13_rows,
-                           "GIAO 13C chemical shifts against the computed reference, one entry per "
-                           "symmetry-equivalent carbon environment (proton-decoupled)."))
+            cap_c = ("GIAO 13C chemical shifts against the computed reference, one entry per "
+                     "symmetry-equivalent carbon environment (proton-decoupled).")
+            if has_diast_c:
+                cap_c += (" * Diastereotopic carbons are averaged by topological connectivity; "
+                          "individual sites are chemically inequivalent.")
+            blocks.append(("table", cols_c, c13_rows, cap_c))
 
     nms = data.get("nmr_env_microsolv")
     if nms is not None and len(nms) and "element" in nms:
         ms_rows = []
+        has_ms_diast_h = False
         for (mname, med_val), g in nms[nms["element"] == "H"].groupby(["molecule", "medium"], sort=False):
-            parts = [f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H"
-                     + (", exchangeable" if _as_bool(r.exchangeable) else "") + ")"
-                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            parts = []
+            for r in g.sort_values("shift_ppm", ascending=False).itertuples():
+                if _as_bool(getattr(r, "diastereotopic", False)):
+                    has_ms_diast_h = True
+                parts.append(f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H{_nmr_env_tags(r, True)})")
             ms_rows.append([str(mname), str(med_val), "; ".join(parts)])
         if ms_rows:
+            cap_msh = ("Cluster-continuum GIAO 1H shifts (explicit solvent shell + continuum) "
+                       "against the computed reference, solute atoms only. Each cluster is a "
+                       "single stochastic sample of the solvent shell.")
+            if has_ms_diast_h:
+                cap_msh += (" * Diastereotopic nuclei are averaged by topological connectivity; "
+                            "individual nuclei are chemically inequivalent.")
             blocks.append(("table", ["Molecule", "Medium", "Cluster-continuum 1H shifts, ppm (protons)"],
-                           ms_rows,
-                           "Cluster-continuum GIAO 1H shifts (explicit solvent shell + continuum) "
-                           "against the computed reference, solute atoms only. Each cluster is a "
-                           "single stochastic sample of the solvent shell."))
+                           ms_rows, cap_msh))
         ms_c13_rows = []
+        has_ms_diast_c = False
         for (mname, med_val), g in nms[nms["element"] == "C"].groupby(["molecule", "medium"], sort=False):
-            parts = [f"{r.shift_ppm:.1f} ({int(r.n_atoms)}C)"
-                     for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
+            parts = []
+            for r in g.sort_values("shift_ppm", ascending=False).itertuples():
+                if _as_bool(getattr(r, "diastereotopic", False)):
+                    has_ms_diast_c = True
+                parts.append(f"{r.shift_ppm:.1f} ({int(r.n_atoms)}C{_nmr_env_tags(r, False)})")
             ms_c13_rows.append([str(mname), str(med_val), "; ".join(parts)])
         if ms_c13_rows:
+            cap_msc = ("Cluster-continuum GIAO 13C shifts (explicit solvent shell + continuum) "
+                       "against the computed reference, solute carbons only.")
+            if has_ms_diast_c:
+                cap_msc += (" * Diastereotopic carbons are averaged by topological connectivity; "
+                            "individual sites are chemically inequivalent.")
             blocks.append(("table", ["Molecule", "Medium", "Cluster-continuum 13C shifts, ppm (carbons)"],
-                           ms_c13_rows,
-                           "Cluster-continuum GIAO 13C shifts (explicit solvent shell + continuum) "
-                           "against the computed reference, solute carbons only."))
+                           ms_c13_rows, cap_msc))
 
     co = data.get("cluster_opt")
     if co is not None and len(co):
@@ -1052,8 +1126,25 @@ def to_docx(blocks: list, path: Path) -> Path:
                         for r in p.runs:
                             r.font.size = Pt(8)
         elif kind == "image":
-            doc.add_picture(b[1], width=Inches(6.3))
-            doc.add_paragraph(b[2]).runs[0].italic = True
+            img_p = Path(b[1])
+            embedded = False
+            if img_p.is_file() and img_p.stat().st_size > 0:
+                try:
+                    from PIL import Image
+                    with Image.open(img_p) as im:
+                        im.verify()
+                    doc.add_picture(str(img_p), width=Inches(6.3))
+                    embedded = True
+                except Exception as exc:
+                    from .theme import warn
+                    warn(f"report: could not embed image {img_p.name} ({exc}) - skipped")
+            else:
+                from .theme import warn
+                warn(f"report: skipping missing or empty image {img_p.name}")
+            if embedded:
+                doc.add_paragraph(b[2]).runs[0].italic = True
+            else:
+                doc.add_paragraph(f"[Image omitted: {img_p.name} unreadable or empty] {b[2]}").runs[0].italic = True
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(path))

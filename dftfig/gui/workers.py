@@ -54,8 +54,7 @@ def gather_machine_info(check_orca_version: bool = True) -> dict:
     from .. import discover, pka_pkasso, sterics
 
     importlib.invalidate_caches()
-    pka_pkasso._STARTS.clear()
-    pka_pkasso._PROBED.clear()
+    pka_pkasso.clear_caches()
 
     rep = discover.report()
     orca_ver = discover.orca_version(rep["orca"]) if (check_orca_version and rep["orca"]) else ""

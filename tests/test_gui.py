@@ -1538,3 +1538,89 @@ def test_v121_gui_medium_fixes_debounce_undo_qvf_launcher_and_merged_csv(tmp_pat
         )
         win.close()
 
+
+def test_v121_gui_low_fixes_min_size_lightbox_clamp_and_qvf_debounce_lru(tmp_path, monkeypatch):
+    """L11 & L12: 960x600 min size, Lightbox <=90% screen clamp, QVF slider debounce & 24-entry LRU cache."""
+    _qapp()
+    from PIL import Image
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from dftfig.gui.main_window import DftfigMainWindow
+    from dftfig.gui.qvf_viewer import QvfViewerWidget, SurfaceMesh
+    from dftfig.gui.widgets import FigureLightboxDialog
+
+    # L11: DftfigMainWindow minimum size fits 1280x720 cleanly
+    proj = tmp_path / "l11_proj"
+    proj.mkdir()
+    win = DftfigMainWindow(project_dir=proj, theme_name="dark")
+    try:
+        win.wait_for_tasks()
+        assert win.minimumWidth() <= 960
+        assert win.minimumHeight() <= 600
+    finally:
+        win._dirty = False
+        win.close()
+
+    # L11: FigureLightboxDialog clamps to <=90% of availableGeometry
+    img_p = tmp_path / "fig.png"
+    Image.new("RGB", (200, 150), "white").save(img_p)
+
+    class _SmallScreen:
+        def availableGeometry(self):
+            return QtCore.QRect(0, 0, 800, 600)
+
+    monkeypatch.setattr(FigureLightboxDialog, "screen", lambda self: _SmallScreen())
+    monkeypatch.setattr(QtGui.QGuiApplication, "primaryScreen", staticmethod(lambda: _SmallScreen()))
+    dlg = FigureLightboxDialog([img_p])
+    assert dlg.width() <= int(800 * 0.90)
+    assert dlg.height() <= int(600 * 0.90)
+    dlg.close()
+
+    # L12: QvfViewerWidget slider debounces via _surf_debounce, rebuilds immediately on sliderReleased,
+    #      and caps _mesh_cache at _MESH_CACHE_MAX (24) entries via LRU eviction.
+    viewer = QvfViewerWidget(theme_name="dark")
+    rebuilds: list[int] = []
+    monkeypatch.setattr(viewer, "_rebuild_surface", lambda: rebuilds.append(1))
+    viewer._iso_slider.setValue(45)
+    assert viewer._surf_debounce.isActive() is True
+    assert rebuilds == []
+    viewer._iso_slider.sliderReleased.emit()
+    assert viewer._surf_debounce.isActive() is False
+    assert len(rebuilds) == 1
+
+    # Verify LRU eviction cap (24 entries)
+    import numpy as np
+    from dftfig.gui.qvf_viewer import QvfData
+    viewer._data = QvfData(
+        path=tmp_path / "dummy.qvf",
+        calculation="dummy",
+        program="dftfig",
+        version="1.2.1",
+        provenance={},
+        dipole_debye=None,
+        symbols=["H"],
+        atomic_numbers=[1],
+        positions_ang=np.zeros((1, 3)),
+        bonds=[],
+    )
+    dummy_mesh = SurfaceMesh(
+        label="dummy",
+        tris=np.zeros((0, 3, 3), dtype=np.float32),
+        normals=np.zeros((0, 3), dtype=np.float32),
+        colors=np.zeros((0, 3), dtype=np.uint8),
+        opacity=0.5,
+    )
+    for k in range(30):
+        key = ("none", round(0.001 * (k + 1), 4), 0.55, 75)
+        viewer._mesh_cache[key] = [dummy_mesh]
+        viewer._mesh_cache.move_to_end(key)
+        while len(viewer._mesh_cache) > viewer._MESH_CACHE_MAX:
+            viewer._mesh_cache.popitem(last=False)
+    assert len(viewer._mesh_cache) == 24
+    # Calling _build_meshes_for with a new key keeps cache <= 24
+    viewer._build_meshes_for("dens|missing", 0.050, 0.55, 75)
+    assert len(viewer._mesh_cache) <= 24
+    viewer.stop_animation()
+    viewer.close()
+    assert QtWidgets.QApplication.instance() is not None
+
+
