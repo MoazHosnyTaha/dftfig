@@ -239,7 +239,7 @@ def merge_into_descriptors(work: Path, strain_df: pd.DataFrame) -> None:
     merged.to_csv(desc_path, index=False, float_format="%.6f")
 
 
-def stage(cfg: dict, specs: dict) -> pd.DataFrame:
+def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None) -> pd.DataFrame:
     """Run bioactive / docked pose conformational strain analysis for all 3D inputs."""
     if not cfg.get("strain", {}).get("enabled", False):
         warn("strain.enabled is false - skipping bioactive pose conformational strain")
@@ -266,7 +266,12 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame:
     hopt_jobs: list[tuple[Path, str]] = []
     sp_jobs_direct: list[tuple[Path, str]] = []
 
+    use_sdf_geom = bool(cfg.get("molecules", {}).get("use_sdf_geometry", True))
     for name, spec in specs.items():
+        if not use_sdf_geom and spec.source != "xyz":
+            warn(f"{name}: molecules.use_sdf_geometry is false - skipping pose conformational "
+                 "strain (set molecules.use_sdf_geometry: true to evaluate bioactive pose strain)")
+            continue
         xyz_text, pose_mol = _supplied_pose_xyz(spec)
         if xyz_text is None:
             warn(f"{name}: no supplied 3D pose (SMILES-only or connectivity changed) - "
@@ -388,6 +393,9 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame:
         geom_src = ref_out if (ref_out.exists() and parsers.terminated_normally(ref_out)) else opt_out
         syms_opt, xyz_opt = parsers.geometry(geom_src) if geom_src.exists() else ([], [])
         rmsd = heavy_atom_rmsd(pose_mol, syms_opt, xyz_opt)
+        if pd.isna(rmsd) and pose_mol is None and _spec.source == "xyz":
+            warn(f"{name}/{solvent}: heavy-atom RMSD unavailable (supplied .xyz atom count or "
+                 "element order does not match the companion SMILES)")
 
         strain_kcal = nan
         strain_class = ""
@@ -426,6 +434,8 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame:
                f"heavy-atom RMSD {rmsd_s}{extra}")
         else:
             bad(f"{name}/{solvent}: pose strain unavailable ({status})")
+            if failures is not None:
+                failures.append(f"{name}/{solvent}: pose strain failed ({status})")
 
     df = pd.DataFrame(rows)
     out = work / "pose_strain.csv"

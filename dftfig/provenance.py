@@ -57,7 +57,12 @@ MANIFEST_NAME = "manifest.json"
 #: regardless - but two runs with the same config_sha can have produced Fukui CSVs for
 #: different media. The medium is in the file name and in the `medium` column, so it is
 #: never ambiguous in practice.
-HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble", "uvvis", "nmr", "strain", "export")
+HASH_EXCLUDED_SECTIONS = ("render", "figures", "export")
+
+#: Optional calculation sections that are omitted from the hashable config when every
+#: key inside them is at its default (disabled/legacy) value, preserving legacy v1.0.0/v1.1.0
+#: config_sha hashes while hashing any non-default change to these sections.
+_OPTIONAL_HASH_SECTIONS = ("ensemble", "uvvis", "nmr", "strain")
 
 #: Individual keys excluded for the same reason: they decide where the work happens and
 #: how fast, not what comes out.
@@ -67,8 +72,8 @@ HASH_EXCLUDED_SECTIONS = ("render", "figures", "ensemble", "uvvis", "nmr", "stra
 #:                           recorded separately, parsed from the output itself
 #:   nprocs, maxcore_mb,     parallelism and memory. This is the case the hash exists
 #:   max_parallel_jobs,      for: the same chemistry run on a laptop and on a cluster
-#:   cubes.esp_nprocs        must hash identically, or nobody can use the hash to decide
-#:                           whether two results are comparable.
+#:   cubes.esp_nprocs,       must hash identically, or nobody can use the hash to decide
+#:   ensemble.goat_nprocs    whether two results are comparable.
 #:   resume                  whether finished jobs are reused or redone
 #:
 #: Everything else is in, including theory, basis sets, solvation, population scheme,
@@ -82,6 +87,7 @@ HASH_EXCLUDED_KEYS = (
     "execution.max_parallel_jobs",
     "execution.resume",
     "cubes.esp_nprocs",
+    "ensemble.goat_nprocs",
 )
 
 #: File kinds the manifest tracks - everything a number or a figure rests on.
@@ -104,7 +110,30 @@ HASH_NEUTRAL_AT_DEFAULT = {
     "molecules.protonation_ph": None,
     "theory.stability_check": False,
     "conformers.xtb_preopt": False,
+    # Optional calculation sections (excluded in v1.0.0-v1.2.0; hashed when non-default in v1.2.1+):
+    "ensemble.enabled": False,
+    "ensemble.max_dft": 5,
+    "ensemble.window_kcal": 3.0,
+    "ensemble.xtb_implicit_solvent": True,
+    "ensemble.duplicate_rmsd": 0.15,
+    "ensemble.duplicate_dg": 0.1,
+    "ensemble.energy_unit": "auto",
+    "uvvis.enabled": False,
+    "uvvis.nroots": 20,
+    "uvvis.tda": True,
+    "uvvis.triplets": False,
+    "uvvis.solvent_eq": "noneq",
+    "nmr.enabled": False,
+    "nmr.nuclei": "H",
+    "nmr.functional": "",
+    "nmr.basis": "",
+    "nmr.reference_smiles": "C[Si](C)(C)C",
+    "nmr.explicit_solvent": 0,
+    "nmr.solvator_random": False,
+    "nmr.cluster_xtb_preopt": True,
+    "nmr.cluster_opt_maxiter": 0,
     "nmr.cluster_max_restarts": 2,
+    "nmr.use_ensemble": True,
     "figures.nmr_13c_fwhm_ppm": 0.5,
     "figures.nmr_13c_range_ppm": "-5,220",
     "figures.pka_source": "predict",
@@ -119,11 +148,18 @@ HASH_NEUTRAL_AT_DEFAULT = {
 
 
 # --------------------------------------------------------------------- configuration
-def hashable_config(cfg: dict) -> dict:
+def hashable_config(
+    cfg: dict,
+    *,
+    excluded_sections: tuple[str, ...] | None = None,
+    excluded_keys: tuple[str, ...] | None = None,
+) -> dict:
     """The part of the configuration that can change a number."""
+    excl_sec = HASH_EXCLUDED_SECTIONS if excluded_sections is None else excluded_sections
+    excl_keys = HASH_EXCLUDED_KEYS if excluded_keys is None else excluded_keys
     out: dict = {}
     for section, params in cfg.items():
-        if section in HASH_EXCLUDED_SECTIONS:
+        if section in excl_sec:
             continue
         if not isinstance(params, dict):
             out[section] = params
@@ -131,23 +167,35 @@ def hashable_config(cfg: dict) -> dict:
         kept = {}
         for k, v in params.items():
             key = f"{section}.{k}"
-            if key in HASH_EXCLUDED_KEYS:
+            if key in excl_keys:
                 continue
             if key in HASH_NEUTRAL_AT_DEFAULT and (v == HASH_NEUTRAL_AT_DEFAULT[key]
                                                    or v in (None, "")):
                 continue
             kept[k] = v
+        if not kept and section in _OPTIONAL_HASH_SECTIONS:
+            continue
         out[section] = kept
     return out
 
 
-def config_sha(cfg: dict, length: int = 12) -> str:
+def config_sha(
+    cfg: dict,
+    length: int = 12,
+    *,
+    excluded_sections: tuple[str, ...] | None = None,
+    excluded_keys: tuple[str, ...] | None = None,
+) -> str:
     """Short hash of the number-affecting configuration.
 
     Serialized through YAML with sorted keys so the hash depends on the values and not
     on the order a wizard or a hand-edited file happened to write them in.
     """
-    text = yaml.safe_dump(hashable_config(cfg), sort_keys=True, default_flow_style=False)
+    text = yaml.safe_dump(
+        hashable_config(cfg, excluded_sections=excluded_sections, excluded_keys=excluded_keys),
+        sort_keys=True,
+        default_flow_style=False,
+    )
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:length]
 
 
@@ -387,12 +435,28 @@ def load(cfg: dict) -> dict | None:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _is_archived_output(rel: str) -> bool:
+    """True for archived intermediate/stale ORCA outputs excluded from failed-output checks."""
+    import re
+    name = Path(rel).name
+    if (name.endswith(".stale.out")
+            or name.endswith(".unconverged.out")
+            or name.endswith("_saddle.out")
+            or name.endswith("_xtbopt.out")):
+        return True
+    if re.search(r"_attempt\d+\.out$", name) or re.search(r"_opt_r\d+\.out$", name):
+        return True
+    return False
+
+
 def verify(cfg: dict) -> dict:
     """Compare the manifest with the files on disk.
 
-    Returns {'missing', 'changed', 'unlisted', 'ok', 'config_changed'} - lists of relative
-    paths plus the count that matched. `unlisted` is restricted to the file kinds the manifest
-    tracks, so a user's own notes.txt in the run directory is not reported as a discrepancy.
+    Returns {'missing', 'changed', 'unlisted', 'failed_outputs', 'ok', 'config_changed'} -
+    lists of relative paths plus the count that matched. `unlisted` is restricted to the
+    file kinds the manifest tracks, so a user's own notes.txt in the run directory is not
+    reported as a discrepancy. `failed_outputs` flags active `.out` files that did not
+    terminate normally or failed SCF/geometry convergence.
     """
     man = load(cfg)
     if man is None:
@@ -410,7 +474,7 @@ def verify(cfg: dict) -> dict:
     on_disk = {p.relative_to(work).as_posix() for p in _tracked_files(cfg)
                if p.suffix.lower() in suffixes}
 
-    missing, changed, matched = [], [], 0
+    missing, changed, failed_outputs, matched = [], [], [], 0
     for rel, entry in sorted(listed.items()):
         p = work / rel
         try:
@@ -425,11 +489,20 @@ def verify(cfg: dict) -> dict:
             changed.append(rel)
             continue
         matched += 1
+        if rel.lower().endswith(".out") and not _is_archived_output(rel):
+            if not parsers.terminated_normally(p) or parsers.convergence_failed(p):
+                failed_outputs.append(rel)
     unlisted = sorted(on_disk - set(listed))
     man_sha = man.get("config_sha")
-    config_changed = bool(man_sha and config_sha(cfg) != man_sha)
+    man_excl = man.get("config_sha_excludes") or {}
+    excl_sec = tuple(man_excl["sections"]) if "sections" in man_excl else None
+    excl_keys = tuple(man_excl["keys"]) if "keys" in man_excl else None
+    current_sha = config_sha(cfg, excluded_sections=excl_sec, excluded_keys=excl_keys)
+    config_changed = bool(man_sha and current_sha != man_sha)
     return {"missing": missing, "changed": changed, "unlisted": unlisted,
-            "ok": matched, "config_changed": config_changed, "manifest": man}
+            "failed_outputs": failed_outputs,
+            "ok": matched, "config_changed": config_changed,
+            "current_config_sha": current_sha, "manifest": man}
 
 
 def verify_report(cfg: dict) -> int:
@@ -452,24 +525,32 @@ def verify_report(cfg: dict) -> int:
         bad(f"missing: {rel}")
     for rel in r["changed"]:
         bad(f"changed since the run: {rel}")
+    for rel in r["failed_outputs"]:
+        bad(f"failed or unconverged ORCA output: {rel}")
     for rel in r["unlisted"]:
         warn(f"present but not in the manifest: {rel}")
     if r.get("config_changed"):
-        warn(f"config_sha differs from the manifest ({config_sha(cfg)} vs {man.get('config_sha')}) "
+        cur = r.get("current_config_sha") or config_sha(cfg)
+        warn(f"config_sha differs from the manifest ({cur} vs {man.get('config_sha')}) "
              "- config.yaml was edited after this run")
 
     n_bad = len(r["missing"]) + len(r["changed"])
-    if not n_bad and not r["unlisted"] and not r.get("config_changed"):
+    n_failed = len(r["failed_outputs"])
+    if not n_bad and not n_failed and not r["unlisted"] and not r.get("config_changed"):
         ok(f"{r['ok']} file(s) verified - every one matches the manifest")
         return 0
-    if not n_bad:
-        # Extra files or a later config edit are not file corruption, but still mean the
-        # directory no longer matches the exact manifest.
-        warn(f"{r['ok']} file(s) match, but the manifest is out of date - re-run the stage "
-             f"that wrote them")
+    if n_bad:
+        bad(f"{n_bad} file(s) missing or altered since the manifest was written - the results "
+            f"in this directory are NOT the ones it describes")
         return 1
-    bad(f"{n_bad} file(s) missing or altered since the manifest was written - the results "
-        f"in this directory are NOT the ones it describes")
+    if n_failed:
+        bad(f"{n_failed} ORCA output(s) did not terminate normally or failed to converge - "
+            f"this run is incomplete")
+        return 1
+    # Extra files or a later config edit are not file corruption, but still mean the
+    # directory no longer matches the exact manifest.
+    warn(f"{r['ok']} file(s) match, but the manifest is out of date - re-run the stage "
+         f"that wrote them")
     return 1
 
 

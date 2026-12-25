@@ -441,7 +441,7 @@ def test_microsolv_gates_unconverged_clusters_and_reads_xtb_hessian(tmp_path, mo
     monkeypatch.setattr(runner, "run_many", _fake_orca(results_for))
     seen = {}
 
-    def fake_nmr(cfg_, specs, label, manifest_tag="nmr"):
+    def fake_nmr(cfg_, specs, label, manifest_tag="nmr", **_kw):
         seen["specs"] = sorted(specs)
         return {}
     monkeypatch.setattr(N, "_run_nmr_jobs", fake_nmr)
@@ -1055,7 +1055,7 @@ def test_cluster_continuation_escalates_ram_safely_and_reuses_on_resume(tmp_path
 
     monkeypatch.setattr(runner, "run_many", fake_run_many)
 
-    def fake_nmr(cfg_, specs_, label, manifest_tag="nmr"):
+    def fake_nmr(cfg_, specs_, label, manifest_tag="nmr", **_kw):
         nmr_called.extend(specs_.keys())
         return {("W_microsolv", "dmso"): [
             {"index": 0, "element": "O", "sigma": 300.0},
@@ -1235,8 +1235,13 @@ def test_medchem_bridges_hash_neutral_keys_keep_exact_legacy_sha():
     cfg_iso["cubes"]["esp_analysis_isovalue"] = 0.002
     assert provenance.config_sha(cfg_iso) != base
 
-    # strain and export are excluded side-job / post-processing sections (like nmr/uvvis/ensemble).
-    cfg_side = copy.deepcopy(cfg)
-    cfg_side["strain"]["enabled"] = True
-    cfg_side["export"]["charges"] = True
-    assert provenance.config_sha(cfg_side) == base
+    # M2 (v1.2.1): enabling strain/nmr/uvvis/ensemble changes computed chemistry -> changes sha,
+    # whereas post-processing export.charges and hardware ensemble.goat_nprocs remain hash-neutral.
+    cfg_strain = copy.deepcopy(cfg)
+    cfg_strain["strain"]["enabled"] = True
+    assert provenance.config_sha(cfg_strain) != base
+
+    cfg_export = copy.deepcopy(cfg)
+    cfg_export["export"]["charges"] = True
+    cfg_export["ensemble"]["goat_nprocs"] = 4
+    assert provenance.config_sha(cfg_export) == base

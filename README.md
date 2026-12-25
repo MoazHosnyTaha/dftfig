@@ -76,7 +76,7 @@ If you would rather use an environment you already have, install from the GitHub
 (dftfig is not on PyPI):
 
 ```bash
-pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.2.0"
+pip install "git+https://github.com/MoazHosnyTaha/dftfig.git@v1.2.1"
 ```
 
 That brings RDKit and everything else — but not PyMOL, whose open-source build is not on
@@ -397,7 +397,7 @@ version you ran:
 @software{hassanein_dftfig_2026,
   author    = {Hassanein, Moaz H. T.},
   title     = {{dftfig}: an automated ORCA DFT and figure pipeline for molecular structures},
-  version   = {1.2.0},
+  version   = {1.2.1},
   year      = {2026},
   doi       = {10.5281/zenodo.24472276},
   url       = {https://github.com/MoazHosnyTaha/dftfig},

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import csv
-import shutil
 from pathlib import Path
 
 from PySide6 import QtGui, QtWidgets
@@ -321,17 +320,30 @@ class MedChemTablesWidget(QtWidgets.QWidget):
     def _on_filter_changed(self, text: str) -> None:
         self._views[self._active_key].apply_filter(text)
 
+    def write_active_csv(self, dst: str | Path) -> int:
+        """Write the active table's actual loaded/merged headers and rows to ``dst``."""
+        view = self._views[self._active_key]
+        if not view._headers or not view._all_rows:
+            return 0
+        out = Path(dst)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("w", encoding="utf-8", newline="") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(view._headers)
+            writer.writerows(view._all_rows)
+        return len(view._all_rows)
+
     def export_active_csv(self) -> None:
         view = self._views[self._active_key]
-        src = view.csv_path
-        if src is None or not src.is_file():
+        if not view._headers or not view._all_rows:
             QtWidgets.QMessageBox.information(self, "Export CSV", f"No CSV available for {self._active_key} yet.")
             return
+        stem = view.csv_path.stem if view.csv_path is not None else self._active_key
         dst, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
             "Export CSV Table",
-            str(self._project_dir / f"{src.stem}_export.csv"),
+            str(self._project_dir / f"{stem}_export.csv"),
             "CSV Files (*.csv)",
         )
         if dst:
-            shutil.copy2(src, dst)
+            self.write_active_csv(dst)

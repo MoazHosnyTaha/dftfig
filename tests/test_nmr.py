@@ -103,9 +103,9 @@ def test_the_nmr_job_puts_the_nuclei_block_after_the_coordinates(make_cfg, tmp_p
     assert inp.name == "m_water_nmr.inp"
 
 
-def test_the_nmr_settings_do_not_change_the_main_config_hash(make_cfg):
+def test_the_nmr_settings_hash_when_non_default(make_cfg):
     from dftfig import provenance
-    assert provenance.config_sha(make_cfg()) == provenance.config_sha(
+    assert provenance.config_sha(make_cfg()) != provenance.config_sha(
         make_cfg(**{"nmr.enabled": True, "nmr.nuclei": "H,C"}))
 
 

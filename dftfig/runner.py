@@ -187,7 +187,7 @@ def _keyword_line_of(path: Path) -> str | None:
 
 
 def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
-    """Chemistry-affecting %blocks (%cpcm, %tddft, %eprnmr, %freq, %plots, %solvator, %scf, %basis), normalized."""
+    """Chemistry-affecting %blocks (%cpcm, %tddft, %eprnmr, %freq, %plots, %solvator, %scf, %basis, %output), normalized."""
     if from_output:
         if "INPUT FILE" not in text:
             return {}
@@ -198,7 +198,7 @@ def _significant_blocks(text: str, from_output: bool) -> dict[str, str]:
         lines = [raw.strip() for raw in text.splitlines()]
 
     wanted = ("%cpcm", "%tddft", "%eprnmr", "%freq", "%plots",
-              "%solvator", "%scf", "%basis")
+              "%solvator", "%scf", "%basis", "%output")
     found: dict[str, str] = {}
     cur_name: str | None = None
     cur_lines: list[str] = []
@@ -240,31 +240,121 @@ def _strip_stabperform(scf_block: str | None) -> str | None:
     return " | ".join(kept)
 
 
+def _input_echo(text: str, from_output: bool) -> str | None:
+    if not from_output:
+        return text
+    if "INPUT FILE" not in text:
+        return None
+    return text.split("INPUT FILE", 1)[1].split("****END OF INPUT****", 1)[0]
+
+
 def _solute_sha_of(text: str, from_output: bool) -> str | None:
     """Extract `# dftfig: solute_sha256 <hex>` from an input file or its ORCA output echo."""
-    if from_output:
-        if "INPUT FILE" not in text:
-            return None
-        src = text.split("INPUT FILE", 1)[1].split("****END OF INPUT****", 1)[0]
-    else:
-        src = text
+    src = _input_echo(text, from_output)
+    if src is None:
+        return None
     m = re.search(r"#\s*dftfig:\s*solute_sha256\s+([0-9a-fA-F]+)", src)
     return m.group(1).lower() if m else None
 
 
+def _geom_sha_of(text: str, from_output: bool) -> str | None:
+    """Extract `# dftfig_geom_sha256: <hex>` from an input file or its ORCA output echo."""
+    src = _input_echo(text, from_output)
+    if src is None:
+        return None
+    m = re.search(r"#\s*dftfig_geom_sha256:\s*([0-9a-fA-F]+)", src)
+    return m.group(1).lower() if m else None
+
+
+def _xyzfile_info(text: str, from_output: bool) -> tuple[int, int, str] | None:
+    """Extract (charge, mult, filename) from `* xyzfile <q> <m> <file>`."""
+    src = _input_echo(text, from_output)
+    if src is None:
+        return None
+    for raw in src.splitlines():
+        line = (raw.split(">", 1)[1].strip()
+                if from_output and raw.lstrip().startswith("|") and ">" in raw
+                else raw.strip())
+        m = re.match(r"^\*\s*xyzfile\s+(-?\d+)\s+(\d+)\s+(\S+)", line, flags=re.IGNORECASE)
+        if m:
+            return int(m.group(1)), int(m.group(2)), m.group(3)
+    return None
+
+
+def _optimize_hydrogens_flag(text: str, from_output: bool) -> bool:
+    """Return True if a %geom block requests `OptimizeHydrogens true`."""
+    src = _input_echo(text, from_output)
+    if src is None:
+        return False
+    in_geom = False
+    for raw in src.splitlines():
+        line = (raw.split(">", 1)[1].strip()
+                if from_output and raw.lstrip().startswith("|") and ">" in raw
+                else raw.strip())
+        low = line.lower()
+        if not in_geom:
+            if low.startswith("%geom") and (len(low) == 5 or low[5].isspace()):
+                if re.search(r"\boptimizehydrogens\s+true\b", low):
+                    return True
+                if not (low.endswith(" end") or low == "%geom end"):
+                    in_geom = True
+        else:
+            if re.search(r"\boptimizehydrogens\s+true\b", low):
+                return True
+            if low == "end" or low.endswith(" end"):
+                in_geom = False
+    return False
+
+
+_SADDLE_OPT_TIERS = {"looseopt": 0, "opt": 1, "tightopt": 2, "verytightopt": 3}
+_SADDLE_SCF_TIERS = {"sloppyscf": 0, "normalscf": 1, "tightscf": 2, "verytightscf": 3}
+_SADDLE_GRID_TIERS = {"defgrid1": 1, "defgrid2": 2, "defgrid3": 3}
+
+
+def _is_saddle_tightening(want: str, have: str, out: Path) -> bool:
+    """True when `out` is a promoted saddle-escape minimum whose only keyword delta is tighter Opt/SCF/Grid."""
+    saddle_out = out.with_name(out.stem + "_saddle.out")
+    if not saddle_out.exists():
+        return False
+
+    def _split_tier(kw_line: str) -> tuple[list[str], int, int, int]:
+        toks = kw_line.lstrip("!").split()
+        other: list[str] = []
+        opt_t, scf_t, grid_t = -1, 1, 2  # ORCA defaults: NormalSCF, DefGrid2
+        for t in toks:
+            low = t.lower()
+            if low in _SADDLE_OPT_TIERS:
+                opt_t = _SADDLE_OPT_TIERS[low]
+            elif low in _SADDLE_SCF_TIERS:
+                scf_t = _SADDLE_SCF_TIERS[low]
+            elif low in _SADDLE_GRID_TIERS:
+                grid_t = _SADDLE_GRID_TIERS[low]
+            else:
+                other.append(t)
+        return other, opt_t, scf_t, grid_t
+
+    w_other, w_opt, w_scf, w_grid = _split_tier(want)
+    h_other, h_opt, h_scf, h_grid = _split_tier(have)
+    if w_other != h_other:
+        return False
+    return (h_opt >= w_opt and h_scf >= w_scf and h_grid >= w_grid
+            and (h_opt > w_opt or h_scf > w_scf or h_grid > w_grid))
+
+
 def _keywords_changed(inp: Path, out: Path) -> tuple[str, str] | None:
-    """(old, new) when a finished output was produced at a different level of theory.
+    """(old, new) when a finished output was produced at a different level of theory or input state.
 
     `resume` reuses any job that terminated normally, which is right for an interrupted
-    run and wrong after the functional, basis, solvation or spectral block is changed: the
-    numbers would stay at the old level while the figure footnote claims the new one.
-    Process count (%pal) and memory (%maxcore) are excluded so a core-count change still
-    resumes.
+    run and wrong after the functional, basis, solvation, charge/multiplicity, geometry,
+    or spectral/population block is changed: the numbers would stay at the old level while
+    the figure footnote claims the new one. Process count (%pal) and memory (%maxcore) are
+    excluded so a core-count change still resumes.
     """
     want, have = _keyword_line_of(inp), _keyword_line_of(out)
     if want is None or have is None:
         return None
-    if want != have:
+    saddle_promoted = out.with_name(out.stem + "_saddle.out").exists()
+    if want != have and not (saddle_promoted and _is_saddle_tightening(want, have, out)):
         return have, want
     try:
         inp_txt = inp.read_text(encoding="utf-8", errors="replace")
@@ -274,10 +364,49 @@ def _keywords_changed(inp: Path, out: Path) -> tuple[str, str] | None:
     if "INPUT FILE" not in out_txt:
         return None
     echo = out_txt.split("INPUT FILE", 1)[1].split("****END OF INPUT****", 1)[0]
+
+    # Charge and spin multiplicity in `* xyzfile <charge> <mult> <file>`.
+    want_xyz = _xyzfile_info(inp_txt, from_output=False)
+    have_xyz = _xyzfile_info(out_txt, from_output=True)
+    if want_xyz and have_xyz and (want_xyz[0], want_xyz[1]) != (have_xyz[0], have_xyz[1]):
+        return (f"charge/multiplicity: {have_xyz[0]} {have_xyz[1]}",
+                f"charge/multiplicity: {want_xyz[0]} {want_xyz[1]}")
+
+    # Geometry SHA-256 (for saddle-promoted or microsolv-continued outputs, compare against
+    # the archived initial attempt so unchanged resumed runs remain idempotent).
+    want_gsha = _geom_sha_of(inp_txt, from_output=False)
+    origin_txt = out_txt
+    for origin_cand in (
+        out.with_name(out.stem + "_saddle.out"),
+        out.with_name(out.stem + "_attempt1.out"),
+        out.with_name(out.stem + "_attempt0.out"),
+    ):
+        if origin_cand.exists():
+            try:
+                origin_txt = origin_cand.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                origin_txt = out_txt
+            break
+    have_gsha = _geom_sha_of(origin_txt, from_output=True)
+    if want_gsha and have_gsha and want_gsha != have_gsha:
+        return f"geom_sha256: {have_gsha}", f"geom_sha256: {want_gsha}"
+    if (have_gsha is None and out.stem.endswith("_pose_sp")
+            and want_xyz and have_xyz and want_xyz[2] != have_xyz[2]):
+        return f"xyzfile: {have_xyz[2]}", f"xyzfile: {want_xyz[2]}"
+
     want_sha = _solute_sha_of(inp_txt, from_output=False)
     have_sha = _solute_sha_of(out_txt, from_output=True)
     if want_sha and have_sha and want_sha != have_sha:
         return f"solute_sha256: {have_sha}", f"solute_sha256: {want_sha}"
+
+    # %geom OptimizeHydrogens flag (catches strain.relax_hydrogens toggles without
+    # invalidating microsolv continuation %geom keywords like InHess/MaxIter/Trust).
+    want_opth = _optimize_hydrogens_flag(inp_txt, from_output=False)
+    have_opth = _optimize_hydrogens_flag(out_txt, from_output=True)
+    if want_opth != have_opth:
+        return (f"%geom OptimizeHydrogens: {'true' if have_opth else 'false'}",
+                f"%geom OptimizeHydrogens: {'true' if want_opth else 'false'}")
+
     want_b = _significant_blocks(inp_txt, from_output=False)
     have_b = _significant_blocks(out_txt, from_output=True)
     # If a previous run recovered from a diverging SCF stability check via _drop_stability(),
@@ -307,12 +436,15 @@ def run_job(cfg: dict, inp: Path, label: str = "") -> JobResult:
     tools = _orca_tools(cfg["execution"]["orca_path"])
 
     if cfg["execution"]["resume"] and out.exists() and parsers.terminated_normally(out):
-        stale = _keywords_changed(inp, out)
-        if stale is None:
-            return JobResult(ok=True, input=str(inp), output=str(out), reused=True,
-                             wall_s=parsers.wall_time_s(out) or 0.0, label=label)
-        note(f"{label or inp.stem}: recomputing, the level of theory changed\n"
-             f"      was: {stale[0]}\n      now: {stale[1]}")
+        if parsers.convergence_failed(out):
+            note(f"{label or inp.stem}: recomputing, previous output did not converge")
+        else:
+            stale = _keywords_changed(inp, out)
+            if stale is None:
+                return JobResult(ok=True, input=str(inp), output=str(out), reused=True,
+                                 wall_s=parsers.wall_time_s(out) or 0.0, label=label)
+            note(f"{label or inp.stem}: recomputing, the level of theory or input changed\n"
+                 f"      was: {stale[0]}\n      now: {stale[1]}")
 
     if cfg["execution"]["dry_run"]:
         return JobResult(ok=True, input=str(inp), output=None, dry_run=True, label=label)
@@ -352,6 +484,17 @@ def run_job(cfg: dict, inp: Path, label: str = "") -> JobResult:
             return JobResult(ok=False, input=str(inp), output=str(out), label=label,
                              error=f"timed out after {cfg['execution']['timeout_min']} min",
                              wall_s=time.time() - t0)
+        except BaseException:
+            if proc is not None and proc.poll() is None:
+                try:
+                    _kill_tree(proc, signal.SIGTERM)
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        _kill_tree(proc, signal.SIGKILL)
+                except Exception:
+                    pass
+            raise
         finally:
             if proc is not None:
                 _unregister(proc)
@@ -399,6 +542,9 @@ def run_job(cfg: dict, inp: Path, label: str = "") -> JobResult:
     if not parsers.terminated_normally(out):
         return JobResult(ok=False, input=str(inp), output=str(out), label=label,
                          error=parsers.error_message(out), wall_s=wall)
+    if parsers.convergence_failed(out):
+        return JobResult(ok=False, input=str(inp), output=str(out), label=label,
+                         error="SCF or geometry optimization did not converge", wall_s=wall)
 
     res = JobResult(ok=True, input=str(inp), output=str(out), wall_s=wall, label=label,
                     energy=parsers.final_energy(out))

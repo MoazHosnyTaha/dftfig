@@ -255,6 +255,13 @@ def collect(cfg: dict) -> pd.DataFrame:
                                 row[f"adiabatic_{tag}_multiplicity"] = m_ion
 
             notes = list(extra_notes)
+            if parsers.convergence_failed(sp):
+                notes.append("property single point SCF did not converge")
+            if opt.exists() and parsers.convergence_failed(opt):
+                notes.append("geometry optimization did not converge")
+            for ion_label, ion_p in (("cation", cat), ("anion", ani)):
+                if ion_p.exists() and parsers.convergence_failed(ion_p):
+                    notes.append(f"{ion_label} single point SCF did not converge")
             if hl and hl.get("e_lumo_eV", -1) > 0:
                 notes.append("LUMO above vacuum level")
             k_ea = row.get("EA_eV_koopmans")

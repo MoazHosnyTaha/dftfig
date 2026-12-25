@@ -150,6 +150,8 @@ def build_all(cfg: dict, specs: dict) -> dict:
             warn(f"{name}: conformer has {mol.GetNumAtoms()} atoms vs {spec.mol.GetNumAtoms()} "
                  "in the source - using the conformer, atom indices follow it")
         spec.mol = mol
+        # An ETKDG-generated conformer is not a user-supplied 3D pose (B7).
+        spec.has_3d = False
         write_xyz(mol, outdir / f"{name}_start.xyz",
                   comment=f"{name} charge {spec.charge:+d} mult {spec.multiplicity} "
                           f"ETKDGv3/{cfg['conformers']['forcefield']}")

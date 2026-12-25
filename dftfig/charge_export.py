@@ -157,16 +157,35 @@ def conserve_charges(
 
 
 # ------------------------------------------------------------------ SYBYL .mol2 typing
-def _is_carboxylate_carbon(atom: Chem.Atom) -> bool:
-    if atom.GetAtomicNum() != 6 or atom.GetDegree() != 3:
-        return False
+def _is_oxoanion_center(atom: Chem.Atom) -> bool:
+    """Resonance-equivalent oxoanion center whose terminal oxygens take Tripos ``O.co2``.
+
+    Covers carboxylates (R-CO2-), bicarbonates (HO-CO2-), phosphates/phosphonates
+    (P(=O)([O-])...), and sulfonates/mesylates/tosylates (R-S(=O)2[O-]).
+    Excludes 3-terminal-O carbonate (RDKit's MOL2 parser rejects >2 O.co2 on C.2)
+    and nitro groups (Tripos types nitro oxygens as O.2 on N.pl3).
+    """
+    z = atom.GetAtomicNum()
     term_o = [
         nb for nb in atom.GetNeighbors()
         if nb.GetAtomicNum() == 8 and nb.GetDegree() == 1
     ]
-    if len(term_o) != 2:
+    if not any(o.GetFormalCharge() == -1 for o in term_o):
         return False
-    return any(o.GetFormalCharge() == -1 for o in term_o)
+    if z == 6:
+        # Carboxylate (R-COO-) and bicarbonate (HO-COO-): exactly 2 terminal oxygens on sp2 C.
+        return atom.GetDegree() == 3 and len(term_o) == 2
+    if z == 15:
+        # Phosphate / phosphonate mono- or di-anion: >=2 terminal oxygens with at least one O-.
+        return len(term_o) >= 2
+    if z == 16:
+        # Sulfonate / mesylate / tosylate / sulfate: >=3 terminal oxygens with at least one O-.
+        return len(term_o) >= 3
+    return False
+
+
+# Backwards-compatible alias
+_is_carboxylate_carbon = _is_oxoanion_center
 
 
 def _is_guanidinium_carbon(atom: Chem.Atom) -> bool:
@@ -332,7 +351,7 @@ def sybyl_atom_type(atom: Chem.Atom, mol: Chem.Mol, *, _ar_atoms: set[int] | Non
     if z == 8:
         if deg == 1:
             nb = atom.GetNeighbors()[0]
-            if _is_carboxylate_carbon(nb):
+            if _is_oxoanion_center(nb):
                 return "O.co2"
             if any(b.GetBondType() == Chem.BondType.DOUBLE for b in atom.GetBonds()):
                 return "O.2"
@@ -396,8 +415,11 @@ def sybyl_bond_type(
     elif bond.GetIsAromatic() and ti in ("C.ar", "N.ar") and tj in ("C.ar", "N.ar"):
         return "ar"
 
-    # Carboxylate C-O bonds -> ar (pairs with O.co2 for exact RDKit round-trip).
-    if {ti, tj} == {"C.2", "O.co2"} and (_is_carboxylate_carbon(ai) or _is_carboxylate_carbon(aj)):
+    # Resonance-equivalent oxoanion bonds (carboxylate, bicarbonate, phosphate, sulfonate)
+    # -> ar (pairs with O.co2 for exact RDKit round-trip and formal-charge recovery).
+    if ("O.co2" in (ti, tj)
+            and ((ti == "O.co2" and _is_oxoanion_center(aj))
+                 or (tj == "O.co2" and _is_oxoanion_center(ai)))):
         return "ar"
     # Amide C(=O)-N bond -> am.
     if {ti, tj} == {"C.2", "N.am"}:
@@ -674,6 +696,8 @@ def export_run(
 
     written: list[Path] = []
     summary_rows: list[dict] = []
+    n_sp_found = 0
+    n_scheme_missing = 0
 
     for name, spec in specs.items():
         if mol_filter and name != mol_filter:
@@ -683,6 +707,7 @@ def export_run(
             if not (sp.exists() and parsers.terminated_normally(sp)):
                 warn(f"{name}/{solv}: completed property single point missing - charge export skipped")
                 continue
+            n_sp_found += 1
             syms, coords = parsers.geometry(sp)
             if len(coords) != spec.mol.GetNumAtoms():
                 warn(f"{name}/{solv}: geometry atom count ({len(coords)}) disagrees with "
@@ -691,6 +716,7 @@ def export_run(
             try:
                 used_scheme, raw, target_q = resolve_charges(cfg, sp, spec.mol, req_scheme)
             except ValueError as exc:
+                n_scheme_missing += 1
                 warn(f"{name}/{solv}: {exc}")
                 continue
 
@@ -748,7 +774,12 @@ def export_run(
         ok(f"exported partial charges for {len(summary_rows)} molecule/medium pair(s) "
            f"({', '.join(fmts)}) -> {target_dir}")
     else:
-        warn("charge export: no completed property single points found to export")
+        if n_sp_found > 0 and n_scheme_missing > 0:
+            warn(f"charge export: requested {req_scheme!r} charges were not computed in the "
+                 f"completed property single point(s) (set property.population: {req_scheme} and "
+                 f"re-run sp, or use --scheme auto)")
+        else:
+            warn("charge export: no completed property single points found to export")
     return written
 
 

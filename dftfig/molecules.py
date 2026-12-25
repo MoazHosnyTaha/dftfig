@@ -317,6 +317,7 @@ def load_molecules(cfg: dict) -> dict[str, MoleculeSpec]:
     elif limit > len(specs):
         warn(f"molecules.limit = {limit} but only {len(specs)} molecule(s) were found")
 
+    _assign_neutral_parents(specs)
     _apply_protonation_ph(cfg, specs)
     _check_elements(cfg, specs)
     return {s.name: s for s in specs}
@@ -408,6 +409,27 @@ def _select_protonation_engine(cfg: dict) -> tuple[str, str]:
     return "smarts", ""
 
 
+def _assign_neutral_parents(specs: list[MoleculeSpec]) -> None:
+    """Record a neutralized parent molecule for organic drug-domain inputs.
+
+    Ensures downstream RDKit clogP, HBD, logD7.4, and CNS MPO descriptors are always
+    evaluated on the canonical neutral parent (while leaving permanently charged
+    quaternary ammoniums, radicals, and transition-metal complexes untouched), even
+    when an already-ionized SDF is supplied or ``protonation_ph`` makes no change.
+    """
+    from . import pka, properties
+    for spec in specs:
+        if spec.parent_mol is not None:
+            continue
+        if properties.outside_drug_domain(spec.mol, multiplicity=spec.multiplicity):
+            continue
+        try:
+            neutral_parent = pka._neutral(spec.mol)
+            spec.parent_mol = Chem.AddHs(Chem.Mol(neutral_parent))
+        except Exception:
+            spec.parent_mol = Chem.Mol(spec.mol)
+
+
 def _apply_protonation_ph(cfg: dict, specs: list[MoleculeSpec]) -> None:
     """Optionally generate the dominant protonation microspecies at ``molecules.protonation_ph``."""
     raw_ph = cfg.get("molecules", {}).get("protonation_ph")
@@ -455,6 +477,10 @@ def _apply_protonation_ph(cfg: dict, specs: list[MoleculeSpec]) -> None:
             spec.notes.append(f"protonation_ph={ph:g} skipped ({why})")
             continue
 
+        if spec.parent_mol is None:
+            neutral_parent = pka._neutral(spec.mol)
+            spec.parent_mol = Chem.AddHs(Chem.Mol(neutral_parent))
+
         # Run selected engine (with clean SMARTS fallback if pKasso fails on a specific compound).
         res = None
         if engine_kind == "pkasso":
@@ -473,10 +499,6 @@ def _apply_protonation_ph(cfg: dict, specs: list[MoleculeSpec]) -> None:
         if not res["changed"]:
             spec.protonation_changed = False
             continue
-
-        # Preserve neutral parent structure for downstream RDKit clogP/TPSA/HBD/logD/CNS MPO.
-        neutral_parent = pka._neutral(spec.mol)
-        spec.parent_mol = Chem.AddHs(Chem.Mol(neutral_parent))
 
         prot_heavy = res["mol"]
         had_3d = bool(spec.has_3d)

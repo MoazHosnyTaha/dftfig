@@ -217,7 +217,8 @@ def solute_matches(solute_symbols: list[str], cluster_symbols: list[str]) -> boo
     return cluster_symbols[:len(solute_symbols)] == solute_symbols
 
 
-def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
+def run(cfg: dict, specs: dict, refs: dict, element_refs,
+        *, failures: list[str] | None = None) -> tuple | None:
     """Cluster-continuum shieldings for every closed-shell molecule in every non-gas solvent.
 
     `element_refs(solvent)` returns {element: reference shielding} for that solvent.
@@ -266,7 +267,11 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
                                           solute_sha256=solute_digest(new_solute)))
             jobs.append((inp, f"{name} / {solvent} / SOLVATOR ({n_solv} solvent)"))
             placed[(name, solvent)] = d / f"{name}_{solvent}_solvator.solvator.xyz"
-    runner.run_many(cfg, jobs)
+    solv_res = runner.run_many(cfg, jobs)
+    if failures is not None and not dry_run:
+        for r in solv_res:
+            if not r.get("ok"):
+                failures.append(f"{r.get('label') or r.get('input')}: {r.get('error') or 'SOLVATOR failed'}")
     if dry_run:
         return None
 
@@ -295,7 +300,6 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         cdir.mkdir(parents=True, exist_ok=True)
         set_aside_old_cluster(cdir, cname, solvent, xyz.read_text())
         (cdir / f"{cname}_start.xyz").write_text(xyz.read_text())
-        (work / cname / f"{cname}_start.xyz").write_text(xyz.read_text())
         if preopt:
             inp = cdir / f"{cname}_{solvent}_xtbopt.inp"
             inp.write_text(xtb_preopt_input(f"{cname}_start.xyz", cspec.charge, cspec.multiplicity,
@@ -336,7 +340,7 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
                       and parsers.terminated_normally(out))
             if left.exists() and not reused:
                 left.replace(cdir / f"{stem}_opt.stale.carthess")
-        geom, hess_name = restart or (None, None)
+        geom, hess_name = restart or (f"{cspec.name}_start.xyz", None)
         blocks, geom_lines = [], []
         if preopt and not restart:
             xout, xxyz, xhess = (cdir / f"{stem}_xtbopt.{e}" for e in ("out", "xyz", "hess"))
@@ -446,6 +450,8 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         status.append(row)
         if not row["converged"]:
             warn(f"{name}/{solvent}: cluster optimization {row['state']} - left out of the cluster NMR")
+            if failures is not None:
+                failures.append(f"{name}/{solvent}: cluster optimization {row['state']}")
             del clusters[(name, solvent)]
     if status:
         cols = ["molecule", "solvent", "n_atoms", "xtb_preopt", "cycles", "total_cycles",
@@ -455,9 +461,11 @@ def run(cfg: dict, specs: dict, refs: dict, element_refs) -> tuple | None:
         (ok if n_ok == len(status) else warn)(
             f"{n_ok}/{len(status)} cluster optimizations converged -> cluster_opt_{SUFFIX}.csv")
 
-    # 3. GIAO on the clusters --------------------------------------------------------------
+    # 3. GIAO on the clusters (only converged (molecule, solvent) pairs — M10) --------------
+    converged_targets = [(cs.name, solv) for (_name, solv), (cs, _, _) in clusters.items()]
     got = N._run_nmr_jobs(cfg, {cs.name: cs for cs, _, _ in clusters.values()},
-                          "GIAO shieldings (cluster)", manifest_tag="nmr_microsolv")
+                          "GIAO shieldings (cluster)", manifest_tag="nmr_microsolv",
+                          targets=converged_targets, failures=failures)
     atoms, envs = [], []
     for (name, solvent), (cspec, n_solute, n_total) in clusters.items():
         rows = got.get((cspec.name, solvent))

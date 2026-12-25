@@ -287,7 +287,7 @@ def summarize(tab: pd.DataFrame, parent: str, n_goat_window: int, main_row=None)
 
 
 # ---------------------------------------------------------------------------- the stage
-def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
+def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None) -> pd.DataFrame | None:
     """Run the ensemble stage for every molecule; returns the summary table."""
     import yaml
 
@@ -329,6 +329,8 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
     for r in res:
         if not r.get("ok"):
             warn(f"{r.get('label') or r.get('input')}: GOAT failed - {r.get('error', 'see its output file')}")
+            if failures is not None:
+                failures.append(f"{r.get('label') or r.get('input')}: GOAT failed")
 
     # 2. select, write the conformers as molecules of the sub-run -----------------------------
     sub = sub_config(cfg, root)
@@ -382,6 +384,8 @@ def stage(cfg: dict, specs: dict) -> pd.DataFrame | None:
         rc = pipeline_main([s, "-c", str(cfg_path)])
         if rc:
             bad(f"ensemble sub-run stopped at stage {s}")
+            if failures is not None:
+                failures.append(f"ensemble sub-run failed at stage {s}")
             return None
 
     # 4. rank, merge, weight, average -----------------------------------------------------------

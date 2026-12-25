@@ -98,6 +98,32 @@ def write_cube(cube: Cube, path: str | Path, comment2: str | None = None) -> Pat
     return path
 
 
+def _esp_matches_density(dens_path: Path, esp_path: Path) -> tuple[bool, str]:
+    """Validate that a cached esp.cube matches eldens.cube in mtime, grid, and geometry."""
+    try:
+        st_d, st_e = dens_path.stat(), esp_path.stat()
+    except OSError as exc:
+        return False, str(exc)
+    if st_e.st_size <= 0:
+        return False, "empty esp.cube"
+    if st_e.st_mtime < st_d.st_mtime:
+        return False, "esp.cube is older than eldens.cube"
+    try:
+        d = read_cube(dens_path)
+        e = read_cube(esp_path)
+    except Exception as exc:
+        return False, f"unreadable cube ({exc})"
+    if d.shape != e.shape:
+        return False, f"grid shape mismatch ({e.shape} vs {d.shape})"
+    if not np.allclose(d.origin, e.origin, atol=1e-4):
+        return False, "grid origin mismatch"
+    if not np.allclose(d.axes, e.axes, atol=1e-4):
+        return False, "grid axes mismatch"
+    if d.atom_z != e.atom_z or not np.allclose(d.atom_xyz, e.atom_xyz, atol=1e-3):
+        return False, "molecular geometry mismatch"
+    return True, ""
+
+
 def esp_cube(cfg: dict, name: str, solvent: str) -> Path | None:
     """Evaluate V(r) on the density-cube grid with orca_vpot and write esp.cube."""
     work = Path(cfg["execution"]["work_dir"]) / name / solvent
@@ -106,12 +132,15 @@ def esp_cube(cfg: dict, name: str, solvent: str) -> Path | None:
     gbw = work / f"{base}.gbw"
     target = work / "esp.cube"
 
-    if target.exists() and cfg["execution"]["resume"]:
-        ok(f"{name}/{solvent}: reusing {target.name}")
-        return target
     if not dens.exists():
         warn(f"{name}/{solvent}: {dens.name} missing - cannot build the MEP")
         return None
+    if target.exists() and cfg["execution"]["resume"]:
+        matches, reason = _esp_matches_density(dens, target)
+        if matches:
+            ok(f"{name}/{solvent}: reusing {target.name}")
+            return target
+        warn(f"{name}/{solvent}: cached {target.name} is stale ({reason}) - recomputing")
     if not gbw.exists():
         warn(f"{name}/{solvent}: {gbw.name} missing - cannot build the MEP")
         return None
@@ -186,6 +215,10 @@ def surface_esp_stats(cfg: dict, name: str, solvent: str) -> dict:
     if not (d.exists() and e.exists()):
         return {}
     dens, esp = read_cube(d), read_cube(e)
+    if dens.data.shape != esp.data.shape:
+        warn(f"{name}/{solvent}: eldens.cube ({dens.data.shape}) and esp.cube ({esp.data.shape}) "
+             "have different grid shapes - skipping surface ESP stats")
+        return {}
     iso = float(cfg["render"]["density_isovalue"])
     band = (dens.data > iso * 0.8) & (dens.data < iso * 1.25)
     if not band.any():

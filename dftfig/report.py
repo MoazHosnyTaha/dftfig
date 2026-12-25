@@ -541,8 +541,10 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
             f"on the optimized geometries {_in_media(so['solvents'])} in ORCA {orca_v}. Chemical shifts are "
             f"delta = sigma(ref) - sigma, "
             f"with the reference ({nm_.get('reference_smiles', 'C[Si](C)(C)C')}) optimized and its "
-            f"shielding calculated at the same level. Nuclei equivalent by connectivity were averaged "
-            f"(fast exchange), so each environment is one line, and no spin-spin coupling is modelled."
+            f"shielding calculated at the same level. Nuclei equivalent by molecular graph symmetry "
+            f"(topological connectivity) were averaged (note: diastereotopic nuclei are grouped by "
+            f"connectivity rather than fast exchange), so each environment is one line, and no "
+            f"spin-spin coupling is modelled."
             f"{extra_txt} The shifts are from the {_join(src) or 'single optimized structure'}.")
         ms = data.get("nmr_env_microsolv")
         if ms is not None and len(ms):
@@ -615,17 +617,32 @@ def methods(cfg: dict, data: dict, cite: Cites) -> list[str]:
     if ps_df is not None and len(ps_df):
         st_cfg = c.get("strain") or cfg.get("strain", {})
         relax_h = bool(st_cfg.get("relax_hydrogens", True))
-        h_clause = (
-            "Hydrogen positions on each supplied 3D pose were relaxed at the geometry-optimization "
-            "level while holding all heavy atoms fixed (ORCA OptimizeHydrogens), followed by a "
-            if relax_h else
-            "Each supplied 3D pose was evaluated directly with a "
-        )
+        levels = ({str(x).strip().lower() for x in ps_df["energy_level"].dropna()}
+                  if "energy_level" in ps_df else {"sp"})
+        opt_only = levels == {"opt"}
+        if opt_only:
+            eval_clause = (
+                "Hydrogen positions on each supplied 3D pose were relaxed at the geometry-optimization "
+                "level while holding all heavy atoms fixed (ORCA OptimizeHydrogens), and energies were "
+                "compared directly at the optimization level in the same implicit medium, "
+                if relax_h else
+                "Each supplied 3D pose was evaluated directly with a single-point calculation at the "
+                "geometry-optimization level in the same implicit medium, "
+            )
+        else:
+            eval_clause = (
+                "Hydrogen positions on each supplied 3D pose were relaxed at the geometry-optimization "
+                "level while holding all heavy atoms fixed (ORCA OptimizeHydrogens), followed by a "
+                "single-point calculation at the property level in the same implicit medium, "
+                if relax_h else
+                "Each supplied 3D pose was evaluated directly with a single-point calculation at the "
+                "property level in the same implicit medium, "
+            )
         paras.append(
             f"Bioactive pose conformational strain was evaluated against the unconstrained solution "
             f"DFT minimum (electronic energy differences without harmonic free-energy corrections, "
             f"following the triage thresholds of Perola and Charifson {cite('perola2004')}). "
-            f"{h_clause}single-point calculation at the property level in the same implicit medium, "
+            f"{eval_clause}"
             f"and symmetry-corrected heavy-atom RMSD values were computed with RDKit {cite('rdkit')}.")
     chg_df = data.get("charges_summary")
     if chg_df is not None and len(chg_df):
@@ -657,11 +674,12 @@ def provenance_text(data: dict) -> str:
         s += " Library versions: " + ", ".join(f"{k} {v}" for k, v in libs.items()) + "."
     v = data["verify"]
     if v is not None:
-        bad = len(v["missing"]) + len(v["changed"]) + len(v["unlisted"])
+        n_failed = len(v.get("failed_outputs") or [])
+        bad = len(v["missing"]) + len(v["changed"]) + len(v["unlisted"]) + n_failed
         s += (f" Verification against the manifest at the time of this report: {v['ok']} file(s) match"
-              + ("; none missing, changed or unlisted." if not bad else
+              + ("; none missing, changed, failed or unlisted." if not bad else
                  f"; {len(v['missing'])} missing, {len(v['changed'])} changed, "
-                 f"{len(v['unlisted'])} not in the manifest."))
+                 f"{n_failed} failed output(s), {len(v['unlisted'])} not in the manifest."))
     return s
 
 
@@ -793,22 +811,27 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
 
     nme = data.get("nmr_env")
     if nme is not None and len(nme):
+        multi_med = "medium" in nme.columns and nme["medium"].dropna().nunique() > 1
         nrows = []
-        for (mname, _med), g in nme[nme["element"] == "H"].groupby(["molecule", "medium"], sort=False):
+        for (mname, med_val), g in nme[nme["element"] == "H"].groupby(["molecule", "medium"], sort=False):
             parts = [f"{r.shift_ppm:.2f} ({int(r.n_atoms)}H" + (", exchangeable" if _as_bool(r.exchangeable) else "") + ")"
                      for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
-            nrows.append([mname, "; ".join(parts)])
+            nrows.append([mname, str(med_val), "; ".join(parts)] if multi_med else [mname, "; ".join(parts)])
         if nrows:
-            blocks.append(("table", ["Molecule", "Computed 1H shifts, ppm (protons)"], nrows,
+            cols_h = (["Molecule", "Medium", "Computed 1H shifts, ppm (protons)"] if multi_med
+                      else ["Molecule", "Computed 1H shifts, ppm (protons)"])
+            blocks.append(("table", cols_h, nrows,
                            "GIAO shifts against the computed reference, one entry per proton "
                            "environment. No coupling is modelled."))
         c13_rows = []
-        for (mname, _med), g in nme[nme["element"] == "C"].groupby(["molecule", "medium"], sort=False):
+        for (mname, med_val), g in nme[nme["element"] == "C"].groupby(["molecule", "medium"], sort=False):
             parts = [f"{r.shift_ppm:.1f} ({int(r.n_atoms)}C)"
                      for r in g.sort_values("shift_ppm", ascending=False).itertuples()]
-            c13_rows.append([mname, "; ".join(parts)])
+            c13_rows.append([mname, str(med_val), "; ".join(parts)] if multi_med else [mname, "; ".join(parts)])
         if c13_rows:
-            blocks.append(("table", ["Molecule", "Computed 13C shifts, ppm (carbons)"], c13_rows,
+            cols_c = (["Molecule", "Medium", "Computed 13C shifts, ppm (carbons)"] if multi_med
+                      else ["Molecule", "Computed 13C shifts, ppm (carbons)"])
+            blocks.append(("table", cols_c, c13_rows,
                            "GIAO 13C chemical shifts against the computed reference, one entry per "
                            "symmetry-equivalent carbon environment (proton-decoupled)."))
 
@@ -859,11 +882,23 @@ def build_blocks(cfg: dict) -> tuple[list, Cites]:
     if uvs is not None and len(uvs):
         def nm(r, a, b):
             return "" if pd.isna(r[a]) else f"{r[a]:.0f} ({r[b]:.3f})"
-        urows = [[r["molecule"], str(int(r["n_states"])), nm(r, "first_bright_nm", "first_bright_fosc"),
-                  nm(r, "strongest_nm", "strongest_fosc"), f"{r['last_state_nm']:.0f}"]
-                 for _, r in uvs.iterrows()]
-        blocks.append(("table", ["Molecule", "States", "First bright band, nm (f)",
-                                 "Strongest band, nm (f)", "Last computed state (nm)"], urows,
+        multi_uv = "medium" in uvs.columns and uvs["medium"].dropna().nunique() > 1
+        urows = [
+            ([r["molecule"], str(r["medium"]), str(int(r["n_states"])),
+              nm(r, "first_bright_nm", "first_bright_fosc"),
+              nm(r, "strongest_nm", "strongest_fosc"), f"{r['last_state_nm']:.0f}"]
+             if multi_uv else
+             [r["molecule"], str(int(r["n_states"])),
+              nm(r, "first_bright_nm", "first_bright_fosc"),
+              nm(r, "strongest_nm", "strongest_fosc"), f"{r['last_state_nm']:.0f}"])
+            for _, r in uvs.iterrows()
+        ]
+        ucols = (["Molecule", "Medium", "States", "First bright band, nm (f)",
+                  "Strongest band, nm (f)", "Last computed state (nm)"]
+                 if multi_uv else
+                 ["Molecule", "States", "First bright band, nm (f)",
+                  "Strongest band, nm (f)", "Last computed state (nm)"])
+        blocks.append(("table", ucols, urows,
                        "TDDFT vertical excitations. A bright band is one with oscillator strength "
                        "f of at least 0.01. The spectrum is complete only down to the wavelength of "
                        "the last computed state."))

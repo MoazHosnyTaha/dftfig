@@ -116,11 +116,21 @@ def shift_tables(mol, sigma: dict, ref: dict, name: str, medium: str, source: st
 
 
 # ---------------------------------------------------------------------------------- the jobs
-def _run_nmr_jobs(cfg: dict, specs: dict, label: str, manifest_tag: str = "nmr") -> dict:
+def _run_nmr_jobs(
+    cfg: dict,
+    specs: dict,
+    label: str,
+    manifest_tag: str = "nmr",
+    *,
+    targets: list[tuple[str, str]] | None = None,
+    failures: list[str] | None = None,
+) -> dict:
     """GIAO single points at the optimized geometry of each spec; {(name, solvent): rows}."""
     from . import orca_io, parsers, runner
     from .theme import warn
     work = Path(cfg["execution"]["work_dir"])
+    dry_run = bool(cfg.get("execution", {}).get("dry_run", False))
+    target_set = set(targets) if targets is not None else None
     jobs = []
     for name, spec in list(specs.items()):
         if spec.multiplicity != 1:
@@ -132,6 +142,8 @@ def _run_nmr_jobs(cfg: dict, specs: dict, label: str, manifest_tag: str = "nmr")
             specs = {k: v for k, v in specs.items() if k != name}
             continue
         for solvent in cfg["solvation"]["solvents"]:
+            if target_set is not None and (name, solvent) not in target_set:
+                continue
             optxyz = work / name / solvent / f"{name}_{solvent}_opt.xyz"
             if not optxyz.exists():
                 warn(f"{name}/{solvent}: optimized geometry missing - skipped for NMR")
@@ -142,19 +154,23 @@ def _run_nmr_jobs(cfg: dict, specs: dict, label: str, manifest_tag: str = "nmr")
     for r in res:
         if not r.get("ok"):
             warn(f"{r.get('label') or r.get('input')}: NMR job failed - {r.get('error', 'see its output')}")
+            if failures is not None and not dry_run:
+                failures.append(f"{r.get('label') or r.get('input')}: {r.get('error') or 'NMR failed'}")
     runner.write_manifest(cfg, res, manifest_tag)
     out = {}
     for name in specs:
         for solvent in cfg["solvation"]["solvents"]:
+            if target_set is not None and (name, solvent) not in target_set:
+                continue
             f = work / name / solvent / f"{name}_{solvent}_nmr.out"
-            if f.exists() and parsers.terminated_normally(f):
+            if f.exists() and parsers.terminated_normally(f) and not parsers.convergence_failed(f):
                 rows = parsers.shieldings(f)
                 if rows:
                     out[(name, solvent)] = rows
     return out
 
 
-def reference_rows(cfg: dict) -> dict:
+def reference_rows(cfg: dict, *, failures: list[str] | None = None) -> dict:
     """{solvent: shielding rows of the reference compound}, optimizing it first at the main level."""
     from rdkit import Chem
     from rdkit.Chem import AllChem
@@ -183,17 +199,22 @@ def reference_rows(cfg: dict) -> dict:
     start.write_text(Chem.MolToXYZBlock(mol), encoding="utf-8")
     jobs = [(orca_io.write_input(cfg, spec, s, "opt"), f"reference {smi} / {s} / optimization")
             for s in cfg["solvation"]["solvents"]]
-    runner.run_many(cfg, jobs)
+    ref_opt_res = runner.run_many(cfg, jobs)
+    if failures is not None and not cfg.get("execution", {}).get("dry_run", False):
+        for r in ref_opt_res:
+            if not r.get("ok"):
+                failures.append(f"{r.get('label') or r.get('input')}: {r.get('error') or 'failed'}")
     for s in cfg["solvation"]["solvents"]:
         out = work / REFERENCE_NAME / s / f"{REFERENCE_NAME}_{s}_opt.out"
         if out.exists() and parsers.imaginary_modes(out, float(cfg["theory"]["imaginary_cutoff"])):
             warn(f"the reference compound has an imaginary mode in {s}; its shielding is that of a saddle point")
-    found = _run_nmr_jobs(cfg, {REFERENCE_NAME: spec}, "reference shielding", manifest_tag="nmr_ref")
+    found = _run_nmr_jobs(cfg, {REFERENCE_NAME: spec}, "reference shielding",
+                          manifest_tag="nmr_ref", failures=failures)
     return {s: found[(REFERENCE_NAME, s)] for s in cfg["solvation"]["solvents"]
             if (REFERENCE_NAME, s) in found}
 
 
-def stage(cfg: dict, specs: dict):
+def stage(cfg: dict, specs: dict, *, failures: list[str] | None = None):
     """Run the NMR stage; returns (atoms table, environments table) or None."""
     import copy
 
@@ -209,13 +230,15 @@ def stage(cfg: dict, specs: dict):
     banner("nmr", f"GIAO shieldings of {', '.join(elements)} referenced to {cfg['nmr']['reference_smiles']}")
     work = Path(cfg["execution"]["work_dir"])
 
-    refs = reference_rows(cfg)
+    refs = reference_rows(cfg, failures=failures)
     if cfg["execution"]["dry_run"]:
         return None
     if not refs:
         bad("the reference calculation did not finish - no shifts can be computed")
+        if failures is not None:
+            failures.append("NMR reference shielding failed")
         return None
-    own = _run_nmr_jobs(cfg, specs, "GIAO shieldings", manifest_tag="nmr")
+    own = _run_nmr_jobs(cfg, specs, "GIAO shieldings", manifest_tag="nmr", failures=failures)
 
     # conformer ensemble: shieldings for every weighted conformer
     ens = {}
@@ -231,7 +254,8 @@ def stage(cfg: dict, specs: dict):
         want = {c: s for c, s in sub_specs.items() if c in set(conf["conformer"])}
         if want:
             step(f"NMR for {len(want)} weighted conformers from the ensemble")
-            got = _run_nmr_jobs(sub, want, "GIAO shieldings (conformer)", manifest_tag="nmr_ensemble")
+            got = _run_nmr_jobs(sub, want, "GIAO shieldings (conformer)",
+                                manifest_tag="nmr_ensemble", failures=failures)
             for parent, g in conf.groupby("parent"):
                 for solvent in cfg["solvation"]["solvents"]:
                     g_solv = g[g["medium"] == solvent] if "medium" in g.columns else (
@@ -295,5 +319,5 @@ def stage(cfg: dict, specs: dict):
                 except (KeyError, ValueError):
                     pass
             return out
-        microsolv.run(cfg, specs, refs, _refs)
+        microsolv.run(cfg, specs, refs, _refs, failures=failures)
     return atoms_df, envs_df

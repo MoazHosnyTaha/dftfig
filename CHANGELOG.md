@@ -4,6 +4,32 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [semantic versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-25 - audit fixes: resume invalidation, subprocess cleanup, provenance & GUI lifecycle
+
+### Fixed
+
+- **Process cleanup & non-zero exit codes (`dftfig/__main__.py`, `dftfig/runner.py`, `dftfig/provenance.py`, `dftfig/gui/workers.py`, `dftfig/gui/main_window.py`):**
+  - Installed a `SIGTERM` handler in the CLI entry point that stops active ORCA process trees and exits `130` (matching `SIGINT`), and added `PipelineRunner.wait_stopped()` in `DftfigMainWindow.closeEvent()` so closing the GUI never orphans running ORCA/MPI workers.
+  - Fixed the `max_parallel_jobs == 1` serial branch in `runner.run_job()` so `KeyboardInterrupt` / `BaseException` kills the active ORCA process tree before `_unregister(proc)` clears `_LIVE`, then re-raises.
+  - `dft run` / `python -m dftfig` now return exit code `1` whenever any final post-continuation ORCA calculation fails or fails to converge (while self-healed saddle escapes and microsolvation continuations that converge still exit `0`).
+  - Extended `provenance.verify()` and `dft verify` with `failed_outputs` detection so active `.out` files that did not terminate normally or failed convergence cause a non-zero exit instead of certifying an incomplete run (excluding archived `*.stale.out`, `*.unconverged.out`, `*_attempt*.out`, `*_saddle.out`, and `*_xtbopt.out`).
+- **Resume invalidation & provenance integrity (`dftfig/orca_io.py`, `dftfig/runner.py`, `dftfig/cubes.py`, `dftfig/descriptors.py`, `dftfig/provenance.py`):**
+  - Emitted `# dftfig_geom_sha256:` in `orca_io.write_input()` for every stage and updated `runner._keywords_changed()` to compare `* xyzfile <charge> <mult>`, `# dftfig_geom_sha256:` (respecting saddle-promoted and microsolv-continued origins), `%output` population blocks, and `%geom OptimizeHydrogens`—invalidating stale outputs when charges, multiplicities, pH/geometries, population schemes, or `strain.relax_hydrogens` change while preserving post-saddle-escape idempotency.
+  - Validated cached `esp.cube` against `eldens.cube` (mtime, non-empty size, grid shape, origin, axes, and atom coordinates) before reusing, recomputing `orca_vpot` on mismatch and guarding shape mismatches in `surface_esp_stats()`.
+  - Checked `parsers.convergence_failed()` in `runner.run_job()`, `descriptors.collect()` warnings, and `dft status` (`unconverged`).
+  - Removed `ensemble`, `uvvis`, `nmr`, and `strain` from `HASH_EXCLUDED_SECTIONS` while registering their defaults in `HASH_NEUTRAL_AT_DEFAULT` (and moving `ensemble.goat_nprocs` to `HASH_EXCLUDED_KEYS`) so default configs keep the exact legacy `config_sha` (`6fb99591d8ba`), non-default changes to those sections update `config_sha`, and archived `v1.1.0`/`v1.2.0` manifests still verify cleanly.
+- **Scientific inputs, strain, microsolvation, charge export & report (`dftfig/molecules.py`, `dftfig/geom.py`, `dftfig/strain.py`, `dftfig/microsolv.py`, `dftfig/nmr.py`, `dftfig/config.py`, `dftfig/charge_export.py`, `dftfig/report.py`):**
+  - Always neutralized organic drug-domain inputs onto `spec.parent_mol` (leaving permanently charged quaternary ammoniums, radicals, and transition-metal complexes intact) so already-ionized SDFs never double-count ionization in `clogP`, `HBD`, `logD7.4`, or `CNS MPO`.
+  - Cleared `spec.has_3d = False` in `geom.build_all()` when `use_sdf_geometry: false` so ETKDG conformers are never treated as supplied 3D poses by `strain.stage()`, and warned explicitly when `structure_source: xyz` yields `NaN` heavy-atom RMSD.
+  - Removed the shared molecule-level `<cname>_start.xyz` clobber write in `microsolv.py` for multi-solvent runs and skipped GIAO NMR jobs for any `(molecule, solvent)` cluster that failed convergence.
+  - Extended Tripos `.mol2` `O.co2` + `ar` typing to phosphates, sulfonates/mesylates/tosylates, and bicarbonates with full RDKit round-trip sanitization, added `config.advisories()` checks for mismatched `export.charge_scheme` vs. `property.population`, and clarified missing-scheme warnings in `charge_export.py`.
+  - Corrected NMR Methods wording to state molecular graph-symmetry averaging (not fast exchange for diastereotopic protons), added a `Medium` column to multi-solvent NMR and UV-Vis report tables, and matched strain Methods wording to `energy_level` when `property.enabled: false`.
+- **Desktop GUI safety, lifecycle & launcher (`dftfig/gui/main_window.py`, `dftfig/gui/views.py`, `dftfig/gui/presets.py`, `dftfig/gui/results_tables.py`, `dftfig/gui/__init__.py`):**
+  - Treated `None` YAML sections as `{}` in `config.deep_merge()`; surfaced unloadable `config.yaml` files via a persistent error banner and blocked destructive Save/Run until resolved.
+  - Added `charge_mode`, `charge`, `multiplicity_mode`, `multiplicity`, and `protonation_ph` to `PRESERVED_KEYS` in `presets.py`.
+  - Checked `has_running_tasks()` in `closeEvent()` so Qt never aborts on a live background `QThread`.
+  - Debounced Parameters-page pH reloads, synced `_dirty` on pre-run Save with external-modification detection and Undo-banner invalidation on manual edits, guarded concurrent QVF exports across both viewer/export buttons, wrote `Path=$HOME` into `dftfig.desktop` with a non-root `/` startup guard, and exported merged table rows directly from `MedChemTablesWidget`.
+
 ## [1.2.0] - 2026-12-23 - medicinal-chemistry bridges, scientific upgrades & redesigned Desktop Studio
 
 ### Added
@@ -667,7 +693,11 @@ stable.
 ### Removed
 - `run_all.sh`, superseded by `dft run`.
 
-## [1.4.0]
+---
+
+<!-- Legacy pre-reset development history (predates the 0.x -> 1.0.0 versioning reset) -->
+
+## [legacy-pre-reset 1.4.0]
 
 ### Fixed
 - A failed ORCA job no longer ends the whole run with `OSError: File name too long`.
@@ -688,7 +718,7 @@ stable.
   combined with a LUMO cube.
 - The molecule table prints once per run rather than once per stage.
 
-## [1.3.0]
+## [legacy-pre-reset 1.3.0]
 
 ### Changed
 - Presets removed. `dft run` walks all ten pipeline steps and asks about every setting
@@ -698,7 +728,7 @@ stable.
 ### Fixed
 - `dft` menu "Settings" edited the registry defaults instead of the saved `config.yaml`.
 
-## [1.2.0]
+## [legacy-pre-reset 1.2.0]
 
 ### Fixed
 - The MEP is computed with serial `orca_vpot` by default. `orca_vpot_mpi` re-reads
@@ -711,7 +741,7 @@ stable.
 - Figure 12 uses one depiction scale across the row; Figure 13 captions are anchored to
   their grid cells; Figure 14 de-overlaps labels of compounds with identical TPSA.
 
-## [1.1.1]
+## [legacy-pre-reset 1.1.1]
 
 ### Fixed
 - The interactive menu used `tty.setraw`, which also clears `OPOST`, so newlines stopped

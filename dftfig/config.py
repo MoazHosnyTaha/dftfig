@@ -20,11 +20,14 @@ def deep_merge(base: dict, over: dict) -> dict:
     """
     out = copy.deepcopy(base)
     for section, params in (over or {}).items():
-        if isinstance(params, dict) and isinstance(out.get(section), dict):
-            for key, value in params.items():
-                out[section][key] = copy.deepcopy(value)
-        else:
-            out[section] = copy.deepcopy(params)
+        if isinstance(out.get(section), dict):
+            if params is None:
+                continue
+            if isinstance(params, dict):
+                for key, value in params.items():
+                    out[section][key] = copy.deepcopy(value)
+                continue
+        out[section] = copy.deepcopy(params)
     return out
 
 
@@ -542,6 +545,23 @@ def advisories(cfg: dict) -> list[str]:
                 )
 
     est = estimate(cfg)
+    exp_cfg = cfg.get("export") or {}
+    if exp_cfg.get("charges"):
+        req_scheme = str(exp_cfg.get("charge_scheme") or "auto").strip().lower()
+        pop_scheme = str(cfg.get("property", {}).get("population") or "").strip().lower()
+        if not cfg.get("property", {}).get("enabled", True):
+            out.append(
+                "export.charges is true, but property.enabled is false - charge export requires "
+                "completed property single points (*_sp.out)."
+            )
+        elif req_scheme in ("resp", "chelpg", "mbis") and req_scheme != pop_scheme:
+            out.append(
+                f"export.charge_scheme = {exp_cfg.get('charge_scheme')!r} requires ORCA to compute "
+                f"{req_scheme.upper()} charges during the property single point, but "
+                f"property.population is {cfg['property']['population']!r}. Set "
+                f"property.population: {req_scheme.upper()} (or export.charge_scheme: auto)."
+            )
+
     if est["total_orca_jobs"] > 24:
         out.append(
             f"{est['total_orca_jobs']} ORCA jobs queued across "
